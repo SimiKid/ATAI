@@ -1,0 +1,2 @@
+# Runtime dependencies. Declare each library in docs/libraries.md.
+python-dotenv>=1.0
