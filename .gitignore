@@ -29,6 +29,7 @@ models/
 *.out
 *.synctex.gz
 *.toc
+reports/*/main.pdf
 
 # Editors and OS
 .idea/
