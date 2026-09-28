@@ -5,12 +5,24 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+# Parent of the package: the repository root, or additional_files/ in a submission.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
-DATA_DIR = Path(os.environ.get("ATAI_DATA_DIR", PROJECT_ROOT / "data"))
-PROCESSED_DIR = DATA_DIR / "processed"
+NUVOLOS_DATA_DIR = Path("/space_mounts/atai-hs26")
+
+
+def _default_data_dir() -> Path:
+    return NUVOLOS_DATA_DIR if NUVOLOS_DATA_DIR.is_dir() else PROJECT_ROOT / "data"
+
+
+DATA_DIR = Path(os.environ.get("ATAI_DATA_DIR") or _default_data_dir())
+CACHE_DIR = Path(os.environ.get("ATAI_CACHE_DIR") or PROJECT_ROOT / "data" / "processed")
+LOG_DIR = Path(os.environ.get("ATAI_LOG_DIR") or PROJECT_ROOT / "logs")
 
 SPEAKEASY_URL = os.environ.get("SPEAKEASY_URL", "https://speakeasy.ifi.uzh.ch")
 SPEAKEASY_USERNAME = os.environ.get("SPEAKEASY_USERNAME", "")
 SPEAKEASY_PASSWORD = os.environ.get("SPEAKEASY_PASSWORD", "")
+
+# Number of messages answered in parallel across chatrooms.
+MAX_WORKERS = int(os.environ.get("ATAI_MAX_WORKERS", "8"))
