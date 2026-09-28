@@ -18,9 +18,16 @@ This is a learning project. Explain the reasoning behind design choices. Before 
 - Stage 2 is graded automatically: follow the course answer formats exactly (e.g. `The factual answer is: X and Y`; embedding answers include the entity type Q-id).
 - Every external library and pre-trained model must be declared in the report: add it to docs/libraries.md when introducing it.
 
+## Structure
+
+- `main.py` is the entry point the course runs; it must keep this name and must start the bot. In a submission all other code sits in `additional_files/` (see docs/submission.md and scripts/build_submission.py).
+- `speakeasypy/` is the course-provided client library, vendored unmodified. Do not edit it; work around its behaviour in `atai_agent/bot.py`.
+- `course_material/` holds local, unversioned copies of course downloads for reference.
+- Course data is read from `/space_mounts/atai-hs26` on Nuvolos (read-only); derived files go to the cache directory from config.py.
+
 ## Code conventions
 
-- Python 3.10+, linted and formatted with ruff (configuration in pyproject.toml).
+- Python 3.12+, linted and formatted with ruff (configuration in pyproject.toml).
 - Comments and docstrings in English, professional, explaining intent rather than restating the code. Keep them sparse.
 - Use the `logging` module, not `print`, inside the package.
 - Paths and credentials come from `atai_agent/config.py` and environment variables, never hard-coded.

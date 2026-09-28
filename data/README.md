@@ -1,8 +1,8 @@
 # Data
 
-The datasets are provided on Nuvolos and are not versioned in this repository.
+The course datasets live on Nuvolos in `/space_mounts/atai-hs26` (read-only) and are not versioned here. `atai_agent/config.py` picks that location automatically on Nuvolos; elsewhere it falls back to this folder. `ATAI_DATA_DIR` overrides both.
 
-Expected content (to be confirmed once the dataset is available):
+Expected content (to be confirmed against the Nuvolos folder):
 
 - `graph.nt`: knowledge graph in N-Triples format
 - pre-trained graph embeddings
@@ -10,4 +10,4 @@ Expected content (to be confirmed once the dataset is available):
 - `user_ratings.csv`, `item_ratings.csv`: movie ratings
 - document collection on AI ethics and regulation (RAG)
 
-Derived files such as caches and indexes go to `data/processed/`.
+Derived files such as caches and indexes go to `data/processed/` (`ATAI_CACHE_DIR`), since the Nuvolos data folder is read-only.

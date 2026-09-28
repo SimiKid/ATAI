@@ -13,6 +13,12 @@ venv/
 # Secrets
 .env
 
+# Runtime logs (conversation records)
+logs/
+
+# Local copies of course downloads (Nuvolos files, original client library)
+course_material/
+
 # Data and models (provided on Nuvolos, too large to version)
 data/*
 !data/README.md
@@ -35,3 +41,4 @@ reports/*/main.pdf
 .idea/
 .vscode/
 .DS_Store
+/.junie/

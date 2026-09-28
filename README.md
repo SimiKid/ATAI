@@ -17,14 +17,17 @@ Stages 2 to 5 also require a report (2 pages of text plus 1 page of figures) and
 ## Repository layout
 
 ```
+main.py              Entry point run by the course (python main.py)
 atai_agent/          Python package with the agent
-  bot.py             Speakeasy connection and chatroom loop
+  bot.py             Speakeasy connection, one worker thread per answer, reconnection
   router.py          Classifies each message and dispatches it to a handler
   config.py          Paths and settings read from environment variables
   handlers/          One module per capability (SPARQL, factual, embeddings, guardrails, recommender, RAG)
   kg/                Knowledge graph loading, caching and entity lookup
-data/                Datasets from Nuvolos (not versioned, see data/README.md)
-docs/                Design notes and the list of libraries used
+speakeasypy/         Speakeasy client library provided by the course (vendored, do not edit)
+scripts/             Tooling, e.g. build_submission.py
+data/                Local data and caches (not versioned, see data/README.md)
+docs/                Submission process, libraries used, design notes
 notebooks/           Exploration and prototyping
 reports/             LaTeX reports and slides for each evaluation
 tests/               Tests, including the sample questions of each stage
@@ -32,7 +35,7 @@ tests/               Tests, including the sample questions of each stage
 
 ## Setup
 
-Requires Python 3.10 or later (to be aligned with the Nuvolos environment).
+Requires Python 3.12 or later (Nuvolos provides 3.12 and 3.13).
 
 ```bash
 python -m venv .venv
@@ -41,15 +44,15 @@ pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env   # then fill in the bot credentials
 ```
 
-Place the dataset files in `data/` (see `data/README.md`), or point `ATAI_DATA_DIR` to their location.
+On Nuvolos the course data in `/space_mounts/atai-hs26` is used automatically. Elsewhere, place the files in `data/` or set `ATAI_DATA_DIR` (see `data/README.md`).
 
 ## Running the agent
 
 ```bash
-python -m atai_agent
+python main.py
 ```
 
-The Speakeasy integration is not implemented yet; it will be built on the client library provided on OLAT.
+The bot logs in with the credentials from `.env`, answers messages in all its chatrooms and reconnects on its own if the connection drops. Conversations are logged to the console and to `logs/agent.log`. Stop it with Ctrl+C.
 
 ## Development workflow
 
@@ -65,15 +68,16 @@ Before opening a pull request:
 ruff check . && ruff format --check . && pytest
 ```
 
-## Deployment on Nuvolos
+## Submission and deployment
 
-The code is uploaded to Nuvolos by hand. Build an archive of the tracked files of a tag or commit (data and credentials are excluded automatically because they are not versioned):
+The course expects a folder with `main.py`, `report.pdf`, `presentation.pdf` and `additional_files/`. Build it from a tagged commit with:
 
 ```bash
-git archive --format=zip --output=atai-agent-eval-2.zip eval-2
+python scripts/build_submission.py "Project Submission 2" \
+    --report reports/eval2/main.pdf --presentation reports/eval2/presentation.pdf
 ```
 
-Upload the archive to the Nuvolos workspace and to the assignment section. The same archive serves as the OLAT code submission.
+Details, the Nuvolos environment and a pre-submission check are in `docs/submission.md`.
 
 ## Team
 
