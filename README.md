@@ -52,7 +52,7 @@ On Nuvolos the course data in `/space_mounts/atai-hs26` is used automatically. E
 python main.py
 ```
 
-The bot logs in with the credentials from `.env`, answers messages in all its chatrooms and reconnects on its own if the connection drops. Conversations are logged to the console and to `logs/agent.log`. Stop it with Ctrl+C.
+At startup the bot loads the knowledge graph into memory, which takes about a minute, and only then logs in. It uses the credentials from `.env`, answers messages in all its chatrooms and reconnects on its own if the connection drops or goes silent. After every reconnect it also answers the messages that arrived in the meantime. Conversations are logged to the console and to `logs/agent.log`. Stop it with Ctrl+C.
 
 ## Development workflow
 
@@ -67,6 +67,8 @@ Before opening a pull request:
 ```bash
 ruff check . && ruff format --check . && pytest
 ```
+
+Tests marked `integration` run the course sample questions against the full knowledge graph. They take about a minute and are skipped when the graph file is absent; `pytest -m "not integration"` leaves them out.
 
 ## Submission and deployment
 

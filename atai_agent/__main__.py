@@ -44,7 +44,12 @@ def main() -> None:
         sys.exit(1)
 
     logger.info("Data directory: %s", config.DATA_DIR)
-    router = Router()
+    try:
+        # Loaded before logging in, so the bot is only visible once it can answer.
+        router = Router()
+    except FileNotFoundError as error:
+        logger.error("%s", error)
+        sys.exit(1)
     Bot(router).run()
 
 

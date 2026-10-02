@@ -4,7 +4,7 @@ The course datasets live on Nuvolos in `/space_mounts/atai-hs26` (read-only) and
 
 Expected content (to be confirmed against the Nuvolos folder):
 
-- `graph.nt`: knowledge graph in N-Triples format
+- `graph.nt`: knowledge graph in N-Triples format (`ATAI_GRAPH_PATH` points to another file name or location)
 - pre-trained graph embeddings
 - `plots.csv`, `user_comments.csv`: movie text data
 - `user_ratings.csv`, `item_ratings.csv`: movie ratings

@@ -1,0 +1,98 @@
+# Stage 1 sample queries and expected answers, as published by the course on OLAT.
+# "expected" lists the answer lines of the bot reply; their order is not significant.
+
+[[case]]
+id = "atomic-cafe-cast"
+question = "Who are the cast members of the movie 'The Atomic Cafe'?"
+query = '''
+PREFIX ddis: <http://ddis.ch/atai/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX schema: <http://schema.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?answerLabel ?answerItem WHERE {
+?movieItem rdfs:label "The Atomic Cafe" .
+?movieItem wdt:P161 ?answerItem .
+?answerItem rdfs:label ?answerLabel .
+}
+'''
+expected = [
+    "Lloyd Bentsen (Q455401)",
+    "Harry S. Truman (Q11613)",
+    "Paul Tibbets (Q294555)",
+]
+
+[[case]]
+id = "sciamma-movie-count"
+question = "How many movies has 'Céline Sciamma' directed?"
+query = '''
+PREFIX ddis: <http://ddis.ch/atai/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX schema: <http://schema.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT (COUNT(DISTINCT ?movieItem) AS ?count) WHERE {
+?movieItem wdt:P31 wd:Q11424 .
+?movieItem wdt:P57 ?directorItem .
+?directorItem rdfs:label "Céline Sciamma" .
+}
+'''
+expected = ["4"]
+
+[[case]]
+id = "arrival-release-date"
+question = "When was the movie 'Arrival' released?"
+query = '''
+PREFIX ddis: <http://ddis.ch/atai/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX schema: <http://schema.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?value WHERE {
+?movieItem wdt:P31 wd:Q11424 .
+?movieItem rdfs:label "Arrival" .
+?movieItem wdt:P577 ?value .
+}
+'''
+expected = ["2016-11-10"]
+
+[[case]]
+id = "ex-machina-tags"
+question = "What user tags does the movie 'Ex Machina' have?"
+query = '''
+PREFIX ddis: <http://ddis.ch/atai/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX schema: <http://schema.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?value WHERE {
+?movieItem wdt:P31 wd:Q11424 .
+?movieItem rdfs:label "Ex Machina" .
+?movieItem ddis:tag ?value .
+}
+'''
+expected = ["cruelty", "murder", "suspenseful"]
+
+[[case]]
+id = "argento-crime-film"
+question = "Which movie directed by 'Dario Argento' belongs to the genre 'crime film'?"
+query = '''
+PREFIX ddis: <http://ddis.ch/atai/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX schema: <http://schema.org/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT DISTINCT ?movieLabel ?movieItem WHERE {
+
+    ?movieItem wdt:P31 wd:Q11424 .
+
+    ?movieItem wdt:P57 ?value1 .
+    ?value1 rdfs:label "Dario Argento" .
+
+    ?movieItem wdt:P136 ?value2 .
+    ?value2 rdfs:label "crime film" .
+
+    ?movieItem rdfs:label ?movieLabel .
+}
+'''
+expected = ["The Cat o' Nine Tails (Q706592)"]

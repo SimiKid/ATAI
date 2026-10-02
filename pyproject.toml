@@ -27,3 +27,6 @@ known-third-party = ["speakeasypy"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "integration: needs the full knowledge graph in the data directory (slow to load)",
+]
