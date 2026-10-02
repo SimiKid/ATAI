@@ -1,0 +1,9 @@
+# Runtime dependencies. Declare each library in docs/libraries.md.
+python-dotenv>=1.0
+certifi
+
+# Speakeasy client library (vendored in speakeasypy/) and its dependencies
+openapi @ git+https://github.com/Alan-s-Speakeasy/speakeasy-openapi-python
+requests
+sseclient
+alive-progress

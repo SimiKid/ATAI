@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Secrets
+.env
+
+# Runtime logs (conversation records)
+logs/
+
+# Local copies of course downloads (Nuvolos files, original client library)
+course_material/
+
+# Data and models (provided on Nuvolos, too large to version)
+data/*
+!data/README.md
+models/
+*.zip
+
+# LaTeX build files
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+reports/*/main.pdf
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+/.junie/

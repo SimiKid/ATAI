@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "atai-agent"
+version = "0.1.0"
+description = "Conversational agent for the UZH Advanced Topics in Artificial Intelligence course project (HS26)."
+readme = "README.md"
+requires-python = ">=3.12"
+
+[tool.setuptools.packages.find]
+include = ["atai_agent*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# Vendored course library and local course downloads are not linted.
+extend-exclude = ["speakeasypy", "course_material"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.isort]
+known-third-party = ["speakeasypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

@@ -1,0 +1,95 @@
+\documentclass{article}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[
+    left=3cm,
+    right=3cm,
+    top=2cm,
+    bottom=2cm
+]{geometry}
+
+\setlength{\parskip}{0.4em}
+
+\begin{document}
+\title{ATAI Evaluation Event II/III/IV/Final\\[0.3em]
+\large \textit{Agent Account Name}}
+
+\author{
+Full Name (\textit{User Account Name})
+\and
+Full Name (\textit{User Account Name})
+}
+
+\date{}
+
+\maketitle
+\noindent
+\textbf{Max. 2 pages.} Additional pages will not be read.
+References and screenshots are excluded from the page limit.
+
+\section{Agent Overview and Capabilities}
+
+Briefly introduce your conversational agent and describe its key capabilities and how it handles the tasks relevant to the current evaluation event.
+
+For intermediate evaluations, focus on the capabilities relevant to the current evaluation. For the final evaluation, describe the complete conversational agent.
+
+Recommended length: 100--200 words.
+
+
+
+\section{Adopted Methods}
+
+Describe the main methods, techniques, models, tools, and packages used in your agent, including appropriate URL references or citations, e.g., NLTK\footnote{\url{https://www.nltk.org/}} and BERT~\cite{DBLP:conf/naacl/DevlinCLT19}. Briefly explain how and why each is used.
+
+Example:
+
+\begin{itemize}
+    \item \textbf{Entity Linking.} We use ... to identify entities in the user's question and map them to entities in the knowledge graph. We selected ... because ...
+\end{itemize}
+
+
+Recommended length: 100--250 words.
+
+
+\section{Pipeline}
+
+
+Use one representative example to illustrate how your agent processes a request from input to final output. Explain how the main steps are performed and include relevant intermediate results. Briefly evaluate the final answer. If the answer is incorrect, explain the likely reason.
+
+Optionally, you may include a diagram illustrating your agent's pipeline and its main components.
+
+Example:
+
+\begin{itemize}
+    \item Given the question ``\textit{Who is the director of Good Will Hunting?}'',
+    our agent first uses ... to ..., resulting in ... .
+    It then uses ... to ..., producing ... .
+    Finally, ... .
+    The answer is correct / incorrect because ...
+\end{itemize}
+
+Recommended length: 100--250 words.
+
+
+\section{Improvements}
+
+Describe one or more changes that improved your agent's accuracy, efficiency, robustness, or overall response quality. Briefly explain the problem, what you changed, and how it improved the system. Provide evidence or an example where possible.
+
+Recommended length: 100--200 words.
+
+
+\section{Additional Features}
+
+If applicable, describe any functionality implemented beyond the requirements of the current evaluation. You may include code snippets, screenshots, or examples.
+
+
+\bibliographystyle{abbrv}
+\bibliography{references}
+
+\end{document}
