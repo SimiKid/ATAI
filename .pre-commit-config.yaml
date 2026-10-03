@@ -1,0 +1,26 @@
+# Checks run on the staged files at every commit, once enabled with `pre-commit install`
+# (see SETUP.md). Run them on the whole repository with `pre-commit run --all-files`.
+# Vendored and course-provided files are kept exactly as received.
+exclude: ^(speakeasypy|course_material|reports/template)/
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: ["--markdown-linebreak-ext=md"]
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      # Keeps the knowledge graph and other data out of the repository.
+      - id: check-added-large-files
+        args: ["--maxkb=1000"]
+      - id: detect-private-key
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    # Same version as ruff in requirements-dev.txt.
+    rev: v0.16.9
+    hooks:
+      - id: ruff-check
+        args: ["--fix", "--force-exclude"]
+      - id: ruff-format
+        args: ["--force-exclude"]
