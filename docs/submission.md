@@ -42,5 +42,5 @@ cd "dist/Project Submission 2" && python main.py
 ## Nuvolos environment
 
 - Applications: VS Code (Python 3.13, 4 CPU units, free), JupyterLab (Python 3.12, 1 CPU unit, free), VS Code with a Tesla T4 GPU (0.14 credits per hour, limited credit quota). Develop on the CPU applications and start the GPU one only when a model needs it; stop it afterwards.
-- Course data: `/space_mounts/atai-hs26` (read-only). `atai_agent/config.py` uses it automatically when it exists.
+- Course data: `/space_mounts/atai-hs26/dataset` (shared with other teams, never write there). `atai_agent/config.py` uses it automatically when it exists.
 - Both applications provide a terminal, so the repository can be cloned and updated with git.

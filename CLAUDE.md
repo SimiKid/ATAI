@@ -23,7 +23,7 @@ This is a learning project. Explain the reasoning behind design choices. Before 
 - `main.py` is the entry point the course runs; it must keep this name and must start the bot. In a submission all other code sits in `additional_files/` (see docs/submission.md and scripts/build_submission.py).
 - `speakeasypy/` is the course-provided client library, vendored unmodified. Do not edit it; work around its behaviour in `atai_agent/bot.py`.
 - `course_material/` holds local, unversioned copies of course downloads for reference.
-- Course data is read from `/space_mounts/atai-hs26` on Nuvolos (read-only); derived files go to the cache directory from config.py.
+- Course data is read from `/space_mounts/atai-hs26/dataset` on Nuvolos (shared with other teams, never written to); derived files go to the cache directory from config.py.
 
 ## Code conventions
 

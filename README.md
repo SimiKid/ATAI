@@ -44,7 +44,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env   # then fill in the bot credentials
 ```
 
-On Nuvolos the course data in `/space_mounts/atai-hs26` is used automatically. Elsewhere, place the files in `data/` or set `ATAI_DATA_DIR` (see `data/README.md`).
+On Nuvolos the course data in `/space_mounts/atai-hs26/dataset` is used automatically. Elsewhere, place the files in `data/` or set `ATAI_DATA_DIR` (see `data/README.md`).
 
 ## Running the agent
 

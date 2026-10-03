@@ -9,7 +9,8 @@ from dotenv import load_dotenv
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
-NUVOLOS_DATA_DIR = Path("/space_mounts/atai-hs26")
+# Course data on Nuvolos (read-only, shared with other teams: never write here).
+NUVOLOS_DATA_DIR = Path("/space_mounts/atai-hs26/dataset")
 
 
 def _default_data_dir() -> Path:
