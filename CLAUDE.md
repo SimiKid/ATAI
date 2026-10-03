@@ -14,6 +14,8 @@ This is a learning project. Explain the reasoning behind design choices. Before 
 - Answers must come from the provided datasets, never from online sources or the pretrained knowledge of an LLM. The dataset is deliberately altered, so model knowledge can be wrong.
 - The bot must never crash: each message is processed inside error handling, and a failure produces a polite fallback answer instead of an exception.
 - The bot serves several chatrooms concurrently; a slow answer in one room must not block the others.
+- Speakeasy refuses messages longer than 2000 characters (HTTP 400). `bot.split_message` splits every reply at line breaks; keep replies made of short lines so the split stays readable.
+- The chat input turns pasted text into a single line, so user messages must not rely on line breaks.
 - Response time is graded. Load heavy resources (graph, embeddings, models) once at startup.
 - Stage 2 is graded automatically: follow the course answer formats exactly (e.g. `The factual answer is: X and Y`; embedding answers include the entity type Q-id).
 - Every external library and pre-trained model must be declared in the report: add it to docs/libraries.md when introducing it.
