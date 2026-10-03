@@ -34,3 +34,15 @@ def test_unwritable_log_directory_falls_back_to_the_console(tmp_path, monkeypatc
     entry.setup_logging()
     handlers = logging.getLogger().handlers
     assert handlers and not any(isinstance(h, logging.FileHandler) for h in handlers)
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"), [("eval-1 (abc123)\n", "eval-1 (abc123)"), (None, "development copy")]
+)
+def test_version_is_logged(tmp_path, monkeypatch, caplog, content, expected):
+    if content is not None:
+        (tmp_path / "VERSION").write_text(content, encoding="utf-8")
+    monkeypatch.setattr(config, "PROJECT_ROOT", tmp_path)
+    with caplog.at_level(logging.INFO, logger="atai_agent"):
+        entry.log_version()
+    assert expected in caplog.text

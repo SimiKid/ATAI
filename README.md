@@ -72,7 +72,7 @@ Tests marked `integration` run the course sample questions against the full know
 
 ## Submission and deployment
 
-The course expects a folder with `main.py`, `report.pdf`, `presentation.pdf` and `additional_files/`. Build it from a tagged commit with:
+The course expects a folder with `main.py`, `report.pdf`, `presentation.pdf` and `additional_files/`. Build it from the tagged commit on `main` (the script refuses uncommitted changes and records the commit in `additional_files/VERSION`):
 
 ```bash
 python scripts/build_submission.py "Project Submission 2" \

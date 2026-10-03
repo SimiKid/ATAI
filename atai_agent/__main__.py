@@ -38,6 +38,15 @@ def setup_logging() -> None:
         )
 
 
+def log_version() -> None:
+    """Log which commit is running, as recorded by scripts/build_submission.py."""
+    version_file = config.PROJECT_ROOT / "VERSION"
+    try:
+        logger.info("Version: %s", version_file.read_text(encoding="utf-8").strip())
+    except OSError:
+        logger.info("Version: development copy (no VERSION file)")
+
+
 def use_certifi_ca_bundle() -> None:
     """Point OpenSSL to the certifi CA bundle unless a bundle is already configured.
 
@@ -50,6 +59,7 @@ def use_certifi_ca_bundle() -> None:
 
 def main() -> None:
     setup_logging()
+    log_version()
     use_certifi_ca_bundle()
     if not config.SPEAKEASY_USERNAME or not config.SPEAKEASY_PASSWORD:
         logger.error("SPEAKEASY_USERNAME and SPEAKEASY_PASSWORD must be set (see .env.example).")
