@@ -7,7 +7,16 @@ or out-of-scope input (guardrails).
 
 import logging
 
+from atai_agent import config
+from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
+from atai_agent.kg.graph import KnowledgeGraph, load_graph
+
 logger = logging.getLogger(__name__)
+
+UNSUPPORTED_ANSWER = (
+    "I can only answer SPARQL queries at the moment. Please send me a query, "
+    "for example one that starts with SELECT."
+)
 
 
 class Router:
@@ -17,9 +26,12 @@ class Router:
     ``__init__`` and shared by all chatrooms, so handlers must be thread-safe.
     """
 
-    def __init__(self) -> None:
-        pass
+    def __init__(self, graph: KnowledgeGraph | None = None) -> None:
+        if graph is None:
+            graph = load_graph(config.GRAPH_PATH)
+        self.sparql = SparqlHandler(graph)
 
     def answer(self, message: str) -> str:
-        # Placeholder until the first handler exists: echo the message back.
-        return f"Received your message: '{message}'"
+        if looks_like_sparql(message):
+            return self.sparql.answer(message)
+        return UNSUPPORTED_ANSWER

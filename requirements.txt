@@ -1,9 +1,11 @@
 # Runtime dependencies. Declare each library in docs/libraries.md.
 python-dotenv>=1.0
 certifi
+rdflib>=7.0
 
 # Speakeasy client library (vendored in speakeasypy/) and its dependencies
 openapi @ git+https://github.com/Alan-s-Speakeasy/speakeasy-openapi-python
 requests
-sseclient
-alive-progress
+# Pinned: atai_agent/bot.py builds on internals of these two libraries.
+sseclient==0.0.27
+alive-progress==3.3.0

@@ -9,7 +9,8 @@ from dotenv import load_dotenv
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
-NUVOLOS_DATA_DIR = Path("/space_mounts/atai-hs26")
+# Course data on Nuvolos (read-only, shared with other teams: never write here).
+NUVOLOS_DATA_DIR = Path("/space_mounts/atai-hs26/dataset")
 
 
 def _default_data_dir() -> Path:
@@ -17,6 +18,7 @@ def _default_data_dir() -> Path:
 
 
 DATA_DIR = Path(os.environ.get("ATAI_DATA_DIR") or _default_data_dir())
+GRAPH_PATH = Path(os.environ.get("ATAI_GRAPH_PATH") or DATA_DIR / "graph.nt")
 CACHE_DIR = Path(os.environ.get("ATAI_CACHE_DIR") or PROJECT_ROOT / "data" / "processed")
 LOG_DIR = Path(os.environ.get("ATAI_LOG_DIR") or PROJECT_ROOT / "logs")
 
@@ -26,3 +28,7 @@ SPEAKEASY_PASSWORD = os.environ.get("SPEAKEASY_PASSWORD", "")
 
 # Number of messages answered in parallel across chatrooms.
 MAX_WORKERS = int(os.environ.get("ATAI_MAX_WORKERS", "8"))
+
+# Seconds without any data on the event stream after which the connection is
+# considered dead and re-established.
+STREAM_IDLE_SECONDS = float(os.environ.get("ATAI_STREAM_IDLE_SECONDS", "60"))

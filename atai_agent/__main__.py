@@ -14,16 +14,37 @@ logger = logging.getLogger("atai_agent")
 
 
 def setup_logging() -> None:
-    """Log to the console and to a file, which keeps a record of every conversation."""
-    config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+    """Log to the console and to a file, which keeps a record of every conversation.
+
+    If the log directory cannot be written, for instance because the submission is
+    run from a read-only location, the bot still starts and logs to the console only.
+    """
+    handlers: list[logging.Handler] = [logging.StreamHandler()]
+    file_error = None
+    try:
+        config.LOG_DIR.mkdir(parents=True, exist_ok=True)
+        handlers.append(logging.FileHandler(config.LOG_DIR / "agent.log", encoding="utf-8"))
+    except OSError as error:
+        file_error = error
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s [%(threadName)s] %(name)s: %(message)s",
-        handlers=[
-            logging.StreamHandler(),
-            logging.FileHandler(config.LOG_DIR / "agent.log", encoding="utf-8"),
-        ],
+        handlers=handlers,
+        force=True,
     )
+    if file_error is not None:
+        logger.warning(
+            "Logging to the console only, %s is not writable: %s", config.LOG_DIR, file_error
+        )
+
+
+def log_version() -> None:
+    """Log which commit is running, as recorded by scripts/build_submission.py."""
+    version_file = config.PROJECT_ROOT / "VERSION"
+    try:
+        logger.info("Version: %s", version_file.read_text(encoding="utf-8").strip())
+    except OSError:
+        logger.info("Version: development copy (no VERSION file)")
 
 
 def use_certifi_ca_bundle() -> None:
@@ -38,13 +59,19 @@ def use_certifi_ca_bundle() -> None:
 
 def main() -> None:
     setup_logging()
+    log_version()
     use_certifi_ca_bundle()
     if not config.SPEAKEASY_USERNAME or not config.SPEAKEASY_PASSWORD:
         logger.error("SPEAKEASY_USERNAME and SPEAKEASY_PASSWORD must be set (see .env.example).")
         sys.exit(1)
 
     logger.info("Data directory: %s", config.DATA_DIR)
-    router = Router()
+    try:
+        # Loaded before logging in, so the bot is only visible once it can answer.
+        router = Router()
+    except FileNotFoundError as error:
+        logger.error("%s", error)
+        sys.exit(1)
     Bot(router).run()
 
 

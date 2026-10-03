@@ -1,5 +1,4 @@
-"""
-Assemble a Nuvolos submission folder in the structure required by the course.
+"""Assemble a Nuvolos submission folder in the structure required by the course.
 
 Usage:
     python scripts/build_submission.py "Project Submission 2" \
@@ -7,10 +6,17 @@ Usage:
 
 Produces dist/<name>/ (and a zip of it) containing main.py, report.pdf,
 presentation.pdf and additional_files/ with the code, requirements and .env.
+
+The code is copied from the working tree, so the build refuses to run while there
+are uncommitted changes: what is submitted must be a commit that can be recovered.
+The commit is recorded in additional_files/VERSION and logged when the bot starts.
 """
 
 import argparse
 import shutil
+import subprocess
+import sys
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -19,22 +25,62 @@ EXTRA_FILES = ["requirements.txt", ".env"]
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
 
 
-def build(name: str, report: Path | None, presentation: Path | None) -> Path:
-    target = ROOT / "dist" / name
+class DirtyWorkingTree(Exception):
+    """The working tree has changes that are not committed."""
+
+
+def _git(root: Path, *args: str) -> str:
+    result = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True)
+    return result.stdout.rstrip()
+
+
+def source_version(root: Path, allow_dirty: bool = False) -> str:
+    """Describe the commit being built, e.g. ``eval-1`` or ``372cd79``.
+
+    Ignored files such as .env and the data are not part of the check.
+    """
+    try:
+        changes = _git(root, "status", "--porcelain")
+        description = _git(root, "describe", "--tags", "--always")
+        commit = _git(root, "rev-parse", "HEAD")
+    except (OSError, subprocess.CalledProcessError) as error:
+        if not allow_dirty:
+            raise DirtyWorkingTree(
+                "Not a git repository, so the built code cannot be traced."
+            ) from error
+        return "unknown (not built from a git repository)"
+    if changes:
+        if not allow_dirty:
+            raise DirtyWorkingTree(f"Uncommitted changes would be submitted:\n{changes}")
+        description += " with uncommitted changes"
+    return f"{description} ({commit})"
+
+
+def build(
+    name: str,
+    report: Path | None,
+    presentation: Path | None,
+    root: Path = ROOT,
+    allow_dirty: bool = False,
+) -> Path:
+    version = source_version(root, allow_dirty)
+    target = root / "dist" / name
     if target.exists():
         shutil.rmtree(target)
     additional = target / "additional_files"
     additional.mkdir(parents=True)
 
-    shutil.copy2(ROOT / "main.py", target / "main.py")
+    shutil.copy2(root / "main.py", target / "main.py")
     for package in PACKAGES:
-        shutil.copytree(ROOT / package, additional / package, ignore=IGNORE)
+        shutil.copytree(root / package, additional / package, ignore=IGNORE)
     for filename in EXTRA_FILES:
-        source = ROOT / filename
+        source = root / filename
         if source.exists():
             shutil.copy2(source, additional / filename)
         else:
             print(f"Warning: {filename} not found, not included.")
+    built_at = datetime.now().isoformat(timespec="seconds")
+    (additional / "VERSION").write_text(f"{version}, built {built_at}\n", encoding="utf-8")
 
     for source, filename in ((report, "report.pdf"), (presentation, "presentation.pdf")):
         if source is not None:
@@ -43,7 +89,7 @@ def build(name: str, report: Path | None, presentation: Path | None) -> Path:
             print(f"Note: no {filename} given.")
 
     archive = shutil.make_archive(str(target), "zip", root_dir=target.parent, base_dir=name)
-    print(f"Submission folder: {target}\nArchive: {archive}")
+    print(f"Built from {version}\nSubmission folder: {target}\nArchive: {archive}")
     return target
 
 
@@ -52,8 +98,16 @@ def main() -> None:
     parser.add_argument("name", help='Submission folder name, e.g. "Project Submission 2"')
     parser.add_argument("--report", type=Path, help="Compiled report PDF")
     parser.add_argument("--presentation", type=Path, help="Presentation PDF")
+    parser.add_argument(
+        "--allow-dirty",
+        action="store_true",
+        help="Build even with uncommitted changes (for trying the build, never for handing in)",
+    )
     args = parser.parse_args()
-    build(args.name, args.report, args.presentation)
+    try:
+        build(args.name, args.report, args.presentation, allow_dirty=args.allow_dirty)
+    except DirtyWorkingTree as error:
+        sys.exit(f"{error}\nCommit them first, or pass --allow-dirty for a test build.")
 
 
 if __name__ == "__main__":

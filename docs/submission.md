@@ -26,21 +26,37 @@ Project Submission X/
 | `additional_files/speakeasypy/` | `speakeasypy/` (vendored course client) |
 | `additional_files/requirements.txt` | `requirements.txt` |
 | `additional_files/.env` | `.env` (bot credentials, never committed) |
+| `additional_files/VERSION` | written by the script: tag and commit the build comes from |
 | `report.pdf`, `presentation.pdf` | passed with `--report` and `--presentation` |
 
-```bash
-python scripts/build_submission.py "Project Submission 2" \
-    --report reports/eval2/main.pdf --presentation reports/eval2/presentation.pdf
-```
+The script copies the working tree, so it refuses to run while there are uncommitted changes (`--allow-dirty` overrides this for a test build, never for handing in). The bot logs the content of `VERSION` at startup.
 
-Before handing in, test the built folder exactly as the course will run it:
+## Handing in
 
-```bash
-cd "dist/Project Submission 2" && python main.py
-```
+1. Merge the stage's pull request into `main`, then tag the merge result:
+   ```bash
+   git switch main && git pull
+   git tag eval-2 && git push origin eval-2
+   ```
+2. Build:
+   ```bash
+   python scripts/build_submission.py "Project Submission 2" \
+       --report reports/eval2/main.pdf --presentation reports/eval2/presentation.pdf
+   ```
+   The output must start with `Built from eval-2 (...)`.
+3. Test the built folder exactly as the course will run it, then stop it with Ctrl+C:
+   ```bash
+   cd "dist/Project Submission 2" && python main.py
+   ```
+4. Build again (step 2), so the logs of the test run are not handed in.
+5. On Nuvolos, copy the folder into the assignment folder of the same name and hand it in from the assignment page:
+   ```bash
+   cp -R "dist/Project Submission 2/." "/files/Project Submission 2/"
+   ```
+   The zip in `dist/` is the code upload for OLAT. Both contain the bot credentials, so they only go to the course.
 
 ## Nuvolos environment
 
 - Applications: VS Code (Python 3.13, 4 CPU units, free), JupyterLab (Python 3.12, 1 CPU unit, free), VS Code with a Tesla T4 GPU (0.14 credits per hour, limited credit quota). Develop on the CPU applications and start the GPU one only when a model needs it; stop it afterwards.
-- Course data: `/space_mounts/atai-hs26` (read-only). `atai_agent/config.py` uses it automatically when it exists.
+- Course data: `/space_mounts/atai-hs26/dataset` (shared with other teams, never write there). `atai_agent/config.py` uses it automatically when it exists.
 - Both applications provide a terminal, so the repository can be cloned and updated with git.
