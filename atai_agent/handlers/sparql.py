@@ -17,6 +17,10 @@ MAX_ROWS = 100
 TIME_LIMIT_SECONDS = 30.0
 
 NO_RESULTS_ANSWER = "The query returned no results."
+PARSE_ERROR_ANSWER = (
+    "I could not parse this as a SPARQL query. Please check the syntax and send only "
+    "the query itself, starting with PREFIX or SELECT. I can answer SELECT and ASK queries."
+)
 TIMEOUT_ANSWER = (
     "This query took too long to evaluate, so I stopped it. Could you make it more specific?"
 )
@@ -34,6 +38,17 @@ UNSUPPORTED_FORM_ANSWER = (
 
 _QUERY_KEYWORD = re.compile(r"\b(SELECT|ASK|CONSTRUCT|DESCRIBE|INSERT|DELETE)\b", re.IGNORECASE)
 
+# Start of a query: a prologue declaration, or else a query form followed by what can
+# only follow it in a query. The prologue is preferred, because a sentence before the
+# query can contain a word such as "select".
+_PROLOGUE_START = re.compile(r"\b(?:PREFIX\s+[A-Za-z_][\w.-]*:|PREFIX\s+:|BASE\s*<)", re.IGNORECASE)
+_FORM_START = re.compile(
+    r"\b(?:SELECT|ASK|CONSTRUCT|DESCRIBE)\b(?=\s*[?$*({]|\s+(?:DISTINCT|REDUCED|WHERE|FROM)\b)",
+    re.IGNORECASE,
+)
+# Quote marks and code fences that people put around a query they paste.
+_TRAILING_MARKS = re.compile(r"(?:\s|'''|```|\"\"\")+$")
+
 # Algebra nodes that make the query engine fetch data from outside the local graph.
 _REMOTE_DATA_NODES = {"ServiceGraphPattern", "DatasetClause"}
 
@@ -50,6 +65,19 @@ def looks_like_sparql(message: str) -> bool:
     """
     match = _QUERY_KEYWORD.search(message)
     return match is not None and "{" in message[match.end() :]
+
+
+def extract_query(message: str) -> str:
+    """Return the query contained in a message.
+
+    Text before the query (a comment line, a sentence, an opening code fence) and
+    quote marks or code fences after it are dropped. This matters because the chat
+    turns pasted text into a single line, where a leading "# comment" would otherwise
+    comment out the whole query.
+    """
+    match = _PROLOGUE_START.search(message) or _FORM_START.search(message)
+    query = message[match.start() :] if match else message
+    return _TRAILING_MARKS.sub("", query).strip()
 
 
 class SparqlHandler:
@@ -73,14 +101,10 @@ class SparqlHandler:
         try:
             with _PARSE_LOCK:
                 # Only read queries parse here; update statements are a separate grammar.
-                query = prepareQuery(message.strip(), initNs=PREFIXES)
+                query = prepareQuery(extract_query(message), initNs=PREFIXES)
         except ParseException as error:
             logger.info("SPARQL syntax error: %s", error)
-            return (
-                f"I could not parse this as a SPARQL query (problem near line {error.lineno}, "
-                f"column {error.col}). I can answer SELECT and ASK queries. Could you check "
-                "the syntax and send it again?"
-            )
+            return PARSE_ERROR_ANSWER
         except Exception as error:
             # Raised while translating a parsed query, e.g. for an undeclared prefix.
             logger.info("SPARQL query rejected: %s", error)

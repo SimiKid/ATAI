@@ -6,11 +6,13 @@ from rdflib import RDFS, Literal, URIRef
 
 from atai_agent.handlers.sparql import (
     NO_RESULTS_ANSWER,
+    PARSE_ERROR_ANSWER,
     PARTIAL_RESULTS_NOTE,
     REMOTE_DATA_ANSWER,
     TIMEOUT_ANSWER,
     UNSUPPORTED_FORM_ANSWER,
     SparqlHandler,
+    extract_query,
     looks_like_sparql,
 )
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
@@ -256,3 +258,39 @@ def test_concurrent_queries_get_correct_answers(handler):
 )
 def test_looks_like_sparql(message, expected):
     assert looks_like_sparql(message) is expected
+
+
+# The course writes its sample queries with a comment line and quote marks around them.
+COURSE_STYLE = (
+    f"# Who are the cast members of the movie 'Alpha Film'?\n\n'''\n{CAST_QUERY}\n    ''' "
+)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        COURSE_STYLE,
+        # The chat turns pasted text into a single line.
+        " ".join(COURSE_STYLE.splitlines()),
+        f"```sparql\n{CAST_QUERY}\n```",
+        f"Could you run this query for me? {CAST_QUERY}",
+        # A word such as "select" before the query must not be taken as its start.
+        f"# Which actors would you select? ''' {' '.join(CAST_QUERY.splitlines())} '''",
+    ],
+    ids=["course-style", "flattened", "code-fence", "sentence-before", "select-in-comment"],
+)
+def test_query_is_found_inside_surrounding_text(handler, message):
+    assert answer_lines(handler, message) == CAST_ANSWER
+
+
+def test_query_without_prologue_is_found_after_a_comment(handler):
+    message = '# films: SELECT ?m WHERE { ?m rdfs:label "Alpha Film" . }'
+    assert handler.answer(message) == "Q1"
+
+
+def test_plain_query_is_left_unchanged():
+    assert extract_query(CAST_QUERY) == CAST_QUERY.strip()
+
+
+def test_parse_error_explains_what_to_send(handler):
+    assert handler.answer("SELECT ?s WHERE { ?s ?p }") == PARSE_ERROR_ANSWER
