@@ -273,11 +273,20 @@ COURSE_STYLE = (
         # The chat turns pasted text into a single line.
         " ".join(COURSE_STYLE.splitlines()),
         f"```sparql\n{CAST_QUERY}\n```",
+        # Copied from the course page, which closes the query with typographic quotes.
+        f"# When was it released?\n\n'''\n{CAST_QUERY}\n\u2018\u2019\u2019 ",
         f"Could you run this query for me? {CAST_QUERY}",
         # A word such as "select" before the query must not be taken as its start.
         f"# Which actors would you select? ''' {' '.join(CAST_QUERY.splitlines())} '''",
     ],
-    ids=["course-style", "flattened", "code-fence", "sentence-before", "select-in-comment"],
+    ids=[
+        "course-style",
+        "flattened",
+        "code-fence",
+        "typographic-quotes",
+        "sentence-before",
+        "select-in-comment",
+    ],
 )
 def test_query_is_found_inside_surrounding_text(handler, message):
     assert answer_lines(handler, message) == CAST_ANSWER

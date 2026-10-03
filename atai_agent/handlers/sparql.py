@@ -46,8 +46,10 @@ _FORM_START = re.compile(
     r"\b(?:SELECT|ASK|CONSTRUCT|DESCRIBE)\b(?=\s*[?$*({]|\s+(?:DISTINCT|REDUCED|WHERE|FROM)\b)",
     re.IGNORECASE,
 )
-# Quote marks and code fences that people put around a query they paste.
-_TRAILING_MARKS = re.compile(r"(?:\s|'''|```|\"\"\")+$")
+# Quote marks and code fences that people put after a query they paste, including the
+# typographic quotes that copying from a web page or PDF produces. A query itself
+# never ends with a quote character, so stripping them is safe.
+_TRAILING_MARKS = re.compile(r"[\s'\"`\u2018\u2019\u201c\u201d]+$")
 
 # Algebra nodes that make the query engine fetch data from outside the local graph.
 _REMOTE_DATA_NODES = {"ServiceGraphPattern", "DatasetClause"}
