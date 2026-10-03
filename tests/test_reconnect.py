@@ -207,3 +207,15 @@ def test_long_reply_is_delivered_in_several_messages(server, start_bot):
         "the long reply did not arrive complete"
     )
     assert len(server.replies("r1")) > 1
+
+
+def test_reply_refused_by_the_server_is_not_retried(server, start_bot):
+    start_bot()
+    server.refuse_posts_with = 400
+    server.send_message("r1", "q1")
+    assert server.wait_until(lambda: server.post_attempts == 1)
+    # A reconnect runs the check for missed messages, which retries released replies.
+    server.drop_streams()
+    assert server.wait_until(lambda: server.logins == 2 and server.open_streams() == 1)
+    time.sleep(0.5)
+    assert server.post_attempts == 1

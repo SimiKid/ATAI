@@ -33,6 +33,9 @@ class FakeSpeakeasy:
         self.rooms: dict[str, list[dict]] = {}
         self.posted: list[tuple[str, str]] = []
         self.unavailable = False
+        # HTTP status returned for every posted message instead of accepting it.
+        self.refuse_posts_with: int | None = None
+        self.post_attempts = 0
         self._streams: list[queue.Queue] = []
         self._lock = threading.Lock()
         self._released = threading.Event()
@@ -162,6 +165,10 @@ class FakeSpeakeasy:
                         return self._json(401, {"description": "unauthorized"})
                     room_id = url.path.removeprefix("/api/room/")
                     text = body.decode("utf-8")
+                    with server._lock:
+                        server.post_attempts += 1
+                    if server.refuse_posts_with is not None:
+                        return self._json(server.refuse_posts_with, {"description": "refused"})
                     if len(text) > MAX_MESSAGE_LENGTH:
                         return self._json(400, {"description": "message too long"})
                     server.posted.append((room_id, text))

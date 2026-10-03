@@ -11,7 +11,7 @@ import requests
 import sseclient
 import urllib3
 from alive_progress import config_handler as progress_bar_config
-from openapi.exceptions import UnauthorizedException
+from openapi.exceptions import NotFoundException, UnauthorizedException
 from openapi.models.chat_room_info import ChatRoomInfo
 from openapi.models.rest_chat_message import RestChatMessage
 from speakeasypy import Chatroom, EventType, Speakeasy
@@ -78,6 +78,20 @@ def _line_pieces(line: str, limit: int) -> list[str]:
         line = line[len(piece) :]
     pieces.append(line)
     return pieces
+
+
+def _is_refusal(error: Exception) -> bool:
+    """Whether the server refused the reply itself, so sending it again cannot help.
+
+    Expired sessions (401) are handled by logging in again, and timeouts (408), rate
+    limits (429), server errors (5xx) and network failures are worth a retry.
+    """
+    if isinstance(error, NotFoundException):
+        return True
+    response = getattr(error, "response", None)
+    if isinstance(error, requests.HTTPError) and response is not None:
+        return 400 <= response.status_code < 500 and response.status_code not in (401, 408, 429)
+    return False
 
 
 class _StreamIdle(Exception):
@@ -334,7 +348,13 @@ class Bot:
                 "" if len(messages) == 1 else "s",
                 reply,
             )
-        except Exception:
+        except Exception as error:
+            if _is_refusal(error):
+                # The message stays taken, so the check for missed messages skips it.
+                logger.exception(
+                    "Room %s | the server refused the reply, it is not retried.", room.room_id
+                )
+                return
             logger.exception("Room %s | posting the reply failed.", room.room_id)
             if key is not None:
                 self._post_failures[key] += 1
