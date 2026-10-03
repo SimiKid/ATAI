@@ -42,6 +42,7 @@ python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt -r requirements-dev.txt
 cp .env.example .env   # then fill in the bot credentials
+pre-commit install
 ```
 
 On Nuvolos the course data in `/space_mounts/atai-hs26/dataset` is used automatically. Elsewhere, place the files in `data/` or set `ATAI_DATA_DIR` (see `data/README.md`).
@@ -62,7 +63,12 @@ At startup the bot loads the knowledge graph into memory, which takes about a mi
 - Commit messages are one line and follow Conventional Commits: `feat: add SPARQL handler`, `fix: handle empty query results`.
 - Each submission is tagged (`eval-1`, `eval-2`, ...) so the exact submitted code can always be recovered.
 
-Before opening a pull request:
+Checks:
+
+- `pre-commit` runs ruff and basic file checks on every commit, once enabled with `pre-commit install`.
+- GitHub Actions runs lint, formatting, the unit tests and a submission build on every pull request and on `main`, with Python 3.12 and 3.13. A pull request is merged only when these checks pass.
+
+The same checks can be run locally:
 
 ```bash
 ruff check . && ruff format --check . && pytest

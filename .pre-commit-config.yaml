@@ -1,5 +1,5 @@
-# Checks run on the staged files at every commit, once enabled with `pre-commit install`
-# (see SETUP.md). Run them on the whole repository with `pre-commit run --all-files`.
+# Checks run on the staged files at every commit, once enabled with `pre-commit install`.
+# Run them on the whole repository with `pre-commit run --all-files`.
 # Vendored and course-provided files are kept exactly as received.
 exclude: ^(speakeasypy|course_material|reports/template)/
 repos:
