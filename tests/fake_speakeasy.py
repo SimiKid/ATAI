@@ -17,6 +17,8 @@ from urllib.parse import parse_qs, urlparse
 
 BOT_ALIAS = "bot"
 HUMAN_ALIAS = "human"
+# The real server answers longer messages with HTTP 400.
+MAX_MESSAGE_LENGTH = 2000
 
 _CLOSE = "close"
 _RESET = "reset"
@@ -160,6 +162,8 @@ class FakeSpeakeasy:
                         return self._json(401, {"description": "unauthorized"})
                     room_id = url.path.removeprefix("/api/room/")
                     text = body.decode("utf-8")
+                    if len(text) > MAX_MESSAGE_LENGTH:
+                        return self._json(400, {"description": "message too long"})
                     server.posted.append((room_id, text))
                     server.send_message(room_id, text, author=BOT_ALIAS)
                     return self._json(200, {"description": "posted"})

@@ -41,9 +41,9 @@ def start_bot(server, monkeypatch):
     monkeypatch.setattr(bot_module, "RECONNECT_DELAY_SECONDS", 0.1)
     started: list[tuple[Bot, threading.Thread]] = []
 
-    def start(answer_delay: float = 0.0, idle_seconds: float = 30.0) -> Bot:
+    def start(answer_delay: float = 0.0, idle_seconds: float = 30.0, router=None) -> Bot:
         monkeypatch.setattr(config, "STREAM_IDLE_SECONDS", idle_seconds)
-        bot = Bot(EchoRouter(answer_delay))
+        bot = Bot(router or EchoRouter(answer_delay))
         thread = threading.Thread(target=bot.run, daemon=True)
         thread.start()
         started.append((bot, thread))
@@ -190,3 +190,20 @@ def test_missed_message_is_found_even_if_a_later_reply_follows_it(server, start_
     # The reply to "first" is posted after "second", which the bot has not seen yet.
     assert_answered_once(server, "r1", "first")
     assert_answered_once(server, "r1", "second")
+
+
+class LongRouter:
+    """Answers with 300 numbered rows, about 6000 characters."""
+
+    def answer(self, message: str) -> str:
+        return "\n".join(f"row {number:03d} of a long result" for number in range(300))
+
+
+def test_long_reply_is_delivered_in_several_messages(server, start_bot):
+    start_bot(router=LongRouter())
+    server.send_message("r1", "q1")
+    expected = LongRouter().answer("q1")
+    assert server.wait_until(lambda: "\n".join(server.replies("r1")) == expected), (
+        "the long reply did not arrive complete"
+    )
+    assert len(server.replies("r1")) > 1

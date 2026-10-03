@@ -31,6 +31,10 @@ ROOM_LIST_INTERVAL_SECONDS = 1.0
 ROOM_LOOKUP_SECONDS = 5
 # How often a reply is attempted in total when posting it fails.
 MAX_POST_ATTEMPTS = 3
+# Speakeasy refuses messages longer than 2000 characters (HTTP 400, tested live).
+# Measuring in UTF-8 bytes keeps every message under the limit however the server
+# counts characters.
+MAX_MESSAGE_BYTES = 2000
 
 _TIMEOUTS = (TimeoutError, requests.exceptions.Timeout, urllib3.exceptions.TimeoutError)
 
@@ -41,6 +45,39 @@ type MessageKey = tuple[str, int]
 # write to the console and to logging handlers. That interception is not thread-safe
 # and crashes the event loop when worker threads log concurrently, so it is disabled.
 progress_bar_config.set_global(disable=True)
+
+
+def split_message(text: str, limit: int = MAX_MESSAGE_BYTES) -> list[str]:
+    """Split a reply into messages of at most ``limit`` UTF-8 bytes.
+
+    Messages are cut at line breaks, so a result row is never split across two
+    messages; only a single line longer than the limit is cut inside the line.
+    """
+    messages: list[str] = []
+    current = ""
+    for line in text.split("\n"):
+        for piece in _line_pieces(line, limit):
+            candidate = f"{current}\n{piece}" if current else piece
+            if len(candidate.encode("utf-8")) <= limit:
+                current = candidate
+            else:
+                messages.append(current)
+                current = piece
+    if current or not messages:
+        messages.append(current)
+    return messages
+
+
+def _line_pieces(line: str, limit: int) -> list[str]:
+    pieces = []
+    while len(line.encode("utf-8")) > limit:
+        # Cutting the encoded line can split a multi-byte character; dropping the
+        # incomplete tail keeps the piece valid and under the limit.
+        piece = line.encode("utf-8")[:limit].decode("utf-8", errors="ignore")
+        pieces.append(piece)
+        line = line[len(piece) :]
+    pieces.append(line)
+    return pieces
 
 
 class _StreamIdle(Exception):
@@ -286,11 +323,15 @@ class Bot:
             logger.exception("Room %s | answering failed.", room.room_id)
             reply = FALLBACK_ANSWER
         try:
-            self._post(room, reply)
+            messages = split_message(reply)
+            for message_part in messages:
+                self._post(room, message_part)
             logger.info(
-                "Room %s | replied in %.2fs: %r",
+                "Room %s | replied in %.2fs (%d message%s): %r",
                 room.room_id,
                 time.perf_counter() - started,
+                len(messages),
+                "" if len(messages) == 1 else "s",
                 reply,
             )
         except Exception:
