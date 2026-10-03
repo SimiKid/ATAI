@@ -219,3 +219,21 @@ def test_reply_refused_by_the_server_is_not_retried(server, start_bot):
     assert server.wait_until(lambda: server.logins == 2 and server.open_streams() == 1)
     time.sleep(0.5)
     assert server.post_attempts == 1
+
+
+def test_idle_stream_is_reopened_without_logging_in_again(server, start_bot):
+    start_bot(idle_seconds=1.0)
+    server.stall_streams()
+    assert server.wait_until(lambda: server.stream_connections >= 2 and server.open_streams() == 1)
+    server.send_message("r1", "q1")
+    assert_answered_once(server, "r1", "q1")
+    assert server.logins == 1
+
+
+def test_idle_stream_with_an_expired_session_logs_in_again(server, start_bot):
+    start_bot(idle_seconds=1.0)
+    server.expire_sessions()
+    server.stall_streams()
+    server.send_message("r1", "q1")
+    assert_answered_once(server, "r1", "q1")
+    assert server.logins == 2

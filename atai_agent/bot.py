@@ -206,6 +206,9 @@ class Bot:
         self._history_end: dict[str, int] = {}
         # Rooms that existed when the bot started; None until they were listed once.
         self._rooms_at_start: set[str] | None = None
+        # Set after a stream went idle: the server sends nothing while no one chats, so
+        # the session is most likely still valid and only the stream is reopened.
+        self._keep_session = False
 
     def run(self) -> None:
         """Connect and listen until the process is stopped."""
@@ -218,9 +221,10 @@ class Bot:
                 break
             except _StreamIdle:
                 logger.info(
-                    "No data on the event stream for %.0fs, reconnecting.",
+                    "No data on the event stream for %.0fs, reopening it.",
                     config.STREAM_IDLE_SECONDS,
                 )
+                self._keep_session = True
             except Exception:
                 logger.exception("Connection to Speakeasy failed.")
             if time.monotonic() - started >= STABLE_CONNECTION_SECONDS:
@@ -239,8 +243,12 @@ class Bot:
 
     def _listen(self) -> None:
         with self._session_lock:
-            self._logout()
-            self._client.login()
+            # If a kept session has expired, opening the stream fails and the next
+            # attempt logs in again.
+            if not (self._keep_session and self._client.session_token):
+                self._logout()
+                self._client.login()
+        self._keep_session = False
         # The stream is opened before the check for missed messages, so that no message
         # falls between the two. The client then listens on this stream.
         stream = self._client._connect_to_sse()
