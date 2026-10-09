@@ -75,12 +75,16 @@ def source_version(root: Path, allow_dirty: bool = False) -> str:
     except (OSError, subprocess.CalledProcessError) as error:
         if not allow_dirty:
             raise DirtyWorkingTree(
-                "Not a git repository, so the built code cannot be traced."
+                "Not a git repository, so the built code cannot be traced.\n"
+                "Pass --allow-dirty for a test build."
             ) from error
         return "unknown (not built from a git repository)"
     if changes:
         if not allow_dirty:
-            raise DirtyWorkingTree(f"Uncommitted changes would be submitted:\n{changes}")
+            raise DirtyWorkingTree(
+                f"Uncommitted changes would be submitted:\n{changes}\n"
+                "Commit them, or pass --allow-dirty for a test build."
+            )
         description += " with uncommitted changes"
     return f"{description} ({commit})"
 
@@ -116,7 +120,7 @@ def build(
         if source is not None:
             shutil.copy2(source, target / filename)
         else:
-            print(f"Note: no {filename} given.")
+            print(f"No {filename} given, not included.")
 
     archive = shutil.make_archive(str(target), "zip", root_dir=target.parent, base_dir=name)
     print(f"Built from {version}\nSubmission folder: {target}\nArchive: {archive}")
@@ -131,13 +135,13 @@ def main() -> None:
     parser.add_argument(
         "--allow-dirty",
         action="store_true",
-        help="Build even with uncommitted changes (for trying the build, never for handing in)",
+        help="Build despite uncommitted changes (test builds only, never for handing in)",
     )
     args = parser.parse_args()
     try:
         build(args.name, args.report, args.presentation, allow_dirty=args.allow_dirty)
     except DirtyWorkingTree as error:
-        sys.exit(f"{error}\nCommit them first, or pass --allow-dirty for a test build.")
+        sys.exit(str(error))
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ def setup_logging() -> None:
     )
     if file_error is not None:
         logger.warning(
-            "Logging to the console only, %s is not writable: %s", config.LOG_DIR, file_error
+            "Logging to the console only: %s is not writable (%s).", config.LOG_DIR, file_error
         )
 
 

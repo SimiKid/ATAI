@@ -269,7 +269,7 @@ class Bot:
         try:
             self._client.logout()
         except Exception:
-            logger.debug("Logout did not succeed.", exc_info=True)
+            logger.debug("Logout failed.", exc_info=True)
 
     def _catch_up(self) -> None:
         """Answer messages that arrived while the bot was not listening.
@@ -360,7 +360,7 @@ class Bot:
             if _is_refusal(error):
                 # The message stays taken, so the check for missed messages skips it.
                 logger.exception(
-                    "Room %s | the server refused the reply, it is not retried.", room.room_id
+                    "Room %s | the server refused the reply; not retrying.", room.room_id
                 )
                 return
             logger.exception("Room %s | posting the reply failed.", room.room_id)
