@@ -9,7 +9,7 @@ from dotenv import load_dotenv
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(PROJECT_ROOT / ".env")
 
-# Course data on Nuvolos (read-only, shared with other teams: never write here).
+# Course data on Nuvolos, shared with other teams and treated as read-only.
 NUVOLOS_DATA_DIR = Path("/space_mounts/atai-hs26/dataset")
 
 

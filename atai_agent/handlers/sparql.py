@@ -46,9 +46,9 @@ _FORM_START = re.compile(
     r"\b(?:SELECT|ASK|CONSTRUCT|DESCRIBE)\b(?=\s*[?$*({]|\s+(?:DISTINCT|REDUCED|WHERE|FROM)\b)",
     re.IGNORECASE,
 )
-# Quote marks and code fences that people put after a query they paste, including the
-# typographic quotes that copying from a web page or PDF produces. A query itself
-# never ends with a quote character, so stripping them is safe.
+# Quote marks and code fences that follow a pasted query, including the typographic
+# quotes produced by copying from a web page or PDF. A query never ends with a quote
+# character, so stripping them is safe.
 _TRAILING_MARKS = re.compile(r"[\s'\"`\u2018\u2019\u201c\u201d]+$")
 
 # Algebra nodes that make the query engine fetch data from outside the local graph.
@@ -60,10 +60,10 @@ _PARSE_LOCK = threading.Lock()
 
 
 def looks_like_sparql(message: str) -> bool:
-    """Tell a SPARQL query from a natural-language message.
+    """Distinguish a SPARQL query from a natural-language message.
 
-    A query has a query keyword followed by a brace block. Requiring the brace keeps
-    questions such as "Describe the movie Inception" out.
+    A query has a query keyword followed by a brace block. Requiring the brace
+    excludes questions such as "Describe the movie Inception".
     """
     match = _QUERY_KEYWORD.search(message)
     return match is not None and "{" in message[match.end() :]

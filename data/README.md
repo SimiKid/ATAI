@@ -1,10 +1,10 @@
 # Data
 
-The course datasets live on Nuvolos in `/space_mounts/atai-hs26/dataset` and are not versioned here. That folder is shared with other teams, so nothing is ever written to it. `atai_agent/config.py` picks that location automatically on Nuvolos; elsewhere it falls back to this folder. `ATAI_DATA_DIR` overrides both.
+The course datasets live on Nuvolos in `/space_mounts/atai-hs26/dataset` and are not versioned here. That folder is shared with other teams and is only read. `atai_agent/config.py` selects it automatically on Nuvolos and falls back to this folder elsewhere. `ATAI_DATA_DIR` overrides both.
 
 Content of the Nuvolos folder:
 
-- `graph.nt`: knowledge graph in N-Triples format, about 2.4 million triples (`ATAI_GRAPH_PATH` points to another file name or location)
+- `graph.nt`: knowledge graph in N-Triples format, about 2.4 million triples (`ATAI_GRAPH_PATH` selects another file name or location)
 - `plots.csv`, `user_comments.csv`: movie text data
 - `user_ratings.csv`, `item_ratings.csv`: movie ratings
 
