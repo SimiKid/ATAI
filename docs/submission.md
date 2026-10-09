@@ -22,6 +22,7 @@ Project Submission X/
 | Submission | Source in the repository |
 |---|---|
 | `main.py` | `main.py` (adds `additional_files/` to the import path when present) |
+| `SETUP.md` | written by the script: commands to install the requirements and start the bot |
 | `additional_files/atai_agent/` | `atai_agent/` |
 | `additional_files/speakeasypy/` | `speakeasypy/` (vendored course client) |
 | `additional_files/requirements.txt` | `requirements.txt` |
