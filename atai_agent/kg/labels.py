@@ -44,7 +44,7 @@ def normalize(text: str) -> str:
 
 
 def tokenize(text: str) -> list[Token]:
-    """Split a text into normalised words, keeping their offsets in the original text."""
+    """Split a text into normalized words, keeping their offsets in the original text."""
     return [
         Token(_fold(match.group()), match.start(), match.end()) for match in _WORD.finditer(text)
     ]
@@ -76,7 +76,7 @@ def _fold(word: str) -> str:
 
 class LabelIndex:
     """
-    Maps normalised labels to graph entities and predicates, and terms back to labels.
+    Maps normalized labels to graph entities and predicates, and terms back to labels.
 
     Titles with a subtitle are also indexed under their shorter names (see
     "subtitle_aliases"). Several entities can share a label (about 4,500 labels in the
@@ -125,7 +125,7 @@ class LabelIndex:
         )
 
     def entities(self, key: str) -> tuple[URIRef, ...]:
-        """Entities named exactly "key" (normalised label or shorter name), most plausible first."""
+        """Entities named exactly "key" (normalized label or shorter name), most plausible first."""
         return self._entities.get(key, ())
 
     def closest_entity_label(self, text: str, min_score: float) -> tuple[str, float] | None:

@@ -35,7 +35,7 @@ def test_tokens_keep_their_offsets_in_the_original_text():
     ]
 
 
-def test_entities_are_found_by_normalised_label(labels):
+def test_entities_are_found_by_normalized_label(labels):
     assert labels.entities("celine sciamma") == (URIRef(WD + "Q800"),)
     assert labels.entities("unknown title") == ()
 

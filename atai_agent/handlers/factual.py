@@ -46,7 +46,8 @@ _PATTERNS = {
 
 
 class FactualHandler:
-    """Answers a parsed question with a SPARQL query and lists every answer found.
+    """
+    Answers a parsed question with a SPARQL query and lists every answer found.
 
     The queries are parsed once; each question only binds its entity and predicate,
     so a message can never change the structure of the query.

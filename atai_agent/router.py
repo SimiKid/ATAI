@@ -1,4 +1,5 @@
-"""Routes each incoming message to the handler of its question category.
+"""
+Routes each incoming message to the handler of its question category.
 
 Planned categories: SPARQL query, factual question, embedding question,
 recommendation request, AI ethics and regulation question (RAG), and unsafe
@@ -27,7 +28,8 @@ RELATION_NOT_FOUND_ANSWER = (
 
 
 class Router:
-    """Owns the handlers and decides which one answers a message.
+    """
+    Owns the handlers and decides which one answers a message.
 
     Heavy resources (knowledge graph, embeddings, models) are loaded once in
     ``__init__`` and shared by all chatrooms, so handlers must be thread-safe.
