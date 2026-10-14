@@ -31,6 +31,12 @@ def first_predicates(detector: RelationDetector, question: str) -> tuple[str, ..
         ("Where was 'Christopher Nolan' born?", ("P19",)),
         ("When was 'Christopher Nolan' born?", ("P569",)),
         ("What user tags does 'Ex Machina' have?", ("http://ddis.ch/atai/tag",)),
+        ("Who helmed 'Moonstruck'?", ("P57",)),
+        ("In which films did 'Madison Smith' act?", ("P161",)),
+        ("Where is 'The Grand Budapest Hotel' set?", ("P840",)),
+        ("How much money did 'Die Hard' make?", ("P2142",)),
+        ("Which company distributed 'Swing Shift'?", ("P750",)),
+        ("Where was 'Barney's Version' produced?", ("P495", "P27")),
     ],
 )
 def test_rules_map_common_phrasings_to_predicates(detector, question, predicates):
