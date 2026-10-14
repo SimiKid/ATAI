@@ -1,4 +1,5 @@
-"""Parsing of single-hop questions into an entity, a relation and the missing end.
+"""
+Parsing of single-hop questions into an entity, a relation and the missing end.
 
 The steps follow the knowledge-graph question answering pipeline of the course:
 entity recognition and linking, relation detection, and the choice of whether the
@@ -65,7 +66,7 @@ class ParsedQuestion:
     entity: URIRef
     predicate: URIRef
     target: Target
-    # False when the graph has no triple of this shape, which only the embeddings can fill.
+    # False when the graph has no triple of this shape.
     in_graph: bool
     ordering: Ordering | None = None
 
@@ -111,13 +112,15 @@ def detect_ordering(words: list[str]) -> Ordering | None:
 
 
 class QuestionParser:
-    """Maps a question to an entity, a predicate and the end of the triple to find.
+    """
+    Maps a question to an entity, a predicate and the end of the triple to find.
 
     Entity and relation are chosen together: the first pair, in order of plausibility,
     for which the graph has a matching triple wins. This resolves most ambiguities,
     e.g. "father" in "Who is the composer of The Father?" is part of the title and not
-    the relation, because a film has a composer but no father. The parser only reads
-    the graph and keeps no state, so one instance serves all chatrooms.
+    the relation, because a film has a composer but no father.
+
+    The parser only reads the graph and keeps no state, so one instance serves all chatrooms.
     """
 
     def __init__(self, graph: KnowledgeGraph, labels: LabelIndex) -> None:
@@ -185,7 +188,7 @@ class QuestionParser:
         relations: list[RelationMatch],
         asks_for_films: bool,
     ) -> _Choice:
-        """Most plausible pair when the graph confirms none, as embeddings may still answer."""
+        """The most plausible pair when the graph confirms none, as embeddings may still answer."""
         if not relations:
             raise RelationNotFound if mentions else EntityNotFound
         for mention in mentions:

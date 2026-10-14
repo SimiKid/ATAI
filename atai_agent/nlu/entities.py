@@ -49,7 +49,8 @@ class EntityMention:
 
 
 class EntityLinker:
-    """Finds entity mentions by looking up the words of a question in the label index.
+    """
+    Finds entity mentions by looking up the words of a question in the label index.
 
     Every word sequence that is exactly the label of an entity is a mention. Quoted
     mentions come first, since the course questions quote titles, then longer ones,
@@ -65,7 +66,7 @@ class EntityLinker:
         self.max_candidates = max_candidates
 
     def mentions(self, text: str, tokens: list[Token]) -> list[EntityMention]:
-        """All exact mentions in ``text``, most plausible first."""
+        """All exact mentions in text, most plausible first."""
         words = [token.text for token in tokens]
         found = []
         for start in range(len(words)):
@@ -91,9 +92,10 @@ class EntityLinker:
     def fuzzy_mention(
         self, text: str, tokens: list[Token], excluded: set[int]
     ) -> EntityMention | None:
-        """Closest entity label to the quoted part of ``text``, or else to its other words.
+        """
+        Closest entity label to the quoted part of the text, or else to its other words.
 
-        Words at the ``excluded`` token positions, typically the relation phrase, are
+        Words at the excluded token positions, typically the relation phrase, are
         not part of any candidate sequence.
         """
         quoted = _quoted_range(text)
@@ -164,7 +166,8 @@ def _is_quoted(text: str, start: int, end: int) -> bool:
 
 
 def _quoted_range(text: str) -> tuple[int, int] | None:
-    """Character range between the first opening and the last closing quote mark.
+    """
+    Character range between the first opening and the last closing quote mark.
 
     Taking the outermost pair keeps apostrophes inside a title, as in
     'The Cat o' Nine Tails'.

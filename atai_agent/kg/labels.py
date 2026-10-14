@@ -1,4 +1,4 @@
-"""Label index of the knowledge graph, used to find entities and relations by name."""
+"""Label index of the knowledge graph used to find entities and relations by name."""
 
 import logging
 import re
@@ -22,7 +22,7 @@ _WORD = re.compile(r"\w+")
 
 @dataclass(frozen=True)
 class Token:
-    """A word of a text in normalised form, with its character offsets in that text."""
+    """A word of a text in normalized form, with its character offsets in that text."""
 
     text: str
     start: int
@@ -30,7 +30,8 @@ class Token:
 
 
 def normalize(text: str) -> str:
-    """Fold case and accents and reduce punctuation to word boundaries.
+    """
+    Fold case and accents and reduce punctuation to word boundaries.
 
     Labels and questions go through the same function, so "Céline Sciamma" matches
     "celine sciamma" and "The Cat o' Nine Tails" matches "the cat o nine tails".
@@ -51,7 +52,8 @@ def _fold(word: str) -> str:
 
 
 class LabelIndex:
-    """Maps normalised labels to graph entities and predicates, and terms back to labels.
+    """
+    Maps normalised labels to graph entities and predicates, and terms back to labels.
 
     Several entities can share a label (about 4,500 labels in the course graph). Their
     candidates are ordered so that films come first, then the entities with the most
@@ -92,13 +94,14 @@ class LabelIndex:
         )
 
     def entities(self, key: str) -> tuple[URIRef, ...]:
-        """Entities whose normalised label is exactly ``key``, most plausible first."""
+        """Entities whose normalised label is exactly "key", most plausible first."""
         return self._entities.get(key, ())
 
     def closest_entity_label(self, text: str, min_score: float) -> tuple[str, float] | None:
-        """Normalised entity label most similar to ``text`` and its score (0 to 100).
+        """
+        Normalized entity label most similar to "text" and its score (0 to 100).
 
-        Used for misspelled names. The score is the normalised edit-distance similarity,
+        Used for misspelled names. The score is the normalized edit-distance similarity,
         so "interstelar" and "interstellar" score about 96.
         """
         match = process.extractOne(
@@ -107,7 +110,7 @@ class LabelIndex:
         return (match[0], match[1]) if match else None
 
     def predicates(self) -> dict[str, URIRef]:
-        """Normalised predicate label to predicate, e.g. "director" to wdt:P57."""
+        """Normalized predicate label to predicate, e.g. "director" to wdt:P57."""
         return dict(self._predicates)
 
     def label(self, term: URIRef) -> str | None:

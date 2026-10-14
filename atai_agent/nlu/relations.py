@@ -13,7 +13,8 @@ DDIS_NAMESPACE = "http://ddis.ch/atai/"
 
 @dataclass(frozen=True)
 class RelationMatch:
-    """Words of a question that refer to a relation, as a token range [start, end).
+    """
+    Words of a question that refer to a relation, as a token range [start, end).
 
     A phrase can stand for several predicates, e.g. "country" is the country of
     origin of a film but the citizenship of a person. They are listed in order of
@@ -47,10 +48,12 @@ def _predicate(name: str) -> URIRef:
     return URIRef(PREDICATE_NAMESPACE + name)
 
 
-# Phrasings of the relations that questions about movies and people commonly use, matched
-# on normalised text. The order matters: specific phrases come before the general ones
-# they contain ("director of photography" before "director", "executive producer" before
-# "producer"), and the parser tries matches in this order.
+"""
+Phrasings of the relations that questions about movies and people commonly use, matched
+on normalised text. The order matters: specific phrases come before the general ones
+they contain ("director of photography" before "director", "executive producer" before
+"producer"), and the parser tries matches in this order.
+"""
 _RULES = (
     _rule(r"director of photography|cinematograph\w*|camera operator", "P344"),
     _rule(r"executive producers?", "P1431"),
@@ -116,9 +119,10 @@ _RULES = (
 
 
 class RelationDetector:
-    """Finds relation phrases in a question.
+    """
+    Finds relation phrases in a question.
 
-    Two sources are combined. The rules above cover the phrasings people use ("When did
+    Two sources are combined. The rules cover the phrasings people use ("When did
     it come out?" never mentions "publication date"). The labels of the graph's own
     predicates cover every other relation by name, e.g. "MPA film rating".
     """
