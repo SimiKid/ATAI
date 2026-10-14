@@ -24,6 +24,7 @@ atai_agent/          Python package with the agent
   config.py          Paths and settings read from environment variables
   handlers/          One module per capability (SPARQL, factual, embeddings, guardrails, recommender, RAG)
   kg/                Knowledge graph loading, caching and entity lookup
+  nlu/               Question parsing: entity linking, relation detection, answer direction
 speakeasypy/         Speakeasy client library provided by the course (vendored, unmodified)
 scripts/             Tooling, e.g. build_submission.py
 data/                Local data and caches (not versioned, see data/README.md)
