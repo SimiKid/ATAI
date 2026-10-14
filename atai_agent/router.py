@@ -8,14 +8,21 @@ or out-of-scope input (guardrails).
 import logging
 
 from atai_agent import config
+from atai_agent.handlers.factual import FactualHandler
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
+from atai_agent.kg.labels import LabelIndex
+from atai_agent.nlu.question import EntityNotFound, QuestionParser, RelationNotFound
 
 logger = logging.getLogger(__name__)
 
-UNSUPPORTED_ANSWER = (
-    "I can only answer SPARQL queries at the moment. Please send me a query, "
-    "for example one that starts with SELECT."
+ENTITY_NOT_FOUND_ANSWER = (
+    "I could not find the movie or person you are asking about. Could you write the "
+    "title or name in quotes, for example: Who directed 'Arrival'?"
+)
+RELATION_NOT_FOUND_ANSWER = (
+    "I am not sure what you would like to know. You can ask me, for example, who "
+    "directed a movie, when it came out, or what its genre is."
 )
 
 
@@ -29,9 +36,28 @@ class Router:
     def __init__(self, graph: KnowledgeGraph | None = None) -> None:
         if graph is None:
             graph = load_graph(config.GRAPH_PATH)
+        labels = LabelIndex(graph)
         self.sparql = SparqlHandler(graph)
+        self.parser = QuestionParser(graph, labels)
+        self.factual = FactualHandler(graph, labels)
 
     def answer(self, message: str) -> str:
         if looks_like_sparql(message):
             return self.sparql.answer(message)
-        return UNSUPPORTED_ANSWER
+        return self.answer_question(message)
+
+    def answer_question(self, message: str) -> str:
+        try:
+            question = self.parser.parse(message)
+        except EntityNotFound:
+            return ENTITY_NOT_FOUND_ANSWER
+        except RelationNotFound:
+            return RELATION_NOT_FOUND_ANSWER
+        logger.info(
+            "Parsed as %s %s, looking for the %s (%s approach)",
+            question.entity,
+            question.predicate,
+            question.target.value,
+            question.approach.value,
+        )
+        return self.factual.answer(question)

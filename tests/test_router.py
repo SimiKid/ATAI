@@ -1,7 +1,12 @@
 import pytest
 
 from atai_agent.kg.graph import load_graph
-from atai_agent.router import UNSUPPORTED_ANSWER, Router
+from atai_agent.router import ENTITY_NOT_FOUND_ANSWER, RELATION_NOT_FOUND_ANSWER, Router
+
+
+@pytest.fixture(scope="module")
+def router(qa_graph) -> Router:
+    return Router(qa_graph)
 
 
 def test_sparql_query_is_answered_from_the_graph(small_graph):
@@ -13,9 +18,20 @@ def test_sparql_query_is_answered_from_the_graph(small_graph):
     assert router.answer(query) == "Q1"
 
 
-@pytest.mark.parametrize("message", ["hello", "", "   ", "Who directed Arrival?"])
-def test_other_messages_get_a_polite_answer(small_graph, message):
-    assert Router(small_graph).answer(message) == UNSUPPORTED_ANSWER
+def test_natural_language_question_gets_a_factual_answer(router):
+    assert (
+        router.answer("Who wrote the screenplay for 'The Handmaiden'?")
+        == "The factual answer is: Jeong Seo-kyeong and Park Chan-wook"
+    )
+
+
+@pytest.mark.parametrize("message", ["", "   ", "Who is the director?"])
+def test_question_without_entity_asks_for_a_name(router, message):
+    assert router.answer(message) == ENTITY_NOT_FOUND_ANSWER
+
+
+def test_question_without_relation_lists_examples(router):
+    assert router.answer("What do you think of 'Interstellar'?") == RELATION_NOT_FOUND_ANSWER
 
 
 def test_load_graph_reads_an_n_triples_file(tmp_path):
