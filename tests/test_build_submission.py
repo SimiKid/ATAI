@@ -1,7 +1,9 @@
 """Build of the submission folder, run against a small throwaway git repository."""
 
 import importlib.util
+import re
 import subprocess
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -49,6 +51,7 @@ def test_build_has_the_structure_required_by_the_course(repo, tmp_path):
     files = {str(p.relative_to(target)) for p in target.rglob("*") if p.is_file()}
     assert files == {
         "main.py",
+        "SETUP.md",
         "report.pdf",
         "additional_files/.env",
         "additional_files/requirements.txt",
@@ -56,7 +59,22 @@ def test_build_has_the_structure_required_by_the_course(repo, tmp_path):
         "additional_files/atai_agent/__init__.py",
         "additional_files/speakeasypy/__init__.py",
     }
-    assert (target.parent / "Project Submission 1.zip").is_file()
+    with zipfile.ZipFile(target.parent / "Project Submission 1.zip") as archive:
+        assert {f"Project Submission 1/{name}" for name in files} <= set(archive.namelist())
+
+
+def test_build_includes_the_commands_to_run_the_bot(repo):
+    target = build_submission.build("S", None, None, root=repo)
+    setup = (target / "SETUP.md").read_text(encoding="utf-8")
+    assert re.findall(r"```bash\n(.*?)\n```", setup, flags=re.DOTALL) == [
+        "python -m venv .venv",
+        "source .venv/bin/activate",
+        "pip install -r additional_files/requirements.txt",
+        "python main.py",
+    ]
+    # The commands refer to these files relative to the submission folder.
+    assert (target / "main.py").is_file()
+    assert (target / "additional_files" / "requirements.txt").is_file()
 
 
 def test_build_records_the_tag_of_the_commit(repo):

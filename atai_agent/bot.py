@@ -29,7 +29,7 @@ CONNECT_TIMEOUT_SECONDS = 10
 # The client refreshes its room list at most once per second.
 ROOM_LIST_INTERVAL_SECONDS = 1.0
 ROOM_LOOKUP_SECONDS = 5
-# How often a reply is attempted in total when posting it fails.
+# Total number of attempts to post a reply.
 MAX_POST_ATTEMPTS = 3
 # Speakeasy refuses messages longer than 2000 characters (HTTP 400, tested live).
 # Measuring in UTF-8 bytes keeps every message under the limit however the server
@@ -101,9 +101,9 @@ class _StreamIdle(Exception):
 class _EventStream(sseclient.SSEClient):
     """Event stream that ends when its connection does.
 
-    The base class reconnects by itself after a pause and tells nobody, so messages
-    sent during the pause would be lost unnoticed. Ending the stream hands the
-    reconnect to the bot, which also looks for the messages it missed.
+    The base class reconnects silently after a pause, so messages sent during the
+    pause would be lost unnoticed. Ending the stream hands the reconnect to the
+    bot, which also looks for the messages it missed.
     """
 
     class _Closed(Exception):
@@ -259,8 +259,8 @@ class Bot:
         except _TIMEOUTS as error:
             raise _StreamIdle from error
         finally:
-            # Also after a failure while handling an event, when the connection is
-            # still open and the server would keep sending to it.
+            # Closed on every exit: after a failure while handling an event the
+            # connection is still open and the server would keep sending to it.
             stream.close()
 
     def _logout(self) -> None:
@@ -269,7 +269,7 @@ class Bot:
         try:
             self._client.logout()
         except Exception:
-            logger.debug("Logout did not succeed.", exc_info=True)
+            logger.debug("Logout failed.", exc_info=True)
 
     def _catch_up(self) -> None:
         """Answer messages that arrived while the bot was not listening.
@@ -360,7 +360,7 @@ class Bot:
             if _is_refusal(error):
                 # The message stays taken, so the check for missed messages skips it.
                 logger.exception(
-                    "Room %s | the server refused the reply, it is not retried.", room.room_id
+                    "Room %s | the server refused the reply; not retrying.", room.room_id
                 )
                 return
             logger.exception("Room %s | posting the reply failed.", room.room_id)

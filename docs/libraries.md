@@ -1,6 +1,6 @@
 # Libraries and models
 
-Every external library and pre-trained model used by the agent must be declared in the report together with its purpose. Add a row when introducing one.
+Every external library and pre-trained model used by the agent must be declared in the report together with its purpose. Each one is added to the tables below when it is introduced.
 
 ## Agent
 

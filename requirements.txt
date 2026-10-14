@@ -1,4 +1,4 @@
-# Runtime dependencies. Declare each library in docs/libraries.md.
+# Runtime dependencies, each declared in docs/libraries.md.
 python-dotenv>=1.0
 certifi
 rdflib>=7.0

@@ -11,17 +11,18 @@ Project Submission X/
 ```
 
 - `main.py` must not be renamed. For the online evaluations (stages 1 and 2) the course runs `python main.py`, which has to start the bot and keep it running without crashing.
-- From stage 3 on, the templates also accept `main.ipynb` instead of `main.py`; we keep `main.py`.
+- From stage 3 on, the templates also accept `main.ipynb` instead of `main.py`; this project keeps `main.py`.
 - All other code goes into `additional_files/`, and imports must work when `main.py` is run.
 - Only the latest version handed in before the deadline is graded.
 
-## How this repository maps to it
+## Mapping from the repository
 
 `scripts/build_submission.py` assembles the folder in `dist/`:
 
 | Submission | Source in the repository |
 |---|---|
 | `main.py` | `main.py` (adds `additional_files/` to the import path when present) |
+| `SETUP.md` | written by the script: commands to install the requirements and start the bot |
 | `additional_files/atai_agent/` | `atai_agent/` |
 | `additional_files/speakeasypy/` | `speakeasypy/` (vendored course client) |
 | `additional_files/requirements.txt` | `requirements.txt` |
@@ -44,7 +45,7 @@ The script copies the working tree, so it refuses to run while there are uncommi
        --report reports/eval2/main.pdf --presentation reports/eval2/presentation.pdf
    ```
    The output must start with `Built from eval-2 (...)`.
-3. Test the built folder exactly as the course will run it, then stop it with Ctrl+C:
+3. Run the built folder the way the course runs it, then stop it with Ctrl+C:
    ```bash
    cd "dist/Project Submission 2" && python main.py
    ```
@@ -53,10 +54,10 @@ The script copies the working tree, so it refuses to run while there are uncommi
    ```bash
    cp -R "dist/Project Submission 2/." "/files/Project Submission 2/"
    ```
-   The zip in `dist/` is the code upload for OLAT. Both contain the bot credentials, so they only go to the course.
+   The zip in `dist/` is the code upload for OLAT. Both contain the bot credentials and are shared with the course only.
 
 ## Nuvolos environment
 
-- Applications: VS Code (Python 3.13, 4 CPU units, free), JupyterLab (Python 3.12, 1 CPU unit, free), VS Code with a Tesla T4 GPU (0.14 credits per hour, limited credit quota). Develop on the CPU applications and start the GPU one only when a model needs it; stop it afterwards.
-- Course data: `/space_mounts/atai-hs26/dataset` (shared with other teams, never write there). `atai_agent/config.py` uses it automatically when it exists.
+- Applications: VS Code (Python 3.13, 4 CPU units, free), JupyterLab (Python 3.12, 1 CPU unit, free), VS Code with a Tesla T4 GPU (0.14 credits per hour, limited credit quota). Development runs on the CPU applications; the GPU application is started only when a model needs it and stopped afterwards.
+- Course data: `/space_mounts/atai-hs26/dataset` (shared with other teams, read-only use). `atai_agent/config.py` selects it automatically when it exists.
 - Both applications provide a terminal, so the repository can be cloned and updated with git.

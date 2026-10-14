@@ -29,7 +29,8 @@ This is a learning project. Explain the reasoning behind design choices. Before 
 
 ## Code conventions
 
-- Python 3.12+, linted and formatted with ruff (configuration in pyproject.toml).
+- Python 3.12+, linted and formatted with ruff (configuration in pyproject.toml). The ruff version is pinned in requirements-dev.txt and .pre-commit-config.yaml; change both together.
+- Pre-commit hooks and GitHub Actions (.github/workflows/ci.yml) run the same checks; keep the README in sync when commands change.
 - Comments and docstrings in English, professional, explaining intent rather than restating the code. Keep them sparse.
 - Use the `logging` module, not `print`, inside the package.
 - Paths and credentials come from `atai_agent/config.py` and environment variables, never hard-coded.
