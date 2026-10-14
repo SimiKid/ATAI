@@ -20,14 +20,18 @@ STOPWORDS = frozenset(
     a an the of in on at by for to from with and or is are was were be been being
     did does do has have had who whom whose what which when where why how many much
     me tell please can could would you your i my it its this that these those there
+    give show list know get got some any all other
     movie movies film films
     """.split()
 )
 
 # Fuzzy matching only considers word sequences up to this length and from this many
 # characters, since very short strings resemble too many labels.
-_MAX_FUZZY_WORDS = 6
+_MAX_FUZZY_WORDS = 10
 _MIN_FUZZY_CHARACTERS = 4
+# Similarity (0 to 100) a misspelled name needs to reach. 80 allows one wrong, missing,
+# extra or swapped letter in a five-letter word ("Rmabo" for "Rambo").
+MIN_FUZZY_SCORE = 80.0
 
 
 @dataclass(frozen=True)
@@ -59,7 +63,7 @@ class EntityLinker:
     """
 
     def __init__(
-        self, labels: LabelIndex, min_fuzzy_score: float = 85.0, max_candidates: int = 10
+        self, labels: LabelIndex, min_fuzzy_score: float = MIN_FUZZY_SCORE, max_candidates: int = 10
     ) -> None:
         self.labels = labels
         self.min_fuzzy_score = min_fuzzy_score
@@ -89,50 +93,59 @@ class EntityLinker:
         found.sort(key=lambda mention: (not mention.quoted, mention.start - mention.end))
         return found
 
-    def fuzzy_mention(
-        self, text: str, tokens: list[Token], excluded: set[int]
-    ) -> EntityMention | None:
+    def fuzzy_mentions(
+        self, text: str, tokens: list[Token], required: set[int] | None = None, limit: int = 5
+    ) -> list[EntityMention]:
         """
-        Closest entity label to the quoted part of the text, or else to its other words.
+        Entity labels closest to the quoted part of the text, or else to its other words.
 
-        Words at the excluded token positions, typically the relation phrase, are
-        not part of any candidate sequence.
+        When required positions are given, each candidate sequence of words contains at
+        least one of them: they are the words that no exact mention explains, where a
+        misspelled name is likely to be. Several close labels are returned, so that the
+        graph can decide between them ("Celan" is as close to "Clean" as to "Iceland").
         """
         quoted = _quoted_range(text)
         if quoted is not None:
             inside = [i for i, token in enumerate(tokens) if quoted[0] <= token.start < quoted[1]]
             if not inside:
-                return None
+                return []
             spans = [(inside[0], inside[-1] + 1)]
         else:
-            spans = self._fuzzy_spans(tokens, excluded)
+            spans = self._fuzzy_spans(tokens)
+            if required is not None:
+                spans = [(start, end) for start, end in spans if required & set(range(start, end))]
 
-        best = None
+        found: dict[str, tuple[float, int, int]] = {}
         for start, end in spans:
             phrase = text[tokens[start].start : tokens[end - 1].end]
-            # Raising the bar to the best score so far skips weaker comparisons early.
-            min_score = best[0] if best else self.min_fuzzy_score
-            match = self.labels.closest_entity_label(phrase, min_score)
-            if match is None:
-                continue
-            key, score = match
-            if score == 100:
-                # Exact labels are already among the exact mentions.
-                continue
-            if best is None or (score, end - start) > (best[0], best[2] - best[1]):
-                best = (score, start, end, key)
-        if best is None:
-            return None
-        _, start, end, key = best
-        candidates = self.labels.entities(key)
-        return self._mention(text, tokens, start, end, candidates, fuzzy=True)
+            for key, score in self.labels.closest_entity_labels(phrase, self.min_fuzzy_score):
+                if score == 100:
+                    # Exact labels are already among the exact mentions.
+                    continue
+                previous = found.get(key)
+                if previous is None or (score, end - start) > (
+                    previous[0],
+                    previous[2] - previous[1],
+                ):
+                    found[key] = (score, start, end)
+        best = sorted(found.items(), key=lambda item: (-item[1][0], item[1][1] - item[1][2]))
+        return [
+            self._mention(
+                text,
+                tokens,
+                start,
+                end,
+                self.labels.entities(key),
+                quoted=quoted is not None,
+                fuzzy=True,
+            )
+            for key, (_, start, end) in best[:limit]
+        ]
 
-    def _fuzzy_spans(self, tokens: list[Token], excluded: set[int]) -> list[tuple[int, int]]:
+    def _fuzzy_spans(self, tokens: list[Token]) -> list[tuple[int, int]]:
         spans = []
         for start in range(len(tokens)):
             for end in range(start + 1, min(len(tokens), start + _MAX_FUZZY_WORDS) + 1):
-                if end - 1 in excluded:
-                    break
                 words = [token.text for token in tokens[start:end]]
                 if all(word in STOPWORDS for word in words):
                     continue

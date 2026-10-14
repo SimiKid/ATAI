@@ -152,6 +152,23 @@ def test_title_without_its_episode_number_is_found(parser):
     assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q950"), URIRef(WDT + "P57"))
 
 
+def test_misspelled_title_beats_a_shorter_title_it_contains(parser):
+    # "Blade" is a film with a composer too, but it leaves "Runnner" unexplained.
+    parsed = parser.parse("Who is the composer of Blade Runnner?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q980"), URIRef(WDT + "P86"))
+
+
+def test_misspelled_title_may_contain_a_relation_word(parser):
+    # "act" is a phrasing of cast member, but here it belongs to the title.
+    parsed = parser.parse("Who directed Sistr Act?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q990"), URIRef(WDT + "P57"))
+
+
+def test_quoted_name_is_the_only_candidate(parser):
+    parsed = parser.parse("Who directed 'Interstellar' in Manchester?")
+    assert parsed.entity == URIRef(WD + "Q400")
+
+
 def test_unconfirmed_pair_is_still_returned_for_the_embeddings(parser):
     parsed = parser.parse("Who directed Star Wars?")
     assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q500"), URIRef(WDT + "P57"))

@@ -32,6 +32,7 @@ _APPROACH = re.compile(r"\b(factual|embeddings?)\s+(?:approach|method)\b", re.IG
 _ASKS_FOR_FILMS = re.compile(r"\b(?:movies?|films?)\b")
 _ASCENDING = frozenset({"earliest", "oldest", "first"})
 _DESCENDING = frozenset({"latest", "newest", "recent", "recently", "last"})
+_SUPERLATIVES = _ASCENDING | _DESCENDING
 _DATE_CONTEXT = frozenset({"release", "released", "date", "came", "come", "year", "movie", "film"})
 
 
@@ -69,6 +70,29 @@ class ParsedQuestion:
     # False when the graph has no triple of this shape.
     in_graph: bool
     ordering: Ordering | None = None
+
+
+@dataclass(frozen=True)
+class _Question:
+    """The words of a question that readings are checked against."""
+
+    words: list[str]
+    relations: list[RelationMatch]
+    # Positions of words that need no entity: stopwords, relation phrases, superlatives.
+    explained: frozenset[int]
+    # Exact entity mentions; a quoted one, if any, replaces all the others.
+    names: list[EntityMention]
+    asks_for_films: bool
+
+    def unexplained(self, mention: EntityMention | None) -> set[int]:
+        """Positions of words that neither the mention nor another name accounts for."""
+        covered = set(self.explained)
+        for name in self.names:
+            if mention is None or not mention.overlaps(name.start, name.end):
+                covered.update(range(name.start, name.end))
+        if mention is not None:
+            covered.update(range(mention.start, mention.end))
+        return set(range(len(self.words))) - covered
 
 
 @dataclass(frozen=True)
@@ -129,10 +153,13 @@ class QuestionParser:
        a longer name ("star" in "Star Wars"), or if its mention only consists of relation
        words ("the director", which is also a film title).
     2. Quotes, which mark the name the user means.
-    3. The graph: a reading with a matching triple beats one the graph does not confirm.
+    3. Unexplained words. A reading that leaves a word unaccounted for has probably
+       missed a misspelled name: "Blade Runnner" is not "Blade", the 1998 film. Such
+       readings make the parser look for a fuzzy match that covers the word.
+    4. The graph: a reading with a matching triple beats one the graph does not confirm.
        In "Who is the composer of The Father?", "father" is part of the title and not the
        relation, because a film has a composer but no father.
-    4. Longer mentions first, then the order of the relation rules.
+    5. Longer mentions first, then the order of the relation rules.
 
     The parser only reads the graph and keeps no state, so one instance serves all chatrooms.
     """
@@ -149,22 +176,32 @@ class QuestionParser:
         asks_for_films = bool(_ASKS_FOR_FILMS.search(" ".join(words)))
 
         ordering = detect_ordering(words)
-        relations = self.relations.find(words)
+        found = self.relations.find(words)
+        relations = found
         if ordering is not None:
             # The date only orders the answers; another relation selects them.
-            others = [match for match in relations if ordering.predicate not in match.predicates]
-            relations = others or relations
+            others = [match for match in found if ordering.predicate not in match.predicates]
+            relations = others or found
+        explained = {
+            i for i, word in enumerate(words) if word in STOPWORDS or word in _SUPERLATIVES
+        }
+        explained.update(i for match in found for i in range(match.start, match.end))
 
         mentions = self.linker.mentions(text, tokens)
-        reading = self._best_reading(mentions, mentions, relations, words, asks_for_films)
-        if relations and (reading is None or not reading.in_graph):
-            excluded = {i for match in relations for i in range(match.start, match.end)}
-            fuzzy = self.linker.fuzzy_mention(text, tokens, excluded)
-            if fuzzy is not None:
-                context = [*mentions, fuzzy]
-                corrected = self._best_reading([fuzzy], context, relations, words, asks_for_films)
-                if corrected is not None and (reading is None or corrected.in_graph):
-                    reading = corrected
+        if any(mention.quoted for mention in mentions):
+            mentions = [mention for mention in mentions if mention.quoted]
+        question = _Question(words, relations, frozenset(explained), mentions, asks_for_films)
+
+        reading = self._best_reading(mentions, question)
+        if relations and self._may_be_misspelled(reading, question):
+            unexplained = question.unexplained(reading.mention if reading else None)
+            fuzzy = self.linker.fuzzy_mentions(text, tokens, unexplained)
+            if fuzzy:
+                # A correction must be confirmed by the graph to replace an exact reading.
+                corrected = self._best_reading(
+                    [*mentions, *fuzzy], question, fuzzy_needs_graph=reading is not None
+                )
+                reading = corrected or reading
         if reading is None:
             raise RelationNotFound if mentions and not relations else EntityNotFound
 
@@ -180,35 +217,29 @@ class QuestionParser:
         )
 
     def _best_reading(
-        self,
-        candidates: list[EntityMention],
-        mentions: list[EntityMention],
-        relations: list[RelationMatch],
-        words: list[str],
-        asks_for_films: bool,
+        self, mentions: list[EntityMention], question: _Question, fuzzy_needs_graph: bool = False
     ) -> _Reading | None:
-        """
-        Highest-ranked reading that pairs one of the candidate mentions with a relation.
-
-        All mentions of the question are passed as well, since a relation phrase inside
-        any of them counts against a reading.
-        """
+        """Highest-ranked reading that pairs one of the mentions with a relation phrase."""
         best_key, best = None, None
-        for mention in candidates:
+        for mention in mentions:
             relation_words_only = not mention.quoted and _only_relation_words(
-                mention, relations, words
+                mention, question.relations, question.words
             )
-            for rank, relation in enumerate(relations):
+            unexplained = len(question.unexplained(mention))
+            for rank, relation in enumerate(question.relations):
                 if mention.overlaps(relation.start, relation.end):
                     continue
-                reading = self._reading(mention, relation, asks_for_films)
-                if relation_words_only and not reading.in_graph:
+                reading = self._reading(mention, relation, question.asks_for_films)
+                if not reading.in_graph and (
+                    relation_words_only or (mention.fuzzy and fuzzy_needs_graph)
+                ):
                     # "the director" only counts as a title if the graph confirms the reading.
                     continue
                 inside_name = any(_inside_longer_name(relation, other) for other in mentions)
                 key = (
                     relation_words_only + inside_name,
                     not mention.quoted,
+                    unexplained,
                     not reading.in_graph,
                     mention.start - mention.end,
                     mention.start,
@@ -217,6 +248,13 @@ class QuestionParser:
                 if best_key is None or key < best_key:
                     best_key, best = key, reading
         return best
+
+    @staticmethod
+    def _may_be_misspelled(reading: _Reading | None, question: _Question) -> bool:
+        """Whether a fuzzy match could give a better reading than the exact mentions."""
+        if reading is None or not reading.in_graph:
+            return True
+        return not reading.mention.quoted and bool(question.unexplained(reading.mention))
 
     def _reading(
         self, mention: EntityMention, relation: RelationMatch, asks_for_films: bool

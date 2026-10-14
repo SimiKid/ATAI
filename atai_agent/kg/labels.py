@@ -128,17 +128,19 @@ class LabelIndex:
         """Entities named exactly "key" (normalized label or shorter name), most plausible first."""
         return self._entities.get(key, ())
 
-    def closest_entity_label(self, text: str, min_score: float) -> tuple[str, float] | None:
+    def closest_entity_labels(
+        self, text: str, min_score: float, limit: int = 3
+    ) -> list[tuple[str, float]]:
         """
-        Normalized entity label most similar to "text" and its score (0 to 100).
+        Normalized entity labels most similar to "text", with their score (0 to 100).
 
         Used for misspelled names. The score is the normalized edit-distance similarity,
         so "interstelar" and "interstellar" score about 96.
         """
-        match = process.extractOne(
-            normalize(text), self._keys, scorer=fuzz.ratio, score_cutoff=min_score
+        matches = process.extract(
+            normalize(text), self._keys, scorer=fuzz.ratio, score_cutoff=min_score, limit=limit
         )
-        return (match[0], match[1]) if match else None
+        return [(key, score) for key, score, _ in matches]
 
     def predicates(self) -> dict[str, URIRef]:
         """Normalized predicate label to predicate, e.g. "director" to wdt:P57."""

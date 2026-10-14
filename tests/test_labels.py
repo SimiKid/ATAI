@@ -77,7 +77,7 @@ def test_label_returns_the_original_spelling(labels):
 
 
 def test_closest_label_tolerates_misspellings(labels):
-    key, score = labels.closest_entity_label("Interstelar", min_score=85)
+    key, score = labels.closest_entity_labels("Interstelar", min_score=85)[0]
     assert key == "interstellar"
     assert score == pytest.approx(95.7, abs=0.1)
-    assert labels.closest_entity_label("Something else", min_score=85) is None
+    assert labels.closest_entity_labels("Something else", min_score=85) == []
