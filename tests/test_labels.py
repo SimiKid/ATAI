@@ -1,7 +1,7 @@
 import pytest
 from rdflib import URIRef
 
-from atai_agent.kg.labels import LabelIndex, normalize, tokenize
+from atai_agent.kg.labels import LabelIndex, normalize, subtitle_aliases, tokenize
 
 WD = "http://www.wikidata.org/entity/"
 WDT = "http://www.wikidata.org/prop/direct/"
@@ -42,6 +42,27 @@ def test_entities_are_found_by_normalised_label(labels):
 
 def test_ambiguous_labels_list_films_first(labels):
     assert labels.entities("the father") == (URIRef(WD + "Q100"), URIRef(WD + "Q102"))
+
+
+@pytest.mark.parametrize(
+    ("label", "aliases"),
+    [
+        ("Star Wars: Episode IV – A New Hope", ["Star Wars A New Hope", "A New Hope"]),
+        ("2001: A Space Odyssey", ["2001 A Space Odyssey", "A Space Odyssey"]),
+        ("Mission: Impossible", ["Mission Impossible"]),
+        ("The Hunger Games: Mockingjay – Part 2", ["The Hunger Games Part 2"]),
+        ("Spider-Man", []),
+        ("The Father", []),
+    ],
+)
+def test_subtitle_aliases(label, aliases):
+    assert subtitle_aliases(label) == aliases
+
+
+def test_titles_are_also_found_by_their_shorter_names(labels):
+    assert labels.entities("star wars a new hope") == (URIRef(WD + "Q950"),)
+    # The film comes before the exact label of an episode.
+    assert labels.entities("a new hope") == (URIRef(WD + "Q950"), URIRef(WD + "Q960"))
 
 
 def test_predicates_are_indexed_separately_from_entities(labels):

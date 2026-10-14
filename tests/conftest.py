@@ -27,8 +27,8 @@ wd:Q11 rdfs:label "Bo Actor" .
 
 # Entities and relations of the course sample questions, plus look-alikes that make
 # entity linking ambiguous: a second "The Father", the family relation "father", the
-# occupation "composer", the city "Manchester", the franchise "Star Wars" and the film
-# "The Director".
+# occupation "composer", the city "Manchester", the franchise "Star Wars", the film
+# "The Director" and the episode "A New Hope".
 QA_GRAPH_TURTLE = """
 @prefix ddis: <http://ddis.ch/atai/> .
 @prefix wd: <http://www.wikidata.org/entity/> .
@@ -112,6 +112,13 @@ wd:Q900 rdfs:label "The Director" ;
     wdt:P31 wd:Q11424 ;
     wdt:P161 wd:Q901 .
 wd:Q901 rdfs:label "Ana Actor" .
+
+wd:Q950 rdfs:label "Star Wars: Episode IV – A New Hope" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q951 .
+wd:Q951 rdfs:label "George Lucas" .
+wd:Q960 rdfs:label "A New Hope" ;
+    wdt:P57 wd:Q961 .
 """
 
 

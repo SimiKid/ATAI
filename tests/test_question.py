@@ -147,6 +147,11 @@ def test_relation_words_are_not_read_as_a_title(parser):
     assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q500"), URIRef(WDT + "P57"))
 
 
+def test_title_without_its_episode_number_is_found(parser):
+    parsed = parser.parse("who is the director of Star Wars a new hope?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q950"), URIRef(WDT + "P57"))
+
+
 def test_unconfirmed_pair_is_still_returned_for_the_embeddings(parser):
     parsed = parser.parse("Who directed Star Wars?")
     assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q500"), URIRef(WDT + "P57"))
