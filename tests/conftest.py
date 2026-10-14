@@ -29,7 +29,7 @@ wd:Q11 rdfs:label "Bo Actor" .
 # Entities and relations of the course sample questions, plus look-alikes that make
 # entity linking ambiguous: a second "The Father", the family relation "father", the
 # occupation "composer", the city "Manchester", the franchise "Star Wars", the film
-# "The Director" and the episode "A New Hope".
+# "The Director", the episode "A New Hope", and "Blade" next to "Blade Runner".
 QA_GRAPH_TURTLE = """
 @prefix ddis: <http://ddis.ch/atai/> .
 @prefix wd: <http://www.wikidata.org/entity/> .
@@ -120,6 +120,19 @@ wd:Q950 rdfs:label "Star Wars: Episode IV – A New Hope" ;
 wd:Q951 rdfs:label "George Lucas" .
 wd:Q960 rdfs:label "A New Hope" ;
     wdt:P57 wd:Q961 .
+
+wd:Q970 rdfs:label "Blade" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P86 wd:Q971 .
+wd:Q971 rdfs:label "Mark Isham" .
+wd:Q980 rdfs:label "Blade Runner" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P86 wd:Q981 .
+wd:Q981 rdfs:label "Vangelis" .
+wd:Q990 rdfs:label "Sister Act" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q991 .
+wd:Q991 rdfs:label "Emile Ardolino" .
 """
 
 

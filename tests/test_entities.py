@@ -43,21 +43,21 @@ def test_stopwords_alone_are_not_mentions(linker):
     assert mention_texts(linker, "Which film is it?") == []
 
 
-def test_fuzzy_mention_corrects_a_misspelled_quoted_title(linker):
+def test_fuzzy_mentions_correct_a_misspelled_quoted_title(linker):
     question = "Who directed 'Interstelar'?"
-    mention = linker.fuzzy_mention(question, tokenize(question), excluded=set())
+    mention = linker.fuzzy_mentions(question, tokenize(question))[0]
     assert mention.candidates == (URIRef(WD + "Q400"),)
-    assert mention.fuzzy
+    assert mention.fuzzy and mention.quoted
 
 
-def test_fuzzy_mention_skips_excluded_words_and_exact_labels(linker):
+def test_fuzzy_mentions_contain_a_required_word_and_skip_exact_labels(linker):
     question = "When did manchester by the see come out"
-    # "come out" is the relation phrase; "manchester" alone is an exact label.
-    mention = linker.fuzzy_mention(question, tokenize(question), excluded={6, 7})
-    assert mention.text == "manchester by the see"
-    assert mention.candidates == (URIRef(WD + "Q600"),)
+    # "see" is the word no exact mention explains; "manchester" alone is an exact label.
+    mentions = linker.fuzzy_mentions(question, tokenize(question), required={5})
+    assert mentions[0].text == "manchester by the see"
+    assert mentions[0].candidates == (URIRef(WD + "Q600"),)
 
 
-def test_fuzzy_mention_gives_up_below_the_threshold(linker):
+def test_fuzzy_mentions_give_up_below_the_threshold(linker):
     question = "Who directed 'Completely Unknown'?"
-    assert linker.fuzzy_mention(question, tokenize(question), excluded=set()) is None
+    assert linker.fuzzy_mentions(question, tokenize(question)) == []
