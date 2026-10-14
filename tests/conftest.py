@@ -1,6 +1,7 @@
 import pytest
 
 from atai_agent.kg.graph import KnowledgeGraph
+from atai_agent.router import Router
 
 SMALL_GRAPH_TURTLE = """
 @prefix ddis: <http://ddis.ch/atai/> .
@@ -134,3 +135,9 @@ def qa_graph() -> KnowledgeGraph:
     graph = KnowledgeGraph()
     graph.parse(data=QA_GRAPH_TURTLE, format="turtle")
     return graph
+
+
+@pytest.fixture(scope="session")
+def full_router() -> Router:
+    """Router on the full course graph, shared by the integration tests (slow to load)."""
+    return Router()

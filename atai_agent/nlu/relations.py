@@ -48,12 +48,10 @@ def _predicate(name: str) -> URIRef:
     return URIRef(PREDICATE_NAMESPACE + name)
 
 
-"""
-Phrasings of the relations that questions about movies and people commonly use, matched
-on normalised text. The order matters: specific phrases come before the general ones
-they contain ("director of photography" before "director", "executive producer" before
-"producer"), and the parser tries matches in this order.
-"""
+# Phrasings of the relations that questions about movies and people commonly use, matched
+# on normalized text. The order matters: specific phrases come before the general ones
+# they contain ("director of photography" before "director", "executive producer" before
+# "producer"), and the parser tries matches in this order.
 _RULES = (
     _rule(r"director of photography|cinematograph\w*|camera operator", "P344"),
     _rule(r"executive producers?", "P1431"),
@@ -138,7 +136,7 @@ class RelationDetector:
         )
 
     def find(self, words: list[str]) -> list[RelationMatch]:
-        """All relation phrases in the normalised words of a question, rules first."""
+        """All relation phrases in the normalized words of a question, rules first."""
         text = " ".join(words)
         starts = _word_starts(words)
         matches: list[RelationMatch] = []
