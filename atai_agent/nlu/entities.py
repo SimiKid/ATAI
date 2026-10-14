@@ -1,0 +1,181 @@
+"""Entity recognition and linking: finds the graph entities a question mentions."""
+
+import re
+from dataclasses import dataclass
+
+from rdflib import URIRef
+
+from atai_agent.kg.labels import LabelIndex, Token
+
+_QUOTES = "'\"`‘’“”"
+_OPENING_QUOTE = re.compile(rf"(?:^|(?<=[\s(\[]))[{_QUOTES}]")
+_CLOSING_QUOTE = re.compile(rf"[{_QUOTES}](?=[\s?!.,;:)\]]|$)")
+# Punctuation that may stand between the end of a title and its closing quote.
+_TRAILING_PUNCTUATION = "?!.,;:"
+
+# Words that do not form an entity mention on their own, although some of them are
+# labels in the graph ("film", "who").
+STOPWORDS = frozenset(
+    """
+    a an the of in on at by for to from with and or is are was were be been being
+    did does do has have had who whom whose what which when where why how many much
+    me tell please can could would you your i my it its this that these those there
+    movie movies film films
+    """.split()
+)
+
+# Fuzzy matching only considers word sequences up to this length and from this many
+# characters, since very short strings resemble too many labels.
+_MAX_FUZZY_WORDS = 6
+_MIN_FUZZY_CHARACTERS = 4
+
+
+@dataclass(frozen=True)
+class EntityMention:
+    """Words of a question that name an entity, as a token range [start, end)."""
+
+    text: str
+    start: int
+    end: int
+    candidates: tuple[URIRef, ...]
+    quoted: bool = False
+    fuzzy: bool = False
+
+    def overlaps(self, start: int, end: int) -> bool:
+        return self.start < end and start < self.end
+
+    def contains(self, other: "EntityMention") -> bool:
+        return self.start <= other.start and other.end <= self.end
+
+
+class EntityLinker:
+    """
+    Finds entity mentions by looking up the words of a question in the label index.
+
+    Every word sequence that is exactly the label of an entity is a mention. Quoted
+    mentions come first, since the course questions quote titles, then longer ones,
+    so that "The Father" is preferred to "Father". When nothing matches exactly, a
+    fuzzy search tolerates misspellings.
+    """
+
+    def __init__(
+        self, labels: LabelIndex, min_fuzzy_score: float = 85.0, max_candidates: int = 10
+    ) -> None:
+        self.labels = labels
+        self.min_fuzzy_score = min_fuzzy_score
+        self.max_candidates = max_candidates
+
+    def mentions(self, text: str, tokens: list[Token]) -> list[EntityMention]:
+        """All exact mentions in text, most plausible first."""
+        words = [token.text for token in tokens]
+        found = []
+        for start in range(len(words)):
+            longest = min(len(words), start + self.labels.max_tokens)
+            for end in range(longest, start, -1):
+                candidates = self.labels.entities(" ".join(words[start:end]))
+                if not candidates:
+                    continue
+                quoted = _is_quoted(text, tokens[start].start, tokens[end - 1].end)
+                if not quoted and all(word in STOPWORDS for word in words[start:end]):
+                    continue
+                found.append(self._mention(text, tokens, start, end, candidates, quoted=quoted))
+        # Longest match: a mention inside a longer one is part of a bigger name, like
+        # "Star" in "Star Wars", and is not considered separately.
+        found = [
+            mention
+            for mention in found
+            if not any(other is not mention and other.contains(mention) for other in found)
+        ]
+        found.sort(key=lambda mention: (not mention.quoted, mention.start - mention.end))
+        return found
+
+    def fuzzy_mention(
+        self, text: str, tokens: list[Token], excluded: set[int]
+    ) -> EntityMention | None:
+        """
+        Closest entity label to the quoted part of the text, or else to its other words.
+
+        Words at the excluded token positions, typically the relation phrase, are
+        not part of any candidate sequence.
+        """
+        quoted = _quoted_range(text)
+        if quoted is not None:
+            inside = [i for i, token in enumerate(tokens) if quoted[0] <= token.start < quoted[1]]
+            if not inside:
+                return None
+            spans = [(inside[0], inside[-1] + 1)]
+        else:
+            spans = self._fuzzy_spans(tokens, excluded)
+
+        best = None
+        for start, end in spans:
+            phrase = text[tokens[start].start : tokens[end - 1].end]
+            # Raising the bar to the best score so far skips weaker comparisons early.
+            min_score = best[0] if best else self.min_fuzzy_score
+            match = self.labels.closest_entity_label(phrase, min_score)
+            if match is None:
+                continue
+            key, score = match
+            if score == 100:
+                # Exact labels are already among the exact mentions.
+                continue
+            if best is None or (score, end - start) > (best[0], best[2] - best[1]):
+                best = (score, start, end, key)
+        if best is None:
+            return None
+        _, start, end, key = best
+        candidates = self.labels.entities(key)
+        return self._mention(text, tokens, start, end, candidates, fuzzy=True)
+
+    def _fuzzy_spans(self, tokens: list[Token], excluded: set[int]) -> list[tuple[int, int]]:
+        spans = []
+        for start in range(len(tokens)):
+            for end in range(start + 1, min(len(tokens), start + _MAX_FUZZY_WORDS) + 1):
+                if end - 1 in excluded:
+                    break
+                words = [token.text for token in tokens[start:end]]
+                if all(word in STOPWORDS for word in words):
+                    continue
+                if len(" ".join(words)) >= _MIN_FUZZY_CHARACTERS:
+                    spans.append((start, end))
+        return spans
+
+    def _mention(
+        self,
+        text: str,
+        tokens: list[Token],
+        start: int,
+        end: int,
+        candidates: tuple[URIRef, ...],
+        **flags: bool,
+    ) -> EntityMention:
+        return EntityMention(
+            text=text[tokens[start].start : tokens[end - 1].end],
+            start=start,
+            end=end,
+            candidates=candidates[: self.max_candidates],
+            **flags,
+        )
+
+
+def _is_quoted(text: str, start: int, end: int) -> bool:
+    """Whether the characters [start, end) are enclosed in quote marks."""
+    while end < len(text) and text[end] in _TRAILING_PUNCTUATION:
+        end += 1
+    return start > 0 and text[start - 1] in _QUOTES and end < len(text) and text[end] in _QUOTES
+
+
+def _quoted_range(text: str) -> tuple[int, int] | None:
+    """
+    Character range between the first opening and the last closing quote mark.
+
+    Taking the outermost pair keeps apostrophes inside a title, as in
+    'The Cat o' Nine Tails'.
+    """
+    opening = _OPENING_QUOTE.search(text)
+    if opening is None:
+        return None
+    closings = [match.start() for match in _CLOSING_QUOTE.finditer(text, opening.end())]
+    if not closings or closings[-1] <= opening.end():
+        return None
+    return opening.end(), closings[-1]

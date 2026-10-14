@@ -1,0 +1,169 @@
+import pytest
+from rdflib import URIRef
+
+from atai_agent.kg.labels import LabelIndex
+from atai_agent.nlu.question import (
+    PUBLICATION_DATE,
+    Approach,
+    EntityNotFound,
+    Ordering,
+    QuestionParser,
+    RelationNotFound,
+    Target,
+    detect_ordering,
+    split_approach,
+)
+
+WD = "http://www.wikidata.org/entity/"
+WDT = "http://www.wikidata.org/prop/direct/"
+
+
+@pytest.fixture(scope="module")
+def parser(qa_graph) -> QuestionParser:
+    return QuestionParser(qa_graph, LabelIndex(qa_graph))
+
+
+@pytest.mark.parametrize(
+    ("message", "approach", "question"),
+    [
+        (
+            "Please answer this question with a factual approach: Who directed 'Arrival'?",
+            Approach.FACTUAL,
+            "Who directed 'Arrival'?",
+        ),
+        (
+            "Please answer this question with an embedding approach: Who directed 'Arrival'?",
+            Approach.EMBEDDINGS,
+            "Who directed 'Arrival'?",
+        ),
+        (
+            "Please answer this question: Who directed 'Arrival'?",
+            Approach.ANY,
+            "Who directed 'Arrival'?",
+        ),
+        ("Who directed 'Arrival'?", Approach.ANY, "Who directed 'Arrival'?"),
+    ],
+)
+def test_split_approach(message, approach, question):
+    assert split_approach(message) == (approach, question)
+
+
+@pytest.mark.parametrize(
+    ("question", "ordering"),
+    [
+        ("which movie has the earliest release date", Ordering(PUBLICATION_DATE, False)),
+        ("which film came out most recently", Ordering(PUBLICATION_DATE, True)),
+        ("who was the first actor", None),
+        ("who directed arrival", None),
+    ],
+)
+def test_detect_ordering(question, ordering):
+    assert detect_ordering(question.split()) == ordering
+
+
+@pytest.mark.parametrize(
+    ("message", "entity", "predicate", "target"),
+    [
+        (
+            "Please answer this question with a factual approach: "
+            "Who wrote the screenplay for 'The Handmaiden'?",
+            "Q200",
+            "P58",
+            Target.TAIL,
+        ),
+        (
+            "Please answer this question with a factual approach: "
+            "What are the countries of origin of 'Interstellar'?",
+            "Q400",
+            "P495",
+            Target.TAIL,
+        ),
+        (
+            "Please answer this question with a factual approach: "
+            "When did the movie 'Manchester by the Sea' come out?",
+            "Q600",
+            "P577",
+            Target.TAIL,
+        ),
+        (
+            "Please answer this question: Who is the composer of 'The Father'?",
+            "Q100",
+            "P86",
+            Target.TAIL,
+        ),
+        ("Which movies did Sofia Coppola direct?", "Q300", "P57", Target.HEAD),
+        ("How many movies has 'Céline Sciamma' directed?", "Q800", "P57", Target.HEAD),
+        ("Who directed 'The Cat o' Nine Tails'?", "Q700", "P57", Target.TAIL),
+        ("What is the MPA film rating of Interstellar?", "Q400", "P1657", Target.TAIL),
+    ],
+)
+def test_course_style_questions(parser, message, entity, predicate, target):
+    parsed = parser.parse(message)
+    assert (parsed.entity, parsed.predicate, parsed.target) == (
+        URIRef(WD + entity),
+        URIRef(WDT + predicate),
+        target,
+    )
+    assert parsed.in_graph
+
+
+def test_title_containing_a_relation_word_is_not_split(parser):
+    # "father" is a relation and "composer" an entity; only the film has a composer.
+    parsed = parser.parse("Who is the composer of The Father?")
+    assert (parsed.mention, parsed.entity, parsed.predicate) == (
+        "The Father",
+        URIRef(WD + "Q100"),
+        URIRef(WDT + "P86"),
+    )
+
+
+def test_relation_choice_depends_on_the_entity(parser):
+    assert parser.parse("Which country is Sofia Coppola from?").predicate == URIRef(WDT + "P27")
+    assert parser.parse("Which country is Interstellar from?").predicate == URIRef(WDT + "P495")
+
+
+def test_superlative_keeps_the_selecting_relation(parser):
+    parsed = parser.parse(
+        "Please answer this question with a factual approach: "
+        "Which movie directed by 'Sofia Coppola' has the earliest release date?"
+    )
+    assert (parsed.entity, parsed.predicate, parsed.target) == (
+        URIRef(WD + "Q300"),
+        URIRef(WDT + "P57"),
+        Target.HEAD,
+    )
+    assert parsed.ordering == Ordering(PUBLICATION_DATE, descending=False)
+
+
+def test_misspelled_title_is_found_by_fuzzy_matching(parser):
+    parsed = parser.parse("When did manchester by the see come out?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q600"), URIRef(WDT + "P577"))
+
+
+def test_relation_words_are_not_read_as_a_title(parser):
+    # "The Director" is a film with a cast, and "star" is a phrase for cast member, but
+    # "star" is part of the name "Star Wars" and "the director" asks for the relation.
+    parsed = parser.parse("who is the director of star wars")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q500"), URIRef(WDT + "P57"))
+
+
+def test_title_without_its_episode_number_is_found(parser):
+    parsed = parser.parse("who is the director of Star Wars a new hope?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q950"), URIRef(WDT + "P57"))
+
+
+def test_unconfirmed_pair_is_still_returned_for_the_embeddings(parser):
+    parsed = parser.parse("Who directed Star Wars?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q500"), URIRef(WDT + "P57"))
+    assert not parsed.in_graph
+
+
+@pytest.mark.parametrize("message", ["Who is the composer?", "Who directed?", ""])
+def test_question_without_entity(parser, message):
+    with pytest.raises(EntityNotFound):
+        parser.parse(message)
+
+
+def test_question_without_relation(parser):
+    with pytest.raises(RelationNotFound):
+        parser.parse("What do you think of 'Interstellar'?")

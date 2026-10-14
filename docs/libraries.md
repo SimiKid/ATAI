@@ -11,6 +11,7 @@ Every external library and pre-trained model used by the agent must be declared 
 | python-dotenv | Loading credentials and settings from `.env` | 1 |
 | certifi | CA certificate bundle for verifying HTTPS connections to Speakeasy | 1 |
 | rdflib (with its dependency pyparsing) | Loading the knowledge graph into memory and evaluating SPARQL queries | 1 |
+| rapidfuzz | Fuzzy matching of misspelled entity names against the labels of the knowledge graph | 2 |
 
 ## Development tools
 
