@@ -21,6 +21,6 @@ repos:
     rev: v0.16.9
     hooks:
       - id: ruff-check
-        args: ["--fix", "--force-exclude"]
+        # The hooks already pass --force-exclude, which keeps the vendored code unlinted.
+        args: ["--fix"]
       - id: ruff-format
-        args: ["--force-exclude"]
