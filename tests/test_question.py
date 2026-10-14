@@ -140,6 +140,13 @@ def test_misspelled_title_is_found_by_fuzzy_matching(parser):
     assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q600"), URIRef(WDT + "P577"))
 
 
+def test_relation_words_are_not_read_as_a_title(parser):
+    # "The Director" is a film with a cast, and "star" is a phrase for cast member, but
+    # "star" is part of the name "Star Wars" and "the director" asks for the relation.
+    parsed = parser.parse("who is the director of star wars")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q500"), URIRef(WDT + "P57"))
+
+
 def test_unconfirmed_pair_is_still_returned_for_the_embeddings(parser):
     parsed = parser.parse("Who directed Star Wars?")
     assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q500"), URIRef(WDT + "P57"))

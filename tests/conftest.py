@@ -27,7 +27,8 @@ wd:Q11 rdfs:label "Bo Actor" .
 
 # Entities and relations of the course sample questions, plus look-alikes that make
 # entity linking ambiguous: a second "The Father", the family relation "father", the
-# occupation "composer", the city "Manchester" and the franchise "Star Wars".
+# occupation "composer", the city "Manchester", the franchise "Star Wars" and the film
+# "The Director".
 QA_GRAPH_TURTLE = """
 @prefix ddis: <http://ddis.ch/atai/> .
 @prefix wd: <http://www.wikidata.org/entity/> .
@@ -106,6 +107,11 @@ wd:Q801 rdfs:label "Portrait of a Lady on Fire" ;
     wdt:P31 wd:Q11424 ;
     wdt:P57 wd:Q800 ;
     ddis:tag "romance" .
+
+wd:Q900 rdfs:label "The Director" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P161 wd:Q901 .
+wd:Q901 rdfs:label "Ana Actor" .
 """
 
 

@@ -15,7 +15,7 @@ from rdflib import URIRef
 
 from atai_agent.kg.graph import KnowledgeGraph
 from atai_agent.kg.labels import FILM, INSTANCE_OF, PREDICATE_NAMESPACE, LabelIndex, tokenize
-from atai_agent.nlu.entities import EntityLinker, EntityMention
+from atai_agent.nlu.entities import STOPWORDS, EntityLinker, EntityMention
 from atai_agent.nlu.relations import RelationDetector, RelationMatch
 
 PUBLICATION_DATE = URIRef(PREDICATE_NAMESPACE + "P577")
@@ -71,8 +71,15 @@ class ParsedQuestion:
     ordering: Ordering | None = None
 
 
-# Mention, entity, predicate, target, and whether the graph has a matching triple.
-_Choice = tuple[EntityMention, URIRef, URIRef, Target, bool]
+@dataclass(frozen=True)
+class _Reading:
+    """One interpretation of a question: a mention linked to an entity, and a predicate."""
+
+    mention: EntityMention
+    entity: URIRef
+    predicate: URIRef
+    target: Target
+    in_graph: bool
 
 
 class QuestionNotUnderstood(Exception):
@@ -115,10 +122,17 @@ class QuestionParser:
     """
     Maps a question to an entity, a predicate and the end of the triple to find.
 
-    Entity and relation are chosen together: the first pair, in order of plausibility,
-    for which the graph has a matching triple wins. This resolves most ambiguities,
-    e.g. "father" in "Who is the composer of The Father?" is part of the title and not
-    the relation, because a film has a composer but no father.
+    Entity and relation are chosen together. Every entity mention and relation phrase
+    that do not overlap form a possible reading, and the readings are ranked by:
+
+    1. Consistency of the words. A reading is penalized if its relation phrase lies inside
+       a longer name ("star" in "Star Wars"), or if its mention only consists of relation
+       words ("the director", which is also a film title).
+    2. Quotes, which mark the name the user means.
+    3. The graph: a reading with a matching triple beats one the graph does not confirm.
+       In "Who is the composer of The Father?", "father" is part of the title and not the
+       relation, because a film has a composer but no father.
+    4. Longer mentions first, then the order of the relation rules.
 
     The parser only reads the graph and keeps no state, so one instance serves all chatrooms.
     """
@@ -142,64 +156,86 @@ class QuestionParser:
             relations = others or relations
 
         mentions = self.linker.mentions(text, tokens)
-        found = self._match(mentions, relations, asks_for_films)
-        if found is None:
+        reading = self._best_reading(mentions, mentions, relations, words, asks_for_films)
+        if relations and (reading is None or not reading.in_graph):
             excluded = {i for match in relations for i in range(match.start, match.end)}
             fuzzy = self.linker.fuzzy_mention(text, tokens, excluded)
             if fuzzy is not None:
-                mentions.append(fuzzy)
-                found = self._match([fuzzy], relations, asks_for_films)
-        if found is None:
-            found = self._guess(mentions, relations, asks_for_films)
+                context = [*mentions, fuzzy]
+                corrected = self._best_reading([fuzzy], context, relations, words, asks_for_films)
+                if corrected is not None and (reading is None or corrected.in_graph):
+                    reading = corrected
+        if reading is None:
+            raise RelationNotFound if mentions and not relations else EntityNotFound
 
-        mention, entity, predicate, target, in_graph = found
         return ParsedQuestion(
             approach=approach,
             text=text,
-            mention=mention.text,
-            entity=entity,
-            predicate=predicate,
-            target=target,
-            in_graph=in_graph,
+            mention=reading.mention.text,
+            entity=reading.entity,
+            predicate=reading.predicate,
+            target=reading.target,
+            in_graph=reading.in_graph,
             ordering=ordering,
         )
 
-    def _match(
+    def _best_reading(
         self,
+        candidates: list[EntityMention],
         mentions: list[EntityMention],
         relations: list[RelationMatch],
+        words: list[str],
         asks_for_films: bool,
-    ) -> _Choice | None:
-        """First entity and predicate pair that occurs in the graph."""
-        for mention in mentions:
-            for relation in relations:
+    ) -> _Reading | None:
+        """
+        Highest-ranked reading that pairs one of the candidate mentions with a relation.
+
+        All mentions of the question are passed as well, since a relation phrase inside
+        any of them counts against a reading.
+        """
+        best_key, best = None, None
+        for mention in candidates:
+            relation_words_only = not mention.quoted and _only_relation_words(
+                mention, relations, words
+            )
+            for rank, relation in enumerate(relations):
                 if mention.overlaps(relation.start, relation.end):
                     continue
-                for entity in mention.candidates:
-                    for predicate in relation.predicates:
-                        target = self._target_in_graph(entity, predicate, asks_for_films)
-                        if target is not None:
-                            return mention, entity, predicate, target, True
-        return None
+                reading = self._reading(mention, relation, asks_for_films)
+                if relation_words_only and not reading.in_graph:
+                    # "the director" only counts as a title if the graph confirms the reading.
+                    continue
+                inside_name = any(_inside_longer_name(relation, other) for other in mentions)
+                key = (
+                    relation_words_only + inside_name,
+                    not mention.quoted,
+                    not reading.in_graph,
+                    mention.start - mention.end,
+                    mention.start,
+                    rank,
+                )
+                if best_key is None or key < best_key:
+                    best_key, best = key, reading
+        return best
 
-    def _guess(
-        self,
-        mentions: list[EntityMention],
-        relations: list[RelationMatch],
-        asks_for_films: bool,
-    ) -> _Choice:
-        """The most plausible pair when the graph confirms none, as embeddings may still answer."""
-        if not relations:
-            raise RelationNotFound if mentions else EntityNotFound
-        for mention in mentions:
-            for relation in relations:
-                if not mention.overlaps(relation.start, relation.end):
-                    entity = mention.candidates[0]
-                    films_wanted = asks_for_films and not self._is_film(entity)
-                    target = Target.HEAD if films_wanted else Target.TAIL
-                    return mention, entity, relation.predicates[0], target, False
-        # Every mention is part of a relation phrase, e.g. "composer" in "Who is the composer?".
-        raise EntityNotFound
+    def _reading(
+        self, mention: EntityMention, relation: RelationMatch, asks_for_films: bool
+    ) -> _Reading:
+        """
+        Link the mention and the relation phrase to a candidate entity and predicate.
+
+        The first combination with a matching triple is taken. Without one, the most
+        plausible combination is kept, as the embeddings may still answer it.
+        """
+        for entity in mention.candidates:
+            for predicate in relation.predicates:
+                target = self._target_in_graph(entity, predicate, asks_for_films)
+                if target is not None:
+                    return _Reading(mention, entity, predicate, target, in_graph=True)
+        entity = mention.candidates[0]
+        films_wanted = asks_for_films and not self._is_film(entity)
+        target = Target.HEAD if films_wanted else Target.TAIL
+        return _Reading(mention, entity, relation.predicates[0], target, in_graph=False)
 
     def _target_in_graph(
         self, entity: URIRef, predicate: URIRef, asks_for_films: bool
@@ -218,6 +254,24 @@ class QuestionParser:
 
     def _is_film(self, entity: URIRef) -> bool:
         return (entity, INSTANCE_OF, FILM) in self.graph
+
+
+def _only_relation_words(
+    mention: EntityMention, relations: list[RelationMatch], words: list[str]
+) -> bool:
+    """Whether every word of the mention, apart from stopwords, is part of a relation phrase."""
+    content = [i for i in range(mention.start, mention.end) if words[i] not in STOPWORDS]
+    return bool(content) and all(
+        any(match.start <= i < match.end for match in relations) for i in content
+    )
+
+
+def _inside_longer_name(relation: RelationMatch, mention: EntityMention) -> bool:
+    return (
+        mention.start <= relation.start
+        and relation.end <= mention.end
+        and relation.end - relation.start < mention.end - mention.start
+    )
 
 
 def _exists(iterator) -> bool:
