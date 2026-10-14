@@ -1,4 +1,5 @@
-"""Measure how well the agent answers factual questions generated from the graph.
+"""
+Measure how well the agent answers factual questions generated from the graph.
 
 Usage:
     python scripts/evaluate_questions.py [--facts 15] [--seed 1] [--failures path.csv]
@@ -10,8 +11,10 @@ answer is read from the graph directly, so a question counts as correct when the
 reply lists exactly the graph's answers.
 
 Phrasings are marked "core" when they follow the course examples and "paraphrase"
-when they use wordings the relation lexicon was not written for, which estimates
-how the agent copes with real users. The full graph is needed (about a minute to load).
+when they reword them. The "held-out" phrasings were written after the relation
+lexicon was tuned on the first two kinds and are not used to tune it, so they
+estimate how the agent copes with wordings nobody planned for. The full graph is
+needed (about a minute to load).
 """
 
 import argparse
@@ -38,71 +41,114 @@ from atai_agent.router import Router  # noqa: E402
 
 FACTUAL_PREFIX = "Please answer this question with a factual approach: "
 
-# Question templates per relation, asked about a film ("{}" is the title).
+# Question templates per relation, asked about a film ("{}" is the title): core,
+# paraphrase and held-out phrasings.
 FILM_TEMPLATES = {
     "P57": (
         ["Who directed {}?", "Who is the director of {}?"],
         ["Who was {} directed by?", "Who made the film {}?", "Who helmed {}?"],
+        ["Who was the director of {}?", "Which filmmaker directed {}?", "Tell me who directed {}"],
     ),
     "P58": (
         ["Who wrote the screenplay for {}?", "Who is the screenwriter of {}?"],
         ["Who wrote {}?", "Who penned the script of {}?"],
+        ["Who wrote the script for {}?", "Who are the writers of {}?"],
     ),
     "P86": (
         ["Who is the composer of {}?", "Who composed the music for {}?"],
         ["Who scored {}?", "Who did the soundtrack of {}?"],
+        ["Who wrote the music of {}?", "Who made the score for {}?"],
     ),
     "P161": (
         ["Who are the cast members of {}?", "Who starred in {}?"],
         ["Who acts in {}?", "Who is in {}?", "Which actors appear in {}?"],
+        ["Who plays in {}?", "Which actors are in {}?", "Who was cast in {}?"],
     ),
     "P136": (
         ["What is the genre of {}?"],
         ["What kind of movie is {}?", "Which genres does {} belong to?"],
+        ["What genre is {}?", "To which genre does {} belong?"],
     ),
     "P495": (
         ["What are the countries of origin of {}?", "What is the country of origin of {}?"],
         ["Which country is {} from?", "Where was {} produced?"],
+        ["In which country was {} made?", "What country produced {}?"],
     ),
     "P364": (
         ["What is the original language of {}?"],
         ["What language is {} in?", "In which language was {} shot?"],
+        ["What is the language of {}?", "Which language is spoken in {}?"],
     ),
     "P577": (
         ["When did {} come out?", "When was {} released?", "What is the release date of {}?"],
         ["When did {} premiere?", "What year is {} from?"],
+        ["When was {} first shown?", "When did {} get released?", "Release date of {}?"],
     ),
     "P166": (
         ["Which awards did {} receive?", "What awards did {} win?"],
         ["Which prizes has {} won?", "What honors did {} get?"],
+        ["Which awards has {} won?", "List the awards of {}"],
     ),
     "P345": (
         ["What is the IMDb identifier of {}?"],
         ["What is the IMDb ID of {}?", "Give me the IMDb id of {}"],
+        ["What is the IMDb code of {}?", "IMDb id of {}?"],
     ),
     "P272": (
         ["Which production company made {}?", "What is the production company of {}?"],
         ["Which studio produced {}?"],
+        ["What company made {}?", "Which production companies were involved in {}?"],
     ),
-    "P162": (["Who produced {}?", "Who is the producer of {}?"], []),
+    "P162": (
+        ["Who produced {}?", "Who is the producer of {}?"],
+        [],
+        ["Who were the producers of {}?", "Who was {} produced by?"],
+    ),
     "P344": (
         ["Who is the director of photography of {}?"],
         ["Who was the cinematographer of {}?", "Who shot {}?"],
+        ["Who did the cinematography of {}?", "Who was the camera operator on {}?"],
     ),
-    "P1040": (["Who edited {}?", "Who is the film editor of {}?"], []),
-    "P915": (["Where was {} filmed?", "What are the filming locations of {}?"], []),
-    "P840": (["Where is {} set?", "Where does {} take place?"], []),
-    "P750": (["Who distributed {}?", "Which company distributed {}?"], []),
+    "P1040": (
+        ["Who edited {}?", "Who is the film editor of {}?"],
+        [],
+        ["Who did the editing of {}?", "Who cut {}?"],
+    ),
+    "P915": (
+        ["Where was {} filmed?", "What are the filming locations of {}?"],
+        [],
+        ["Where did they film {}?", "In which places was {} shot?"],
+    ),
+    "P840": (
+        ["Where is {} set?", "Where does {} take place?"],
+        [],
+        ["In which city is {} set?", "What is the setting of {}?"],
+    ),
+    "P750": (
+        ["Who distributed {}?", "Which company distributed {}?"],
+        [],
+        ["Who is the distributor of {}?", "Which distributor released {}?"],
+    ),
     "P2142": (
         ["What is the box office of {}?"],
         ["How much did {} gross?", "How much money did {} make?"],
+        ["How much did {} earn at the box office?", "What did {} make at the box office?"],
     ),
     "P1657": (
         ["What is the MPA film rating of {}?"],
         ["What is {} rated?", "What age rating does {} have?"],
+        ["What rating did {} get from the MPA?", "Which MPA rating does {} have?"],
     ),
-    "P144": (["What is {} based on?"], []),
-    "ddis:tag": (["What user tags does {} have?"], ["What are the tags of {}?"]),
+    "P144": (
+        ["What is {} based on?"],
+        [],
+        ["What book is {} based on?", "Which work was {} adapted from?"],
+    ),
+    "ddis:tag": (
+        ["What user tags does {} have?"],
+        ["What are the tags of {}?"],
+        ["Which tags describe {}?", "What keywords are linked to {}?"],
+    ),
 }
 
 # Questions asking for the films linked to a person ("{}" is the name).
@@ -110,10 +156,12 @@ PERSON_TEMPLATES = {
     "P57": (
         ["Which movies did {} direct?", "Which movies were directed by {}?"],
         ["What films has {} made as a director?"],
+        ["What did {} direct?", "List the films directed by {}"],
     ),
     "P161": (
         ["Which movies did {} star in?", "In which films did {} act?"],
         ["What movies has {} appeared in?"],
+        ["Which films feature {}?", "What has {} acted in?"],
     ),
 }
 
@@ -132,7 +180,7 @@ class Fact:
 class Case:
     fact: Fact
     relation: str
-    kind: str  # "core" or "paraphrase"
+    kind: str  # "core", "paraphrase" or "held-out"
     variant: str
     question: str
 
@@ -202,9 +250,10 @@ def build_cases(router: Router, facts: list[tuple[str, Fact]], rng: random.Rando
     cases = []
     for relation, fact in facts:
         templates = FILM_TEMPLATES if fact.target is Target.TAIL else PERSON_TEMPLATES
-        core, paraphrases = templates[relation]
+        core, paraphrases, held_out = templates[relation]
         name = router.factual.labels.label(fact.entity)
-        for kind, options in (("core", core), ("paraphrase", paraphrases)):
+        kinds = (("core", core), ("paraphrase", paraphrases), ("held-out", held_out))
+        for kind, options in kinds:
             if not options:
                 continue
             template = rng.choice(options)
@@ -281,6 +330,14 @@ def report(results: list[dict]) -> None:
     correct = sum(result["correct"] for result in results)
     times = sorted(result["seconds"] for result in results)
     print(f"\nAccuracy: {correct / len(results):.1%} ({correct}/{len(results)} questions)")
+    # With several films of the same name, the sampled one is not necessarily the one
+    # a user means, so these questions have no single right answer.
+    clear = [result for result in results if result["cause"] != "ambiguous title"]
+    clear_correct = sum(result["correct"] for result in clear)
+    print(
+        f"Without ambiguous titles: {clear_correct / len(clear):.1%} "
+        f"({clear_correct}/{len(clear)} questions)"
+    )
     for field in ("kind", "variant", "direction", "relation"):
         print(f"\nBy {field}:")
         print("\n".join(accuracy_table(results, field)))
@@ -304,7 +361,7 @@ def report(results: list[dict]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
     parser.add_argument("--facts", type=int, default=15, help="facts sampled per relation")
     parser.add_argument("--seed", type=int, default=1, help="seed of the random sampling")
     parser.add_argument("--failures", type=Path, help="write the failed questions to this CSV")
