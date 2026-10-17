@@ -39,6 +39,7 @@ def start_bot(server, monkeypatch):
     monkeypatch.setattr(config, "SPEAKEASY_USERNAME", BOT_ALIAS)
     monkeypatch.setattr(config, "SPEAKEASY_PASSWORD", "secret")
     monkeypatch.setattr(bot_module, "RECONNECT_DELAY_SECONDS", 0.1)
+    monkeypatch.setattr(config, "CATCH_UP_INTERVAL_SECONDS", 0.5)
     started: list[tuple[Bot, threading.Thread]] = []
 
     def start(answer_delay: float = 0.0, idle_seconds: float = 30.0, router=None) -> Bot:
@@ -115,12 +116,24 @@ def test_expired_session_is_replaced_even_if_the_stream_stays_open(server, start
     assert server.logins == 2
 
 
+def test_message_missing_from_an_open_stream_is_answered(server, start_bot):
+    start_bot()
+    server.send_message("r1", "pushed")
+    assert_answered_once(server, "r1", "pushed")
+    server.send_message("r1", "lost", push=False)
+    assert_answered_once(server, "r1", "lost")
+    server.send_message("r1", "after")
+    assert_answered_once(server, "r1", "after")
+    assert server.stream_connections == 1
+    assert server.logins == 1
+
+
 def test_stream_that_stays_open_but_silent_is_replaced(server, start_bot):
     start_bot(idle_seconds=1.0)
     server.stall_streams()
     server.send_message("r1", "during")
     assert_answered_once(server, "r1", "during")
-    assert server.stream_connections >= 2
+    assert server.wait_until(lambda: server.stream_connections >= 2)
 
 
 def test_first_messages_of_two_new_rooms_are_both_answered(server, start_bot):

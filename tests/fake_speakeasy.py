@@ -59,8 +59,13 @@ class FakeSpeakeasy:
         with self._lock:
             self.rooms[room_id] = []
 
-    def send_message(self, room_id: str, text: str, author: str = HUMAN_ALIAS) -> None:
-        """Store a chat message and push it to every open event stream."""
+    def send_message(
+        self, room_id: str, text: str, author: str = HUMAN_ALIAS, push: bool = True
+    ) -> None:
+        """Store a chat message and push it to every open event stream.
+
+        With ``push`` false the message is stored only, as if its event were lost.
+        """
         with self._lock:
             messages = self.rooms.setdefault(room_id, [])
             message = {
@@ -71,7 +76,7 @@ class FakeSpeakeasy:
                 "recipients": [],
             }
             messages.append(message)
-            streams = list(self._streams)
+            streams = list(self._streams) if push else []
         for stream in streams:
             stream.put(("MESSAGE", {**message, "roomId": room_id}))
 
