@@ -44,6 +44,8 @@ class EntityMention:
     candidates: tuple[URIRef, ...]
     quoted: bool = False
     fuzzy: bool = False
+    # Found through the singular of its last word: "crime films" for "crime film".
+    inflected: bool = False
 
     def overlaps(self, start: int, end: int) -> bool:
         return self.start < end and start < self.end
@@ -76,13 +78,17 @@ class EntityLinker:
         for start in range(len(words)):
             longest = min(len(words), start + self.labels.max_tokens)
             for end in range(longest, start, -1):
-                candidates = self.labels.entities(" ".join(words[start:end]))
+                candidates, inflected = self._lookup(words[start:end])
                 if not candidates:
                     continue
                 quoted = _is_quoted(text, tokens[start].start, tokens[end - 1].end)
                 if not quoted and all(word in STOPWORDS for word in words[start:end]):
                     continue
-                found.append(self._mention(text, tokens, start, end, candidates, quoted=quoted))
+                found.append(
+                    self._mention(
+                        text, tokens, start, end, candidates, quoted=quoted, inflected=inflected
+                    )
+                )
         # Longest match: a mention inside a longer one is part of a bigger name, like
         # "Star" in "Star Wars", and is not considered separately.
         found = [
@@ -92,6 +98,21 @@ class EntityLinker:
         ]
         found.sort(key=lambda mention: (not mention.quoted, mention.start - mention.end))
         return found
+
+    def _lookup(self, words: list[str]) -> tuple[tuple[URIRef, ...], bool]:
+        """
+        Entities labelled with the words, or else with their singular: "crime films"
+        names the genre "crime film". Only the last word is inflected, as in English
+        plurals. The second value tells whether the singular was needed.
+        """
+        candidates = self.labels.entities(" ".join(words))
+        if candidates:
+            return candidates, False
+        for singular in _singulars(words[-1]):
+            candidates = self.labels.entities(" ".join([*words[:-1], singular]))
+            if candidates:
+                return candidates, True
+        return (), False
 
     def fuzzy_mentions(
         self, text: str, tokens: list[Token], required: set[int] | None = None, limit: int = 5
@@ -169,6 +190,18 @@ class EntityLinker:
             candidates=candidates[: self.max_candidates],
             **flags,
         )
+
+
+def _singulars(word: str) -> list[str]:
+    """Possible singulars of a plural: "films", "heroes" and "comedies" ("comedy")."""
+    if len(word) < 4 or not word.endswith("s"):
+        return []
+    forms = [word[:-1]]
+    if word.endswith("es"):
+        forms.append(word[:-2])
+    if word.endswith("ies"):
+        forms.append(word[:-3] + "y")
+    return forms
 
 
 def _is_quoted(text: str, start: int, end: int) -> bool:

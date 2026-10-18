@@ -24,6 +24,8 @@ class RelationMatch:
     predicates: tuple[URIRef, ...]
     start: int
     end: int
+    # The words do not name the relation; the question implies it ("Which X movie...").
+    implied: bool = False
 
 
 @dataclass(frozen=True)
@@ -46,6 +48,11 @@ def _predicate(name: str) -> URIRef:
     if name.startswith("ddis:"):
         return URIRef(DDIS_NAMESPACE + name.removeprefix("ddis:"))
     return URIRef(PREDICATE_NAMESPACE + name)
+
+
+# The roles in which a person "made" a film: director, screenwriter, producer, cast.
+_MADE_FILM_NAMES = ("P57", "P58", "P162", "P161")
+MADE_FILM = tuple(_predicate(name) for name in _MADE_FILM_NAMES)
 
 
 # Phrasings of the relations that questions about movies and people commonly use, matched
@@ -120,6 +127,9 @@ _RULES = (
     _rule(r"gender|sex", "P21"),
     _rule(r"helm(?:ed|s)?|made|makes?", "P57", context="who"),
     _rule(r"main subject|subject|topic|about", "P921"),
+    # "movies by Sofia Coppola", "the film of Sofia Coppola": the person made the film
+    # in some role. A bare "by" is left to the verb before it ("directed by").
+    _rule(r"(?:movies?|films?) (?:by|of)", *_MADE_FILM_NAMES),
 )
 
 
@@ -145,25 +155,26 @@ class RelationDetector:
     def find(self, words: list[str]) -> list[RelationMatch]:
         """All relation phrases in the normalized words of a question, rules first."""
         text = " ".join(words)
-        starts = _word_starts(words)
+        starts = word_starts(words)
         matches: list[RelationMatch] = []
 
         for rule in _RULES:
             if rule.context and not rule.context.search(text):
                 continue
             for found in rule.pattern.finditer(text):
-                start, end = _word_range(starts, found.start(), found.end())
+                start, end = word_range(starts, found.start(), found.end())
                 matches.append(RelationMatch(rule.predicates, start, end))
 
         if self._label_pattern:
             for found in self._label_pattern.finditer(text):
                 predicate = self._label_predicates[found.group("label")]
-                start, end = _word_range(starts, found.start(), found.end())
+                start, end = word_range(starts, found.start(), found.end())
                 matches.append(RelationMatch((predicate,), start, end))
         return matches
 
 
-def _word_starts(words: list[str]) -> list[int]:
+def word_starts(words: list[str]) -> list[int]:
+    """Character offset of each word in the words joined by single spaces."""
     starts, position = [], 0
     for word in words:
         starts.append(position)
@@ -171,6 +182,6 @@ def _word_starts(words: list[str]) -> list[int]:
     return starts
 
 
-def _word_range(starts: list[int], char_start: int, char_end: int) -> tuple[int, int]:
+def word_range(starts: list[int], char_start: int, char_end: int) -> tuple[int, int]:
     """Convert a character range of the joined words into a word range."""
     return bisect_right(starts, char_start) - 1, bisect_left(starts, char_end)

@@ -8,7 +8,9 @@ Facts are sampled from the knowledge graph (a film and one of its relations, or 
 person and the films they directed or acted in) and each one is asked in several
 phrasings and spellings: quoted, plain, lower case and with a typo. The expected
 answer is read from the graph directly, so a question counts as correct when the
-reply lists exactly the graph's answers.
+reply lists exactly the graph's answers. A question for movies or films expects the
+films only (a director's television episodes are not movies), unless the person
+has no film at all.
 
 Phrasings are marked "core" when they follow the course examples and "paraphrase"
 when they reword them. The "held-out" phrasings were written after the relation
@@ -20,6 +22,7 @@ needed (about a minute to load).
 import argparse
 import csv
 import random
+import re
 import statistics
 import sys
 import time
@@ -166,6 +169,7 @@ PERSON_TEMPLATES = {
 }
 
 VARIANTS = ("quoted", "plain", "lower", "typo")
+ASKS_FOR_FILMS = re.compile(r"\b(?:movies?|films?)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -268,6 +272,20 @@ def build_cases(router: Router, facts: list[tuple[str, Fact]], rng: random.Rando
     return cases
 
 
+def expected_answers(router: Router, case: Case) -> frozenset[str]:
+    """The graph's answers to a case; only the films when the question asks for movies."""
+    if case.fact.target is Target.HEAD and ASKS_FOR_FILMS.search(case.question):
+        graph = router.factual.graph
+        films = [
+            answer
+            for answer in graph.subjects(case.fact.predicate, case.fact.entity)
+            if router.factual.is_film(answer)
+        ]
+        if films:
+            return frozenset(router.factual.render(answer) for answer in films)
+    return case.fact.expected
+
+
 def diagnose(router: Router, case: Case) -> str:
     """Name the step that went wrong for a question answered incorrectly."""
     try:
@@ -292,7 +310,7 @@ def run(router: Router, cases: list[Case]) -> list[dict]:
     results = []
     for case in cases:
         expected = ANSWER_TEMPLATE.format(
-            join_answers(sorted(case.fact.expected, key=str.casefold))
+            join_answers(sorted(expected_answers(router, case), key=str.casefold))
         )
         started = time.perf_counter()
         reply = router.answer(case.question)

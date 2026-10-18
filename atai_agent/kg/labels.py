@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 PREDICATE_NAMESPACE = "http://www.wikidata.org/prop/direct/"
 INSTANCE_OF = URIRef(PREDICATE_NAMESPACE + "P31")
+SUBCLASS_OF = URIRef(PREDICATE_NAMESPACE + "P279")
 FILM = URIRef(ENTITY_NAMESPACE + "Q11424")
 
 _WORD = re.compile(r"\w+")
@@ -48,6 +49,22 @@ def tokenize(text: str) -> list[Token]:
     return [
         Token(_fold(match.group()), match.start(), match.end()) for match in _WORD.finditer(text)
     ]
+
+
+def film_classes(graph: KnowledgeGraph) -> frozenset[URIRef]:
+    """
+    The class of films and all its subclasses, e.g. "animated film" or "short film".
+
+    Many films in the graph are only an instance of such a subclass, so a check for
+    films has to accept the whole family, while series, episodes and trilogies stay out.
+    """
+    classes, frontier = {FILM}, [FILM]
+    while frontier:
+        for child in graph.subjects(SUBCLASS_OF, frontier.pop()):
+            if child not in classes:
+                classes.add(child)
+                frontier.append(child)
+    return frozenset(classes)
 
 
 def subtitle_aliases(label: str) -> list[str]:
@@ -106,6 +123,7 @@ class LabelIndex:
             elif term.startswith(PREDICATE_NAMESPACE):
                 self._predicates.setdefault(key, term)
 
+        self.film_classes = film_classes(graph)
         self._entities = {}
         # Insertion order rather than a set keeps fuzzy matching over the keys fast.
         for key in [*entities, *(key for key in aliases if key not in entities)]:
@@ -113,7 +131,7 @@ class LabelIndex:
             shorter = [term for term in aliases.get(key, []) if term not in exact]
             candidates = exact + shorter
             if len(candidates) > 1:
-                candidates = _rank(graph, candidates, set(shorter))
+                candidates = _rank(graph, candidates, set(shorter), self.film_classes)
             self._entities[key] = tuple(candidates)
         self._keys = list(self._entities)
         self.max_tokens = max((key.count(" ") + 1 for key in self._keys), default=0)
@@ -156,9 +174,14 @@ def _add(index: dict[str, list[URIRef]], key: str, term: URIRef) -> None:
         candidates.append(term)
 
 
-def _rank(graph: KnowledgeGraph, candidates: list[URIRef], aliased: set[URIRef]) -> list[URIRef]:
+def _rank(
+    graph: KnowledgeGraph,
+    candidates: list[URIRef],
+    aliased: set[URIRef],
+    film_classes: frozenset[URIRef],
+) -> list[URIRef]:
     def key(entity: URIRef) -> tuple[bool, bool, int]:
-        is_film = (entity, INSTANCE_OF, FILM) in graph
+        is_film = any(kind in film_classes for kind in graph.objects(entity, INSTANCE_OF))
         statements = sum(1 for _ in graph.predicate_objects(entity))
         return (not is_film, entity in aliased, -statements)
 

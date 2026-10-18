@@ -47,6 +47,8 @@ wdt:P161 rdfs:label "cast member"@en .
 wdt:P495 rdfs:label "country of origin"@en .
 wdt:P577 rdfs:label "publication date"@en .
 wdt:P1657 rdfs:label "MPA film rating"@en .
+wdt:P364 rdfs:label "original language"@en .
+wdt:P166 rdfs:label "award received"@en .
 
 wd:Q11424 rdfs:label "film" .
 wd:Q36834 rdfs:label "composer" .
@@ -70,16 +72,43 @@ wd:Q202 rdfs:label "Park Chan-wook" .
 
 wd:Q300 rdfs:label "Sofia Coppola" ;
     wdt:P27 wd:Q30 ;
-    wdt:P22 wd:Q301 .
+    wdt:P22 wd:Q301 ;
+    wdt:P166 wd:Q320 .
+wd:Q320 rdfs:label "Golden Lion" .
 wd:Q301 rdfs:label "Francis Ford Coppola" .
 wd:Q310 rdfs:label "The Virgin Suicides" ;
     wdt:P31 wd:Q11424 ;
     wdt:P57 wd:Q300 ;
-    wdt:P577 "1999-05-19"^^xsd:date .
+    wdt:P577 "1999-05-19"^^xsd:date ;
+    wdt:P364 wd:Q1860 ;
+    ddis:rating "7.2"^^xsd:decimal .
 wd:Q311 rdfs:label "Lost in Translation" ;
     wdt:P31 wd:Q11424 ;
     wdt:P57 wd:Q300 ;
-    wdt:P577 "2003-08-29"^^xsd:date .
+    wdt:P161 wd:Q312 ;
+    wdt:P577 "2003-08-29"^^xsd:date ;
+    wdt:P364 wd:Q1860, wd:Q5287 ;
+    wdt:P166 wd:Q320 ;
+    ddis:rating "10.0"^^xsd:decimal .
+wd:Q312 rdfs:label "Bill Murray" .
+# Sofia Coppola also acted, so "star" could be read as her relation.
+wd:Q316 rdfs:label "The Godfather Part III" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q301 ;
+    wdt:P161 wd:Q300 .
+# A box set, not a film, with the same director and a writer of its own, who also
+# directed a short film: an instance of a subclass of film.
+wd:Q313 rdfs:label "The Coppola Collection" ;
+    wdt:P57 wd:Q300, wd:Q314 ;
+    wdt:P58 wd:Q314 .
+wd:Q314 rdfs:label "Roman Coppola" .
+wd:Q315 rdfs:label "A Glimpse Inside" ;
+    wdt:P31 wd:Q24862 ;
+    wdt:P57 wd:Q314 .
+wd:Q24862 rdfs:label "short film" ;
+    wdt:P279 wd:Q11424 .
+wd:Q1860 rdfs:label "English" .
+wd:Q5287 rdfs:label "Japanese" .
 
 wd:Q400 rdfs:label "Interstellar" ;
     wdt:P31 wd:Q11424 ;
@@ -98,10 +127,43 @@ wd:Q600 rdfs:label "Manchester by the Sea" ;
     wdt:P577 "2016-01-23"^^xsd:date .
 wd:Q601 rdfs:label "Manchester" .
 
+# Two films of the same year, one with a date and one with a dateTime, and a later one,
+# with genres that questions name in the plural ("crime films").
+wd:Q959790 rdfs:label "crime film" .
+wd:Q860626 rdfs:label "romantic comedy" .
 wd:Q700 rdfs:label "The Cat o' Nine Tails" ;
     wdt:P31 wd:Q11424 ;
-    wdt:P57 wd:Q701 .
+    wdt:P57 wd:Q701 ;
+    wdt:P136 wd:Q959790 ;
+    wdt:P577 "1971-01-01"^^xsd:date .
 wd:Q701 rdfs:label "Dario Argento" .
+wd:Q702 rdfs:label "Four Flies on Grey Velvet" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q701 ;
+    wdt:P136 wd:Q860626 ;
+    wdt:P577 "1971-01-01T00:00:00"^^xsd:dateTime .
+wd:Q703 rdfs:label "Deep Red" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q701 ;
+    wdt:P136 wd:Q959790 ;
+    wdt:P577 "1975-03-07"^^xsd:date .
+# A film whose title resembles a misspelled genre word.
+wd:Q1100 rdfs:label "Romance" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1101 .
+wd:Q1101 rdfs:label "Clarence Brown" .
+
+# Two films called "Up"; the better documented one is only typed as a short film.
+wd:Q1000 rdfs:label "Up" ;
+    wdt:P31 wd:Q24862 ;
+    wdt:P57 wd:Q1001 ;
+    wdt:P364 wd:Q1860 ;
+    wdt:P577 "2009-05-29"^^xsd:date .
+wd:Q1001 rdfs:label "Pete Docter" .
+wd:Q1002 rdfs:label "Up" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1003 .
+wd:Q1003 rdfs:label "Russ Meyer" .
 
 wd:Q800 rdfs:label "Céline Sciamma" .
 wd:Q801 rdfs:label "Portrait of a Lady on Fire" ;

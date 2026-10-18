@@ -3,9 +3,12 @@ from rdflib import URIRef
 
 from atai_agent.kg.labels import LabelIndex
 from atai_agent.nlu.question import (
+    BOX_OFFICE,
     PUBLICATION_DATE,
+    RATING,
     Approach,
     EntityNotFound,
+    Filter,
     Ordering,
     QuestionParser,
     RelationNotFound,
@@ -53,6 +56,10 @@ def test_split_approach(message, approach, question):
     [
         ("which movie has the earliest release date", Ordering(PUBLICATION_DATE, False)),
         ("which film came out most recently", Ordering(PUBLICATION_DATE, True)),
+        ("which movie by sofia coppola is the highest rated", Ordering(RATING, True, True)),
+        ("what is the lowest rated film of sofia coppola", Ordering(RATING, False, True)),
+        ("which film grossed the most", None),
+        ("which is the highest grossing film by sofia coppola", Ordering(BOX_OFFICE, True, True)),
         ("who was the first actor", None),
         ("who directed arrival", None),
     ],
@@ -184,3 +191,76 @@ def test_question_without_entity(parser, message):
 def test_question_without_relation(parser):
     with pytest.raises(RelationNotFound):
         parser.parse("What do you think of 'Interstellar'?")
+
+
+@pytest.mark.parametrize(
+    ("question", "count"),
+    [
+        ("How many movies did Sofia Coppola direct?", True),
+        ("What is the number of films directed by Sofia Coppola?", True),
+        ("Which movies did Sofia Coppola direct?", False),
+    ],
+)
+def test_counting_questions_are_flagged(parser, question, count):
+    parsed = parser.parse(question)
+    assert parsed.count is count
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q300"), URIRef(WDT + "P57"))
+
+
+@pytest.mark.parametrize(
+    ("question", "filters"),
+    [
+        (
+            "Which movies by Sofia Coppola are not in Japanese?",
+            (Filter((), (URIRef(WD + "Q5287"),), negated=True),),
+        ),
+        (
+            "Which movies directed by Sofia Coppola are in Japanese?",
+            (Filter((), (URIRef(WD + "Q5287"),), negated=False),),
+        ),
+        (
+            "Which films by Sofia Coppola star Bill Murray?",
+            (Filter((URIRef(WDT + "P161"),), (URIRef(WD + "Q312"),), negated=False),),
+        ),
+        (
+            "Which actors of 'Lost in Translation' didn't win an award?",
+            (Filter((URIRef(WDT + "P166"),), (), negated=True),),
+        ),
+        ("Which movies did Sofia Coppola direct?", ()),
+    ],
+)
+def test_further_names_and_relations_become_filters(parser, question, filters):
+    parsed = parser.parse(question)
+    assert parsed.entity == URIRef(WD + "Q300") or parsed.mention == "Lost in Translation"
+    assert parsed.filters == filters
+
+
+def test_leftover_relation_pairs_with_the_name_next_to_it(parser):
+    # Sofia Coppola acted too, but "star" belongs to Bill Murray, so "films by" is
+    # the relation asked for.
+    parsed = parser.parse("Which films by Sofia Coppola star Bill Murray?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q300"), URIRef(WDT + "P57"))
+    assert parsed.filters == (Filter((URIRef(WDT + "P161"),), (URIRef(WD + "Q312"),), False),)
+
+
+def test_fuzzy_correction_must_respell_the_main_name(parser):
+    # "romanc" resembles the film "Romance", but Dario Argento is the name asked about.
+    parsed = parser.parse("Which films directed by Dario Argento are not romanc?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q701"), URIRef(WDT + "P57"))
+
+
+def test_superlative_alone_implies_the_films_a_person_made(parser):
+    parsed = parser.parse("Which Dario Argento movie was released first?")
+    assert (parsed.entity, parsed.predicate, parsed.target) == (
+        URIRef(WD + "Q701"),
+        URIRef(WDT + "P57"),
+        Target.HEAD,
+    )
+    assert parsed.ordering == Ordering(PUBLICATION_DATE, descending=False)
+    assert parsed.filters == ()
+
+
+def test_the_main_name_is_not_a_filter(parser):
+    parsed = parser.parse("Who directed Manchester by the Sea?")
+    assert parsed.mention == "Manchester by the Sea"
+    assert parsed.filters == ()
