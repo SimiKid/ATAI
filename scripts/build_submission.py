@@ -5,7 +5,9 @@ Usage:
         --report reports/eval2/main.pdf --presentation reports/eval2/presentation.pdf
 
 Produces dist/<name>/ (and a zip of it) containing main.py, SETUP.md, report.pdf,
-presentation.pdf and additional_files/ with the code, requirements and .env.
+presentation.pdf and additional_files/ with the code and requirements. The bot
+credentials are read from .env and written into main.py, as the course requires
+for the online evaluation.
 
 The code is copied from the working tree, so the build refuses to run while there
 are uncommitted changes: what is submitted must be a commit that can be recovered.
@@ -19,26 +21,18 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from dotenv import dotenv_values
+
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGES = ["atai_agent", "speakeasypy"]
-EXTRA_FILES = ["requirements.txt", ".env"]
+EXTRA_FILES = ["requirements.txt"]
+CREDENTIALS = ["SPEAKEASY_URL", "SPEAKEASY_USERNAME", "SPEAKEASY_PASSWORD"]
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
 
-# Commands that run the bot from the submission folder.
+# Commands that run the bot from the submission folder. The course runs the bot in
+# the base environment of Nuvolos, so no virtual environment is created.
 SETUP_GUIDE = """\
 # Setup
-
-## Create the virtual environment
-
-```bash
-python -m venv .venv
-```
-
-## Activate the virtual environment
-
-```bash
-source .venv/bin/activate
-```
 
 ## Install the requirements
 
@@ -56,6 +50,36 @@ python main.py
 
 class DirtyWorkingTree(Exception):
     """The working tree has changes that are not committed."""
+
+
+def main_with_credentials(source: str, credentials: dict[str, str]) -> str:
+    """Return main.py with the credentials set as environment defaults.
+
+    The lines are inserted before the first import, so they are in place when the
+    agent reads its configuration. Values already set in the environment win.
+    """
+    lines = [
+        "# Bot credentials, placed here as the course requires for the online evaluation.",
+        "import os",
+        *(f"os.environ.setdefault({key!r}, {value!r})" for key, value in credentials.items()),
+        "",
+    ]
+    block = "\n".join(lines) + "\n"
+    for marker in ("\nimport ", "\nfrom "):
+        position = source.find(marker)
+        if position != -1:
+            position += 1
+            return source[:position] + block + source[position:]
+    return block + source
+
+
+def read_credentials(root: Path) -> dict[str, str]:
+    values = dotenv_values(root / ".env") if (root / ".env").exists() else {}
+    credentials = {key: values[key] for key in CREDENTIALS if values.get(key)}
+    missing = [key for key in CREDENTIALS[1:] if key not in credentials]
+    if missing:
+        print(f"Warning: {', '.join(missing)} not set in .env; the bot cannot log in.")
+    return credentials
 
 
 def _git(root: Path, *args: str) -> str:
@@ -103,7 +127,9 @@ def build(
     additional = target / "additional_files"
     additional.mkdir(parents=True)
 
-    shutil.copy2(root / "main.py", target / "main.py")
+    entry_point = (root / "main.py").read_text(encoding="utf-8")
+    entry_point = main_with_credentials(entry_point, read_credentials(root))
+    (target / "main.py").write_text(entry_point, encoding="utf-8")
     (target / "SETUP.md").write_text(SETUP_GUIDE, encoding="utf-8")
     for package in PACKAGES:
         shutil.copytree(root / package, additional / package, ignore=IGNORE)

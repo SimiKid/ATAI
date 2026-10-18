@@ -36,7 +36,9 @@ def repo(tmp_path) -> Path:
     }.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
         (root / path).write_text(content, encoding="utf-8")
-    (root / ".env").write_text("SPEAKEASY_USERNAME=bot\n", encoding="utf-8")
+    (root / ".env").write_text(
+        "SPEAKEASY_USERNAME=bot\nSPEAKEASY_PASSWORD=secret\n", encoding="utf-8"
+    )
     git(root, "init", "-q")
     git(root, "add", ".")
     git(root, "commit", "-q", "-m", "initial")
@@ -53,7 +55,6 @@ def test_build_has_the_structure_required_by_the_course(repo, tmp_path):
         "main.py",
         "SETUP.md",
         "report.pdf",
-        "additional_files/.env",
         "additional_files/requirements.txt",
         "additional_files/VERSION",
         "additional_files/atai_agent/__init__.py",
@@ -67,14 +68,30 @@ def test_build_includes_the_commands_to_run_the_bot(repo):
     target = build_submission.build("S", None, None, root=repo)
     setup = (target / "SETUP.md").read_text(encoding="utf-8")
     assert re.findall(r"```bash\n(.*?)\n```", setup, flags=re.DOTALL) == [
-        "python -m venv .venv",
-        "source .venv/bin/activate",
         "pip install -r additional_files/requirements.txt",
         "python main.py",
     ]
     # The commands refer to these files relative to the submission folder.
     assert (target / "main.py").is_file()
     assert (target / "additional_files" / "requirements.txt").is_file()
+
+
+def test_build_writes_the_credentials_into_main(repo):
+    target = build_submission.build("S", None, None, root=repo)
+    entry_point = (target / "main.py").read_text(encoding="utf-8")
+    assert "os.environ.setdefault('SPEAKEASY_USERNAME', 'bot')" in entry_point
+    assert "os.environ.setdefault('SPEAKEASY_PASSWORD', 'secret')" in entry_point
+    assert entry_point.endswith("print('bot')\n")
+    # The submission folder must not rely on a .env file.
+    assert not (target / "additional_files" / ".env").exists()
+
+
+def test_credentials_are_inserted_before_the_first_import():
+    source = '"""Entry point."""\n\nimport sys\n\nfrom atai_agent import main\n'
+    result = build_submission.main_with_credentials(source, {"SPEAKEASY_USERNAME": "bot"})
+    assert result.index("os.environ.setdefault") < result.index("import sys")
+    assert result.startswith('"""Entry point."""')
+    assert result.endswith("from atai_agent import main\n")
 
 
 def test_build_records_the_tag_of_the_commit(repo):

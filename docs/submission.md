@@ -21,12 +21,11 @@ Project Submission X/
 
 | Submission | Source in the repository |
 |---|---|
-| `main.py` | `main.py` (adds `additional_files/` to the import path when present) |
-| `SETUP.md` | written by the script: commands to install the requirements and start the bot |
+| `main.py` | `main.py` with the bot credentials from `.env` written in (adds `additional_files/` to the import path when present) |
+| `SETUP.md` | written by the script: commands to install the requirements into the base environment and start the bot |
 | `additional_files/atai_agent/` | `atai_agent/` |
 | `additional_files/speakeasypy/` | `speakeasypy/` (vendored course client) |
 | `additional_files/requirements.txt` | `requirements.txt` |
-| `additional_files/.env` | `.env` (bot credentials, never committed) |
 | `additional_files/VERSION` | written by the script: tag and commit the build comes from |
 | `report.pdf`, `presentation.pdf` | passed with `--report` and `--presentation` |
 
@@ -55,6 +54,12 @@ The script copies the working tree, so it refuses to run while there are uncommi
    cp -R "dist/Project Submission 2/." "/files/Project Submission 2/"
    ```
    The zip in `dist/` is the code upload for OLAT. Both contain the bot credentials and are shared with the course only.
+6. The course starts the bot in the base Python environment of Nuvolos, so every requirement must be installed there. In the VS Code application:
+   ```bash
+   pip install -r "/files/Project Submission 2/additional_files/requirements.txt"
+   cd "/files/Project Submission 2" && python main.py
+   ```
+   The bot must log in and answer a question from the human account within the 3 minutes the course allows for startup. Stop it with Ctrl+C and remove `logs/` afterwards.
 
 ## Nuvolos environment
 

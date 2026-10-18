@@ -32,3 +32,7 @@ MAX_WORKERS = int(os.environ.get("ATAI_MAX_WORKERS", "8"))
 # Seconds without any data on the event stream after which the connection is
 # considered dead and re-established.
 STREAM_IDLE_SECONDS = float(os.environ.get("ATAI_STREAM_IDLE_SECONDS", "60"))
+
+# Seconds between checks of the active rooms for messages the event stream did not
+# deliver.
+CATCH_UP_INTERVAL_SECONDS = float(os.environ.get("ATAI_CATCH_UP_SECONDS", "10"))

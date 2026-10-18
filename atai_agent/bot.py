@@ -179,8 +179,9 @@ class Bot:
     delay the others. Any failure produces a fallback answer instead of a crash.
 
     A lost or silent connection is re-established automatically. The event stream
-    only carries messages sent while it is open, so after every (re)connect the
-    active rooms are checked for messages that have no reply yet.
+    only carries messages sent while it is open, and an open stream can still skip a
+    message, so the active rooms are checked for messages without a reply after
+    every (re)connect and periodically while the stream is open.
     """
 
     def __init__(self, router: Router) -> None:
@@ -200,6 +201,8 @@ class Bot:
         # Messages taken for answering. A message can reach the bot twice, through the
         # event stream and through the check for missed messages.
         self._taken: set[MessageKey] = set()
+        # Messages are taken from the event loop and from the periodic check.
+        self._taken_lock = threading.Lock()
         self._post_failures: Counter[MessageKey] = Counter()
         # Per room, the position up to which messages are history from before this
         # process and are left alone.
@@ -253,12 +256,20 @@ class Bot:
         # falls between the two. The client then listens on this stream.
         stream = self._client._connect_to_sse()
         self._client.sse_client = stream
+        stop_catch_up = threading.Event()
         try:
             self._catch_up()
+            threading.Thread(
+                target=self._catch_up_periodically,
+                args=(stop_catch_up,),
+                name="catch-up",
+                daemon=True,
+            ).start()
             self._client.start_listening()
         except _TIMEOUTS as error:
             raise _StreamIdle from error
         finally:
+            stop_catch_up.set()
             # Closed on every exit: after a failure while handling an event the
             # connection is still open and the server would keep sending to it.
             stream.close()
@@ -271,8 +282,16 @@ class Bot:
         except Exception:
             logger.debug("Logout failed.", exc_info=True)
 
+    def _catch_up_periodically(self, stop: threading.Event) -> None:
+        """Run the check for missed messages until ``stop`` is set."""
+        while not stop.wait(config.CATCH_UP_INTERVAL_SECONDS):
+            try:
+                self._catch_up()
+            except Exception:
+                logger.exception("The periodic check for missed messages failed.")
+
     def _catch_up(self) -> None:
-        """Answer messages that arrived while the bot was not listening.
+        """Answer messages of the active rooms that have not been taken yet.
 
         A failure here must not keep the bot from listening, so it is only logged.
         """
@@ -331,9 +350,10 @@ class Bot:
 
     def _submit(self, message: str, room: Chatroom, key: MessageKey | None) -> None:
         if key is not None:
-            if key in self._taken:
-                return
-            self._taken.add(key)
+            with self._taken_lock:
+                if key in self._taken:
+                    return
+                self._taken.add(key)
         self.executor.submit(self._answer, message, room, key)
 
     def _answer(self, message: str, room: Chatroom, key: MessageKey | None = None) -> None:
