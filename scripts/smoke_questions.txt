@@ -75,3 +75,38 @@ Who directed A New Hope?
 Who directed the movie about emotions in a girl's head?
 What is the meaning of life?
 asdfghjkl
+
+# Years as conditions
+Which movies came out in 2016?
+How many movies came out in 2016?
+Which Christopher Nolan films were released after 2010?
+Which films by Steven Spielberg came out before 1980?
+Who directed the 2017 Dunkirk?
+Who directed Dune from 1984?
+Who directed 2012?
+
+# Yes/no questions
+Did Christopher Nolan direct Dunkirk?
+Is Interstellar a drama film?
+Was Lost in Translation directed by Sofia Coppola?
+Did Sofia Coppola direct Dunkirk?
+Has Interstellar won an award?
+
+# Chat noise around the question
+hi, quick question: who directed Arrival? thanks!
+Hello! Could you tell me who directed Arrival? Thank you
+Interstellar: who directed it?
+Who directed Arrival please
+Hey, did Christopher Nolan direct Dunkirk? Thanks a lot
+
+# Comparisons
+Which came out first, Inception or Interstellar?
+Which is rated higher, Up or Inside Out?
+Which grossed more, Dunkirk or Interstellar?
+Which is older, Dune or Interstellar?
+Which is rated higher, Forrest Gump or The Aristocats?
+
+# Two questions in one message
+Who directed Interstellar and when was it released?
+Who directed Arrival and who starred in it?
+When was Interstellar released and who directed it?

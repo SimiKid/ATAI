@@ -13,7 +13,9 @@ from atai_agent.nlu.question import (
     QuestionParser,
     RelationNotFound,
     Target,
+    YearCondition,
     detect_ordering,
+    find_year,
     split_approach,
 )
 
@@ -45,10 +47,39 @@ def parser(qa_graph) -> QuestionParser:
             "Who directed 'Arrival'?",
         ),
         ("Who directed 'Arrival'?", Approach.ANY, "Who directed 'Arrival'?"),
+        # Chat around the question is dropped, the question itself is kept whole.
+        (
+            "hi, quick question: who directed 'Arrival'? thanks!",
+            Approach.ANY,
+            "who directed 'Arrival'?",
+        ),
+        (
+            "Hello! Could you tell me who directed Arrival? Thank you",
+            Approach.ANY,
+            "who directed Arrival?",
+        ),
+        ("Who directed Arrival please", Approach.ANY, "Who directed Arrival"),
+        (
+            "Hey there, when did Thank You for Smoking come out?",
+            Approach.ANY,
+            "when did Thank You for Smoking come out?",
+        ),
+        ("Interstellar: who directed it?", Approach.ANY, "Interstellar: who directed it?"),
     ],
 )
 def test_split_approach(message, approach, question):
     assert split_approach(message) == (approach, question)
+
+
+def test_chat_around_the_question_does_not_change_the_reading(parser):
+    parsed = parser.parse("hi, quick question: who directed Manchester by the Sea? thanks!")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q600"), URIRef(WDT + "P57"))
+    assert parsed.filters == ()
+
+
+def test_name_before_a_colon_is_the_subject(parser):
+    parsed = parser.parse("Manchester by the Sea: who directed it?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q600"), URIRef(WDT + "P57"))
 
 
 @pytest.mark.parametrize(
@@ -258,6 +289,65 @@ def test_superlative_alone_implies_the_films_a_person_made(parser):
     )
     assert parsed.ordering == Ordering(PUBLICATION_DATE, descending=False)
     assert parsed.filters == ()
+
+
+@pytest.mark.parametrize(
+    ("words", "year", "positions"),
+    [
+        ("which movies came out in 2016", YearCondition(2016, "="), {5}),
+        ("which films were released after 2010", YearCondition(2010, ">"), {4, 5}),
+        ("which films came out before 2000", YearCondition(2000, "<"), {4, 5}),
+        ("which film came out later than 2010", YearCondition(2010, ">"), {4, 5, 6}),
+        ("who directed the 2017 dunkirk", YearCondition(2017, "="), {3}),
+        ("who directed blade runner 2049", None, set()),
+    ],
+)
+def test_find_year(words, year, positions):
+    assert find_year(words.split(), set()) == (year, positions)
+
+
+def test_year_inside_a_title_is_not_a_condition(parser):
+    parsed = parser.parse("Who directed 2012?")
+    assert (parsed.entity, parsed.year) == (URIRef(WD + "Q1200"), None)
+
+
+def test_year_alone_selects_films(parser):
+    parsed = parser.parse("Which movies came out in 1971?")
+    assert (parsed.entity, parsed.predicate, parsed.target) == (
+        None,
+        PUBLICATION_DATE,
+        Target.HEAD,
+    )
+    assert parsed.year == YearCondition(1971, "=")
+
+
+def test_second_question_about_the_same_name_is_a_followup(parser):
+    parsed = parser.parse("Who directed Lost in Translation and when was it released?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q311"), URIRef(WDT + "P57"))
+    assert [(q.entity, q.predicate) for q in parsed.followups] == [
+        (URIRef(WD + "Q311"), URIRef(WDT + "P577"))
+    ]
+
+
+def test_followups_keep_the_order_of_the_message(parser):
+    parsed = parser.parse("When was Lost in Translation released and who directed it?")
+    assert parsed.predicate == URIRef(WDT + "P577")
+    assert [q.predicate for q in parsed.followups] == [URIRef(WDT + "P57")]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        # No "and" plus question word between the phrases.
+        "Who directed and wrote The Handmaiden?",
+        # A second name makes the phrase a condition, not a question.
+        "Which films by Sofia Coppola star Bill Murray?",
+        # The same relation said twice is one question.
+        "Who composed the music for The Father and who scored it?",
+    ],
+)
+def test_no_followup_without_a_joined_question(parser, question):
+    assert parser.parse(question).followups == ()
 
 
 def test_the_main_name_is_not_a_filter(parser):

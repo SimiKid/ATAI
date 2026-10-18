@@ -8,7 +8,17 @@ from rdflib.query import Result
 
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
 from atai_agent.kg.labels import INSTANCE_OF, LabelIndex
-from atai_agent.nlu.question import Filter, Ordering, ParsedQuestion, Target
+from atai_agent.nlu.question import (
+    PUBLICATION_DATE,
+    Comparison,
+    Filter,
+    Ordering,
+    ParsedQuestion,
+    Target,
+    YearCondition,
+    YesNoQuestion,
+    release_year,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +33,14 @@ NO_HEAD_ANSWER_TEMPLATE = (
 NONE_LEFT_TEMPLATE = (
     "None of the {count} I found for {entity} ({relation}) match the rest of your question."
 )
+NO_YEAR_ANSWER_TEMPLATE = "I could not find any movie released {when} in my knowledge graph."
+YES_TEMPLATE = "Yes, {value} is the {relation} of {entity}."
+NO_TEMPLATE = "No, {value} is not the {relation} of {entity}."
+NO_WITH_ACTUAL_TEMPLATE = "No, {value} is not the {relation} of {entity}. It is {actual}."
+NO_LINK_TEMPLATE = "No, I could not find a link between {entity} and {value} in my knowledge graph."
+HAS_TEMPLATE = "Yes, the {relation} of {entity} is {actual}."
+HAS_NOT_TEMPLATE = "No, I have no {relation} for {entity} in my knowledge graph."
+_WHEN = {"=": "in {}", "<": "before {}", ">": "after {}"}
 TIMEOUT_ANSWER = "Looking this up took too long, sorry. Could you ask a more specific question?"
 
 # One query per shape of single-hop question. ?entity and ?predicate are bound to the
@@ -68,10 +86,96 @@ class FactualHandler:
             return self._no_answer(question)
         return ANSWER_TEMPLATE.format(join_answers(self._render_all(terms)))
 
+    def answer_comparison(self, comparison: Comparison) -> str | None:
+        """
+        Name the one of two films with the earlier date, higher rating or larger gross.
+
+        Each name is taken as its most plausible candidate that has the value. None is
+        returned when a name has no such candidate, so the message can be read as an
+        ordinary question instead.
+        """
+        ordering = comparison.ordering
+        keyed = []
+        for mention in comparison.mentions:
+            values = ((self._value_of(entity, ordering), entity) for entity in mention.candidates)
+            found = next(((value, entity) for value, entity in values if value is not None), None)
+            if found is None:
+                return None
+            keyed.append(found)
+        best = (
+            max(value for value, _ in keyed)
+            if ordering.descending
+            else min(value for value, _ in keyed)
+        )
+        winners = [entity for value, entity in keyed if value == best]
+        return ANSWER_TEMPLATE.format(join_answers(self._render_all(winners)))
+
+    def answer_yes_no(self, question: YesNoQuestion) -> str:
+        """
+        Check whether the graph links the two names, and say how.
+
+        Every pair of candidates is tried in both directions, so a title shared by
+        several films still finds the one the question means.
+        """
+        subject, other = question.subject, question.object
+        if other is None:
+            return self._has_relation(subject, question.predicates)
+        for a in subject.candidates:
+            for b in other.candidates:
+                for first, second in ((a, b), (b, a)):
+                    predicates = question.predicates or tuple(self.graph.predicates(first, second))
+                    for predicate in predicates:
+                        if (first, predicate, second) in self.graph:
+                            return YES_TEMPLATE.format(
+                                value=self.render(second),
+                                relation=self._relation_name(predicate),
+                                entity=self.render(first),
+                            )
+        a, b = subject.candidates[0], other.candidates[0]
+        if not question.predicates:
+            return NO_LINK_TEMPLATE.format(entity=self.render(a), value=self.render(b))
+        # The name that has the relation is the one the question is about.
+        for first, second in ((a, b), (b, a)):
+            for predicate in question.predicates:
+                actual = list(self.graph.objects(first, predicate))
+                if actual:
+                    return NO_WITH_ACTUAL_TEMPLATE.format(
+                        value=self.render(second),
+                        relation=self._relation_name(predicate),
+                        entity=self.render(first),
+                        actual=join_answers(self._render_all(actual)),
+                    )
+        return NO_TEMPLATE.format(
+            value=self.render(b),
+            relation=self._relation_name(question.predicates[0]),
+            entity=self.render(a),
+        )
+
+    def _has_relation(self, subject, predicates: tuple[URIRef, ...]) -> str:
+        """ "Has Interstellar won an award?": whether the entity has any value for the relation."""
+        for entity in subject.candidates:
+            for predicate in predicates:
+                actual = list(self.graph.objects(entity, predicate))
+                if actual:
+                    return HAS_TEMPLATE.format(
+                        relation=self._relation_name(predicate),
+                        entity=self.render(entity),
+                        actual=join_answers(self._render_all(actual)),
+                    )
+        return HAS_NOT_TEMPLATE.format(
+            relation=self._relation_name(predicates[0]), entity=self.render(subject.candidates[0])
+        )
+
+    def _relation_name(self, predicate: URIRef) -> str:
+        return self.labels.label(predicate) or predicate.rsplit("/", 1)[-1]
+
     def _no_answer(self, question: ParsedQuestion) -> str:
+        if question.entity is None and question.year is not None:
+            when = _WHEN[question.year.comparison].format(question.year.year)
+            return NO_YEAR_ANSWER_TEMPLATE.format(when=when)
         entity = self.labels.label(question.entity) or question.mention
         relation = self.labels.label(question.predicate) or question.predicate.rsplit("/", 1)[-1]
-        if question.filters:
+        if question.filters or question.year is not None:
             # The filters may have removed every answer the graph has.
             unfiltered = len(self._candidates(question))
             if unfiltered:
@@ -83,6 +187,8 @@ class FactualHandler:
     def lookup(self, question: ParsedQuestion) -> list[URIRef | Literal]:
         """Graph terms that answer the question: entities or literal values."""
         terms = self._candidates(question)
+        if question.year is not None:
+            terms = self._released(question.year, terms)
         for condition in question.filters:
             terms = self._apply(condition, terms)
         ordering = question.ordering
@@ -97,14 +203,41 @@ class FactualHandler:
         A question for movies is not answered with a trilogy or a series the person
         is also credited for, as long as it has at least one film to answer with.
         """
-        bindings = {"entity": question.entity, "predicate": question.predicate}
-        rows = self.graph.query(self._queries[question.target], initBindings=bindings)
-        terms = _first_column(rows)
+        if question.entity is None:
+            # Selected by the release year alone: every dated work is a candidate.
+            terms = list(dict.fromkeys(self.graph.subjects(PUBLICATION_DATE, None)))
+        else:
+            bindings = {"entity": question.entity, "predicate": question.predicate}
+            rows = self.graph.query(self._queries[question.target], initBindings=bindings)
+            terms = _first_column(rows)
         if _wants_films(question):
             films = [term for term in terms if self.is_film(term)]
             if films:
                 return films
         return terms
+
+    def _released(
+        self, year: YearCondition, terms: list[URIRef | Literal]
+    ) -> list[URIRef | Literal]:
+        """
+        The answers whose release date satisfies the year condition.
+
+        Answers that have no release date at all (people, literal values) are left
+        alone: the year then served to pick the film the question is about.
+        """
+        dated = [term for term in terms if isinstance(term, URIRef) and self._dates(term)]
+        if not dated:
+            return terms
+        return [
+            term for term in dated if any(year.holds(release_year(d)) for d in self._dates(term))
+        ]
+
+    def _dates(self, term: URIRef) -> list[Literal]:
+        return [
+            value
+            for value in self.graph.objects(term, PUBLICATION_DATE)
+            if isinstance(value, Literal)
+        ]
 
     def is_film(self, term: URIRef | Literal) -> bool:
         """Whether the term is an instance of film or of one of its subclasses."""
@@ -155,17 +288,25 @@ class FactualHandler:
         """
         keyed = []
         for term in terms:
-            if not isinstance(term, URIRef):
-                continue
-            found = self.graph.objects(term, ordering.predicate)
-            values = [_order_key(value, ordering.numeric) for value in found]
-            values = [value for value in values if value is not None]
-            if values:
-                keyed.append((max(values) if ordering.descending else min(values), term))
+            if isinstance(term, URIRef):
+                value = self._value_of(term, ordering)
+                if value is not None:
+                    keyed.append((value, term))
         if not keyed:
             return terms
         best = max(key for key, _ in keyed) if ordering.descending else min(key for key, _ in keyed)
         return [term for key, term in keyed if key == best]
+
+    def _value_of(self, term: URIRef, ordering: Ordering) -> float | str | None:
+        """The term's largest or smallest value of the ordering predicate, if it has one."""
+        values = [
+            _order_key(value, ordering.numeric)
+            for value in self.graph.objects(term, ordering.predicate)
+        ]
+        values = [value for value in values if value is not None]
+        if not values:
+            return None
+        return max(values) if ordering.descending else min(values)
 
     def render(self, term: URIRef | Literal) -> str:
         """Entities by their label (or id when unlabelled), literals by their value."""

@@ -162,8 +162,15 @@ wd:Q1000 rdfs:label "Up" ;
 wd:Q1001 rdfs:label "Pete Docter" .
 wd:Q1002 rdfs:label "Up" ;
     wdt:P31 wd:Q11424 ;
-    wdt:P57 wd:Q1003 .
+    wdt:P57 wd:Q1003 ;
+    wdt:P577 "1976-01-01"^^xsd:date .
 wd:Q1003 rdfs:label "Russ Meyer" .
+# A film whose title is a year.
+wd:Q1200 rdfs:label "2012" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1201 ;
+    wdt:P577 "2009-11-13"^^xsd:date .
+wd:Q1201 rdfs:label "Roland Emmerich" .
 
 wd:Q800 rdfs:label "Céline Sciamma" .
 wd:Q801 rdfs:label "Portrait of a Lady on Fire" ;

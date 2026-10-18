@@ -37,42 +37,98 @@ _PREFIX = re.compile(
 )
 _APPROACH = re.compile(r"\b(factual|embeddings?)\s+(?:approach|method)\b", re.IGNORECASE)
 
+# Chat around the question: greetings and lead-ins before it, thanks after it.
+_SEPARATORS = r"[\s,;:!.\-]*"
+_LEAD_IN = re.compile(
+    rf"^{_SEPARATORS}"
+    r"(?:(?:hi|hello|hey|hiya|yo|greetings|good\s+(?:morning|afternoon|evening)|dear\s+bot)"
+    rf"\b(?:\s+there)?{_SEPARATORS})*"
+    r"(?:(?:(?:a|one)\s+)?quick\s+question|i\s+have\s+a\s+question|i've\s+got\s+a\s+question"
+    rf"|question|excuse\s+me|sorry)?{_SEPARATORS}"
+    r"(?:(?:please|pls|plz)\s+)?"
+    r"(?:(?:could|can|would)\s+you(?:\s+please)?(?:\s+tell\s+me)?|tell\s+me|do\s+you\s+know"
+    rf"|i(?:'d|\s+would)\s+like\s+to\s+know|i\s+want\s+to\s+know|i\s+wonder)?{_SEPARATORS}"
+    r"(?:(?:please|pls|plz)\b[\s,]*)?",
+    re.IGNORECASE,
+)
+_SIGN_OFF = re.compile(
+    rf"{_SEPARATORS}"
+    r"(?:thanks(?:\s+(?:a\s+lot|so\s+much|in\s+advance))?|thank\s+you(?:\s+(?:very|so)\s+much)?"
+    r"|thx|ty|cheers|please|pls|plz)?"
+    rf"{_SEPARATORS}$",
+    re.IGNORECASE,
+)
+
+
+def strip_chat(text: str) -> str:
+    """
+    Remove the chat around a question: "hi, quick question: who directed Arrival? thanks!"
+
+    Only the edges are touched, so a title in the middle keeps every word. A question
+    mark at the end stays, as the quotes around a title may rely on what follows them.
+    """
+    text = _LEAD_IN.sub("", text, count=1)
+    return _SIGN_OFF.sub("", text, count=1)
+
+
 _ASKS_FOR_FILMS = re.compile(r"\b(?:movies?|films?)\b")
-_ASCENDING = frozenset({"earliest", "oldest", "first"})
-_DESCENDING = frozenset({"latest", "newest", "recent", "recently", "last"})
+_ASCENDING = frozenset({"earliest", "oldest", "first", "earlier", "older"})
+_DESCENDING = frozenset({"latest", "newest", "recent", "recently", "last", "later", "newer"})
 _SUPERLATIVES = _ASCENDING | _DESCENDING
-_DATE_CONTEXT = frozenset({"release", "released", "date", "came", "come", "year", "movie", "film"})
-# Superlatives over a numeric value, matched on the normalized text.
+_DATE_CONTEXT = frozenset(
+    {"release", "released", "date", "came", "come", "year", "movie", "film", "older", "newer"}
+)
+# Superlatives and comparatives over a numeric value, matched on the normalized text.
 _VALUE_ORDERINGS = (
     (
-        re.compile(r"\b(?:highest|best|top|most) ?rated\b|\b(?:highest|best|top) ratings?\b"),
+        re.compile(
+            r"\b(?:highest|best|top|most|higher|better) ?rated\b"
+            r"|\brated (?:higher|better)\b|\b(?:highest|best|top|higher|better) ratings?\b"
+        ),
         RATING,
         True,
     ),
     (
-        re.compile(r"\b(?:lowest|worst) ?rated\b|\b(?:lowest|worst) ratings?\b"),
+        re.compile(
+            r"\b(?:lowest|worst|lower|worse) ?rated\b|\brated (?:lower|worse)\b"
+            r"|\b(?:lowest|worst|lower|worse) ratings?\b"
+        ),
         RATING,
         False,
     ),
     (
         re.compile(
-            r"\b(?:highest|top|biggest|most) ?grossing\b|\bmost (?:successful|money)\b"
-            r"|\b(?:highest|biggest|largest) box office\b"
+            r"\b(?:highest|top|biggest|most|higher) ?grossing\b|\bmost (?:successful|money)\b"
+            r"|\b(?:highest|biggest|largest|higher|bigger) box office\b"
+            r"|\b(?:grossed|earned|made) more\b|\bmore (?:successful|money)\b"
         ),
         BOX_OFFICE,
         True,
     ),
     (
         re.compile(
-            r"\b(?:lowest|least) ?grossing\b|\bleast (?:successful|money)\b"
-            r"|\blowest box office\b"
+            r"\b(?:lowest|least|lower) ?grossing\b|\bleast (?:successful|money)\b"
+            r"|\b(?:lowest|lower|smaller) box office\b|\b(?:grossed|earned|made) less\b"
+            r"|\bless (?:successful|money)\b"
         ),
         BOX_OFFICE,
         False,
     ),
 )
 _COUNT = re.compile(r"\bhow many\b|\bnumber of\b")
+# A question opening with one of these asks whether something is the case.
+_AUXILIARIES = frozenset({"did", "does", "do", "is", "are", "was", "were", "has", "have", "had"})
+# "... and when was it released?": a second question about the same name.
+_QUESTION_WORDS = _AUXILIARIES | frozenset(
+    {"who", "whom", "whose", "what", "which", "when", "where", "how", "why"}
+)
 _NEGATIONS = frozenset({"not", "never", "without", "except", "excluding"})
+# A four-digit number in the range of film history is a release year.
+_YEAR = re.compile(r"^(?:18[89]\d|19\d\d|20[0-3]\d)$")
+_AFTER = frozenset({"after", "since", "following", "post"})
+_BEFORE = frozenset({"before", "until", "till", "prior", "pre"})
+_LATER = frozenset({"later", "newer", "more"})
+_EARLIER = frozenset({"earlier", "older", "less"})
 
 
 class Approach(Enum):
@@ -114,11 +170,28 @@ class Filter:
 
 
 @dataclass(frozen=True)
+class YearCondition:
+    """A release year the films must match: "in 2016", "after 2010", "before 2000"."""
+
+    year: int
+    # "=", "<" or ">".
+    comparison: str
+
+    def holds(self, year: int) -> bool:
+        if self.comparison == "<":
+            return year < self.year
+        if self.comparison == ">":
+            return year > self.year
+        return year == self.year
+
+
+@dataclass(frozen=True)
 class ParsedQuestion:
     approach: Approach
     text: str
     mention: str
-    entity: URIRef
+    # None when the question names no entity and selects films by their year alone.
+    entity: URIRef | None
     predicate: URIRef
     target: Target
     # False when the graph has no triple of this shape.
@@ -129,6 +202,34 @@ class ParsedQuestion:
     filters: tuple[Filter, ...] = ()
     # "Which movies ...": the answers are meant to be films.
     asks_for_films: bool = False
+    year: YearCondition | None = None
+    # Further questions about the same name: "Who directed X and when was it released?"
+    followups: tuple["ParsedQuestion", ...] = ()
+
+
+@dataclass(frozen=True)
+class YesNoQuestion:
+    """
+    "Did Christopher Nolan direct Dunkirk?": whether a triple links two names.
+
+    The predicates come from the relation phrases of the question; without any, every
+    link between the two names counts. Without a second name, the question asks
+    whether the first one has the relation at all ("Has Interstellar won an award?").
+    """
+
+    text: str
+    subject: EntityMention
+    object: EntityMention | None
+    predicates: tuple[URIRef, ...]
+
+
+@dataclass(frozen=True)
+class Comparison:
+    """ "Which came out first, Inception or Interstellar?": two names ranked by a value."""
+
+    text: str
+    ordering: Ordering
+    mentions: tuple[EntityMention, EntityMention]
 
 
 @dataclass(frozen=True)
@@ -146,6 +247,7 @@ class _Question:
     negations: frozenset[int] = frozenset()
     # Every exact mention, quoted or not: the further names a reading may leave over.
     all_names: list[EntityMention] = field(default_factory=list)
+    year: YearCondition | None = None
 
     def left_over(self, mention: EntityMention) -> int:
         """Number of words that neither the mention nor the explained words account for."""
@@ -204,7 +306,7 @@ def split_approach(message: str) -> tuple[Approach, str]:
         approach = Approach.FACTUAL
     else:
         approach = Approach.EMBEDDINGS
-    return approach, _PREFIX.sub("", message, count=1).strip()
+    return approach, strip_chat(_PREFIX.sub("", message, count=1)).strip()
 
 
 def detect_ordering(words: list[str]) -> Ordering | None:
@@ -230,6 +332,32 @@ def find_ordering(words: list[str]) -> tuple[Ordering | None, set[int]]:
         return Ordering(PUBLICATION_DATE, descending=False), positions
     if vocabulary & _DESCENDING:
         return Ordering(PUBLICATION_DATE, descending=True), positions
+    return None, set()
+
+
+def find_year(words: list[str], exclude: set[int]) -> tuple[YearCondition | None, set[int]]:
+    """
+    The release year a question mentions, with the positions of the words expressing it.
+
+    Positions in "exclude" belong to a name, like the "2001" of "2001: A Space Odyssey",
+    and are not read as a year. The word before the year sets the comparison: "after
+    2010", "before 2000", "later than 2010"; a bare year means that year.
+    """
+    for i, word in enumerate(words):
+        if i in exclude or not _YEAR.match(word):
+            continue
+        year, positions, comparison = int(word), {i}, "="
+        previous = words[i - 1] if i > 0 else ""
+        before_that = words[i - 2] if i > 1 else ""
+        if previous in _AFTER or (previous == "than" and before_that in _LATER):
+            comparison = ">"
+        elif previous in _BEFORE or (previous == "than" and before_that in _EARLIER):
+            comparison = "<"
+        if comparison != "=":
+            positions.add(i - 1)
+            if previous == "than":
+                positions.add(i - 2)
+        return YearCondition(year, comparison), positions
     return None, set()
 
 
@@ -282,29 +410,62 @@ class QuestionParser:
         count = bool(_COUNT.search(joined))
         negations = negation_positions(words)
 
+        all_mentions = self.linker.mentions(text, tokens)
+        # A year is a condition on the release date, unless it is part of a title
+        # ("2001: A Space Odyssey") or the only name there is (the film "2012").
+        in_titles = {
+            i
+            for mention in all_mentions
+            if mention.end - mention.start > 1
+            for i in range(mention.start, mention.end)
+        }
+        year, year_words = find_year(words, in_titles)
+        if year is not None:
+            others = [m for m in all_mentions if not year_words & set(range(m.start, m.end))]
+            if others or asks_for_films:
+                all_mentions = others
+            else:
+                year, year_words = None, set()
+
         ordering, ordering_words = find_ordering(words)
         found = self.relations.find(words)
         relations = found
-        if ordering is not None:
-            # The ordering value only sorts the answers; another relation selects them.
-            others = [match for match in found if ordering.predicate not in match.predicates]
-            if not others and asks_for_films:
+        # The ordering value or the year only narrows the answers down; another
+        # relation selects them.
+        consumed = ordering.predicate if ordering else PUBLICATION_DATE if year else None
+        if consumed is not None:
+            others = [match for match in found if consumed not in match.predicates]
+            if not others and asks_for_films and all_mentions:
                 # "Which Wes Anderson movie was released first?": no phrase is left to
                 # select the films, so they are the ones the person made.
                 spans = [(match.start, match.end) for match in found] or [
-                    (min(ordering_words), max(ordering_words) + 1)
+                    (min(ordering_words | year_words), max(ordering_words | year_words) + 1)
                 ]
                 others = [
                     RelationMatch(MADE_FILM, start, end, implied=True) for start, end in spans
                 ]
             relations = others or found
         explained = {i for i, word in enumerate(words) if word in STOPWORDS}
-        explained.update(ordering_words, negations)
+        explained.update(ordering_words, negations, year_words)
         explained.update(i for match in found for i in range(match.start, match.end))
         for match in _COUNT.finditer(joined):
             explained.update(range(*word_range(word_starts(words), match.start(), match.end())))
 
-        all_mentions = self.linker.mentions(text, tokens)
+        if year is not None and not all_mentions and asks_for_films:
+            # "Which movies came out in 2016?": the year alone selects the films.
+            return ParsedQuestion(
+                approach=approach,
+                text=text,
+                mention="",
+                entity=None,
+                predicate=PUBLICATION_DATE,
+                target=Target.HEAD,
+                in_graph=True,
+                count=count,
+                asks_for_films=True,
+                year=year,
+            )
+
         mentions = all_mentions
         if any(mention.quoted for mention in mentions):
             mentions = [mention for mention in mentions if mention.quoted]
@@ -316,6 +477,7 @@ class QuestionParser:
             asks_for_films,
             frozenset(negations),
             all_names=all_mentions,
+            year=year,
         )
 
         reading = self._best_reading(mentions, question)
@@ -343,18 +505,110 @@ class QuestionParser:
         if reading is None:
             raise RelationNotFound if mentions and not relations else EntityNotFound
 
-        return ParsedQuestion(
-            approach=approach,
+        def parsed(chosen: _Reading, followups: tuple[ParsedQuestion, ...] = ()) -> ParsedQuestion:
+            return ParsedQuestion(
+                approach=approach,
+                text=text,
+                mention=chosen.mention.text,
+                entity=chosen.entity,
+                predicate=chosen.predicate,
+                target=chosen.target,
+                in_graph=chosen.in_graph,
+                ordering=ordering,
+                count=count,
+                filters=_filters(chosen, question),
+                asks_for_films=asks_for_films,
+                year=year,
+                followups=followups,
+            )
+
+        simple = ordering is None and not count and year is None and not negations
+        readings = [reading, *self._followups(reading, question)] if simple else [reading]
+        # The questions are answered in the order they are asked.
+        readings.sort(key=lambda r: r.relation.start)
+        return parsed(readings[0], tuple(parsed(other) for other in readings[1:]))
+
+    def _followups(self, reading: _Reading, question: _Question) -> list[_Reading]:
+        """
+        Further relation phrases that ask something else about the same name.
+
+        They follow an "and" and a question word ("and when was it released"), the
+        graph confirms them, and the question leaves no other name over: a second
+        name would make the phrase a condition instead.
+        """
+        names, spare = _leftovers(reading.mention, reading.relation, question)
+        if names:
+            return []
+        followups = []
+        for match in spare:
+            if not _joined_question(reading.relation, match, question.words):
+                continue
+            other = self._reading(reading.mention, match, question.asks_for_films)
+            if other.in_graph and other.predicate != reading.predicate:
+                followups.append(other)
+        return followups
+
+    def parse_comparison(self, message: str) -> Comparison | None:
+        """
+        Read a comparison of two names, or return None when the message is not one.
+
+        The names stand on either side of "or", and the question carries a superlative
+        or comparative that says which value to compare.
+        """
+        _, text = split_approach(message)
+        tokens = tokenize(text)
+        words = [token.text for token in tokens]
+        ordering, _ = find_ordering(words)
+        if ordering is None or "or" not in words:
+            return None
+        mentions = self.linker.mentions(text, tokens)
+        for position in (i for i, word in enumerate(words) if word == "or"):
+            before = [m for m in mentions if m.end == position]
+            after = [m for m in mentions if m.start == position + 1]
+            if before and after:
+                left = max(before, key=lambda m: m.end - m.start)
+                right = max(after, key=lambda m: m.end - m.start)
+                return Comparison(text, ordering, (left, right))
+        return None
+
+    def parse_yes_no(self, message: str) -> YesNoQuestion | None:
+        """
+        Read a yes/no question, or return None when the message is not one.
+
+        The names are the exact mentions that do not merely repeat relation words;
+        the first two by position are the two ends of the triple to check.
+        """
+        _, text = split_approach(message)
+        tokens = tokenize(text)
+        words = [token.text for token in tokens]
+        if not words or words[0] not in _AUXILIARIES:
+            return None
+        relations = self.relations.find(words)
+        names = [
+            mention
+            for mention in self.linker.mentions(text, tokens)
+            if not _only_relation_words(mention, relations, words)
+        ]
+        chosen: list[EntityMention] = []
+        for mention in sorted(names, key=lambda m: (m.start - m.end, m.start)):
+            if not any(mention.overlaps(other.start, other.end) for other in chosen):
+                chosen.append(mention)
+        chosen.sort(key=lambda m: m.start)
+        if not chosen:
+            return None
+        spare = [
+            match
+            for match in relations
+            if not any(mention.overlaps(match.start, match.end) for mention in chosen)
+        ]
+        predicates = tuple(dict.fromkeys(p for match in spare for p in match.predicates))
+        if len(chosen) < 2 and not predicates:
+            return None
+        return YesNoQuestion(
             text=text,
-            mention=reading.mention.text,
-            entity=reading.entity,
-            predicate=reading.predicate,
-            target=reading.target,
-            in_graph=reading.in_graph,
-            ordering=ordering,
-            count=count,
-            filters=_filters(reading, question),
-            asks_for_films=asks_for_films,
+            subject=chosen[0],
+            object=chosen[1] if len(chosen) > 1 else None,
+            predicates=predicates,
         )
 
     def _best_reading(
@@ -370,7 +624,7 @@ class QuestionParser:
             for rank, relation in enumerate(question.relations):
                 if mention.overlaps(relation.start, relation.end):
                     continue
-                reading = self._reading(mention, relation, question.asks_for_films)
+                reading = self._reading(mention, relation, question.asks_for_films, question.year)
                 if not reading.in_graph and (
                     relation_words_only or (mention.fuzzy and fuzzy_needs_graph)
                 ):
@@ -404,15 +658,23 @@ class QuestionParser:
         return not reading.mention.quoted and bool(question.unexplained(reading.mention))
 
     def _reading(
-        self, mention: EntityMention, relation: RelationMatch, asks_for_films: bool
+        self,
+        mention: EntityMention,
+        relation: RelationMatch,
+        asks_for_films: bool,
+        year: YearCondition | None = None,
     ) -> _Reading:
         """
         Link the mention and the relation phrase to a candidate entity and predicate.
 
         The first combination with a matching triple is taken. Without one, the most
-        plausible combination is kept, as the embeddings may still answer it.
+        plausible combination is kept, as the embeddings may still answer it. A year
+        in the question ("the 2017 Dunkirk") puts the candidates released that year first.
         """
-        for entity in mention.candidates:
+        candidates = mention.candidates
+        if year is not None and year.comparison == "=":
+            candidates = sorted(candidates, key=lambda entity: not self._released_in(entity, year))
+        for entity in candidates:
             if relation.implied and self._is_film(entity):
                 # Only a person or company "made" films.
                 continue
@@ -442,6 +704,18 @@ class QuestionParser:
 
     def _is_film(self, entity: URIRef) -> bool:
         return (entity, INSTANCE_OF, FILM) in self.graph
+
+    def _released_in(self, entity: URIRef, year: YearCondition) -> bool:
+        return any(
+            year.holds(release_year(value))
+            for value in self.graph.objects(entity, PUBLICATION_DATE)
+        )
+
+
+def release_year(value) -> int:
+    """The year of a date literal, or 0 when it has none."""
+    text = str(value)
+    return int(text[:4]) if text[:4].isdigit() else 0
 
 
 def _leftovers(
@@ -530,6 +804,20 @@ def _filters(reading: _Reading, question: _Question) -> tuple[Filter, ...]:
 
 def _overlap(match: RelationMatch, start: int, end: int) -> bool:
     return match.start < end and start < match.end
+
+
+def _joined_question(first: RelationMatch, second: RelationMatch, words: list[str]) -> bool:
+    """Whether "and" plus a question word stand between the two relation phrases."""
+    earlier, later = sorted((first, second), key=lambda m: m.start)
+    for i in range(earlier.end, later.start):
+        if words[i] != "and":
+            continue
+        following = words[i + 1 : later.start + 1]
+        if following and following[0] == "also":
+            following = following[1:]
+        if following and following[0] in _QUESTION_WORDS:
+            return True
+    return False
 
 
 def _only_relation_words(
