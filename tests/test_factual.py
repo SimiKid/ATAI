@@ -2,6 +2,8 @@ import pytest
 from rdflib import XSD, Literal, URIRef
 
 from atai_agent.handlers.factual import (
+    NO_LINK_TEMPLATE,
+    NO_YEAR_ANSWER_TEMPLATE,
     TIMEOUT_ANSWER,
     FactualHandler,
     join_answers,
@@ -59,10 +61,256 @@ def handler(qa_graph, labels) -> FactualHandler:
             "What user tags does 'Portrait of a Lady on Fire' have?",
             "The factual answer is: romance",
         ),
+        ("How many movies did Sofia Coppola direct?", "The factual answer is: 2"),
+        ("How many movies did Dario Argento write?", "The factual answer is: 0"),
+        (
+            "Which movies by Sofia Coppola are not in Japanese?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+        (
+            "Which movies directed by Sofia Coppola are in Japanese?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which films by Sofia Coppola star Bill Murray?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which films by Sofia Coppola do not star Bill Murray?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+        (
+            "How many films by Sofia Coppola are in English?",
+            "The factual answer is: 2",
+        ),
+        (
+            "Which movie by Sofia Coppola is the highest rated?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "What is the lowest rated film of Sofia Coppola?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+        (
+            "Which movie by Sofia Coppola in English came out most recently?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which movie by Sofia Coppola that is not in Japanese is the highest rated?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+        (
+            # Sofia Coppola has an award herself, which must not become the question.
+            "Which films by Sofia Coppola did not win an award?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+        (
+            "Which films by Sofia Coppola are not in English?",
+            "None of the 2 I found for Sofia Coppola (director) match the rest of your question.",
+        ),
     ],
 )
 def test_answers_come_from_the_graph(parser, handler, question, answer):
     assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Which movie directed by 'Dario Argento' has the earliest release date?",
+            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+        ),
+        (
+            "Which movie directed by 'Dario Argento' came out most recently?",
+            "The factual answer is: Deep Red",
+        ),
+    ],
+)
+def test_superlative_keeps_every_tied_answer(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # Plural genre names match the singular labels.
+        (
+            "Which movies did Dario Argento direct that are crime films?",
+            "The factual answer is: Deep Red and The Cat o' Nine Tails",
+        ),
+        (
+            "Which films directed by Dario Argento are not crime films?",
+            "The factual answer is: Four Flies on Grey Velvet",
+        ),
+        (
+            "Which movies by Dario Argento are romantic comedies?",
+            "The factual answer is: Four Flies on Grey Velvet",
+        ),
+        # "released" is the ordering, so the films are the ones the person made.
+        (
+            "Which Dario Argento movie was released first?",
+            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+        ),
+        # Of two films called "Up", the better documented one is a short film.
+        ("Who directed Up?", "The factual answer is: Pete Docter"),
+    ],
+)
+def test_answers_to_questions_from_the_smoke_test(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Which movies came out in 1971?",
+            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+        ),
+        ("How many movies came out in 1971?", "The factual answer is: 2"),
+        ("Which movies were released in 1990?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 1990")),
+        (
+            "Which films by Dario Argento were released after 1972?",
+            "The factual answer is: Deep Red",
+        ),
+        (
+            "Which movies directed by Sofia Coppola came out before 2000?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+        ("Which Dario Argento movie came out later than 1972?", "The factual answer is: Deep Red"),
+        # The year picks the film among those of the same name.
+        ("Who directed the 1976 Up?", "The factual answer is: Russ Meyer"),
+        ("Who directed Up from 2009?", "The factual answer is: Pete Docter"),
+        # A year that is the only name in the question is a title.
+        ("Who directed 2012?", "The factual answer is: Roland Emmerich"),
+        ("Which movies came out in 2012?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 2012")),
+    ],
+)
+def test_years_are_conditions_on_the_release_date(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Did Sofia Coppola direct Lost in Translation?",
+            "Yes, Sofia Coppola is the director of Lost in Translation.",
+        ),
+        (
+            "Was Lost in Translation directed by Sofia Coppola?",
+            "Yes, Sofia Coppola is the director of Lost in Translation.",
+        ),
+        # No relation phrase: any link between the two names counts.
+        (
+            "Is Lost in Translation in Japanese?",
+            "Yes, Japanese is the original language of Lost in Translation.",
+        ),
+        (
+            "Did Sofia Coppola direct Deep Red?",
+            "No, Sofia Coppola is not the director of Deep Red. It is Dario Argento.",
+        ),
+        (
+            "Is The Virgin Suicides in Japanese?",
+            NO_LINK_TEMPLATE.format(entity="The Virgin Suicides", value="Japanese"),
+        ),
+        (
+            "Has Sofia Coppola won an award?",
+            "Yes, the award received of Sofia Coppola is Golden Lion.",
+        ),
+        (
+            "Has Deep Red won an award?",
+            "No, I have no award received for Deep Red in my knowledge graph.",
+        ),
+    ],
+)
+def test_yes_no_questions_check_the_triple(parser, handler, question, answer):
+    yes_no = parser.parse_yes_no(question)
+    assert yes_no is not None
+    assert handler.answer_yes_no(yes_no) == answer
+
+
+@pytest.mark.parametrize("question", ["Who directed Up?", "Is it a good film?", "Did it rain?"])
+def test_other_questions_are_not_yes_no(parser, question):
+    assert parser.parse_yes_no(question) is None
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Which came out first, Lost in Translation or The Virgin Suicides?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+        (
+            "Which is rated higher, Lost in Translation or The Virgin Suicides?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which is rated lower: The Virgin Suicides or Lost in Translation?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+        (
+            "Which came out later, Deep Red or The Cat o' Nine Tails?",
+            "The factual answer is: Deep Red",
+        ),
+        # A tie names both.
+        (
+            "Which is older, Four Flies on Grey Velvet or The Cat o' Nine Tails?",
+            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+        ),
+    ],
+)
+def test_comparisons_name_the_winner(parser, handler, question, answer):
+    comparison = parser.parse_comparison(question)
+    assert comparison is not None
+    assert handler.answer_comparison(comparison) == answer
+
+
+def test_comparison_without_values_falls_back(parser, handler):
+    # Neither film has a rating, so the message is left to the ordinary reading.
+    comparison = parser.parse_comparison("Which is rated higher, Deep Red or Up?")
+    assert comparison is not None
+    assert handler.answer_comparison(comparison) is None
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["Which came out first?", "Who directed Deep Red or Up?", "Is Deep Red rated higher?"],
+)
+def test_other_questions_are_not_comparisons(parser, question):
+    assert parser.parse_comparison(question) is None
+
+
+def test_a_question_for_movies_leaves_out_what_is_not_a_film(parser, handler):
+    # The Coppola Collection is directed by Sofia Coppola too, but it is a box set.
+    assert handler.answer(parser.parse("Which movies did Sofia Coppola direct?")) == (
+        "The factual answer is: Lost in Translation and The Virgin Suicides"
+    )
+    assert handler.answer(parser.parse("What did Sofia Coppola direct?")) == (
+        "The factual answer is: "
+        "Lost in Translation, The Coppola Collection, and The Virgin Suicides"
+    )
+
+
+def test_a_subclass_of_film_counts_as_a_film(parser, handler):
+    # A short film is a film; the box set is still left out.
+    assert handler.answer(parser.parse("Which movies did Roman Coppola direct?")) == (
+        "The factual answer is: A Glimpse Inside"
+    )
+
+
+def test_non_films_are_kept_when_no_film_remains(parser, handler):
+    assert handler.answer(parser.parse("Which movies did Roman Coppola write?")) == (
+        "The factual answer is: The Coppola Collection"
+    )
+
+
+def test_filter_that_touches_no_answer_is_ignored(parser, handler):
+    # "Manchester" names a city that no screenwriter of The Handmaiden is linked to.
+    question = parser.parse("Who wrote the screenplay for 'The Handmaiden' in Manchester?")
+    assert question.filters
+    assert handler.answer(question) == "The factual answer is: Jeong Seo-kyeong and Park Chan-wook"
 
 
 def test_missing_tail_is_reported(parser, handler):

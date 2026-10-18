@@ -39,6 +39,13 @@ def test_mention_inside_a_longer_one_is_dropped(linker):
     assert "Father" not in mention_texts(linker, "Who is the composer of The Father?")
 
 
+def test_plural_names_match_singular_labels(linker):
+    assert mention_texts(linker, "Which movies are crime films or romantic comedies?") == [
+        "crime films",
+        "romantic comedies",
+    ]
+
+
 def test_stopwords_alone_are_not_mentions(linker):
     assert mention_texts(linker, "Which film is it?") == []
 

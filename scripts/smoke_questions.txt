@@ -1,0 +1,112 @@
+# Course samples (quoted, with prefix)
+Please answer this question with a factual approach: Who wrote the screenplay for 'The Handmaiden'?
+Please answer this question with a factual approach: What are the countries of origin of 'Interstellar'?
+Please answer this question with a factual approach: When did the movie 'Manchester by the Sea' come out?
+Please answer this question with a factual approach: Which movie directed by 'Sofia Coppola' has the earliest release date?
+Please answer this question with a factual approach: Which awards did the movie 'There Will Be Blood' receive?
+Please answer this question: Who is the composer of 'The Father'?
+
+# Same without quotes and without prefix
+Who wrote the screenplay for The Handmaiden?
+What are the countries of origin of Interstellar?
+When did Manchester by the Sea come out?
+Who is the composer of The Father?
+What is the IMDb identifier of the movie The Irishman?
+
+# Typos
+Who directed Manchestr by the Sea?
+Who wrote the screenplay for The Handmaden?
+What is the genre of Intersteller?
+When was Get Ot released?
+
+# Forward and inverse
+Who is the director of Get Out?
+Who was Get Out directed by?
+Which movies did Greta Gerwig direct?
+Which movies were directed by Asghar Farhadi?
+Who produced Her?
+Which films did Céline Sciamma direct?
+
+# Literals and ids
+What is the IMDb id of Moonlight?
+What user tags does Ex Machina have?
+How much did Jurassic Park gross at the box office?
+What is the MPA rating of Interstellar?
+What is the rating of Interstellar?
+
+# Counting
+How many movies did Greta Gerwig direct?
+How many movies has Céline Sciamma directed?
+How many actors are in Interstellar?
+What is the number of films directed by Christopher Nolan?
+
+# Negation and filters
+Which movies by Asghar Farhadi are not in Persian?
+Which movies directed by Christopher Nolan are not in English?
+Which films by Christopher Nolan did not win an award?
+Which actors of Interstellar did not win an award?
+Which films directed by Harold Ramis are not romantic comedies?
+Which movies by Wes Anderson are animated films?
+Which films by Sofia Coppola star Bill Murray?
+Which movies did Dario Argento direct that are crime films?
+
+# Superlatives
+Which movie directed by Sofia Coppola came out most recently?
+What is the highest rated movie by Christopher Nolan?
+What is the lowest rated film of Steven Spielberg?
+Which is the highest grossing film of Steven Spielberg?
+Which Wes Anderson movie was released first?
+Which movie by Christopher Nolan that is not in English is the highest rated?
+
+# People
+Where was Sofia Coppola born?
+Which country is Céline Sciamma from?
+Who is the father of Sofia Coppola?
+What is the occupation of Greta Gerwig?
+
+# Ambiguous titles and subtitles
+Who directed Up?
+Who directed Dune?
+Who directed Little Women?
+Who directed Star Wars Episode IV A New Hope?
+Who directed A New Hope?
+
+# Should fail gracefully
+Who directed the movie about emotions in a girl's head?
+What is the meaning of life?
+asdfghjkl
+
+# Years as conditions
+Which movies came out in 2016?
+How many movies came out in 2016?
+Which Christopher Nolan films were released after 2010?
+Which films by Steven Spielberg came out before 1980?
+Who directed the 2017 Dunkirk?
+Who directed Dune from 1984?
+Who directed 2012?
+
+# Yes/no questions
+Did Christopher Nolan direct Dunkirk?
+Is Interstellar a drama film?
+Was Lost in Translation directed by Sofia Coppola?
+Did Sofia Coppola direct Dunkirk?
+Has Interstellar won an award?
+
+# Chat noise around the question
+hi, quick question: who directed Arrival? thanks!
+Hello! Could you tell me who directed Arrival? Thank you
+Interstellar: who directed it?
+Who directed Arrival please
+Hey, did Christopher Nolan direct Dunkirk? Thanks a lot
+
+# Comparisons
+Which came out first, Inception or Interstellar?
+Which is rated higher, Up or Inside Out?
+Which grossed more, Dunkirk or Interstellar?
+Which is older, Dune or Interstellar?
+Which is rated higher, Forrest Gump or The Aristocats?
+
+# Two questions in one message
+Who directed Interstellar and when was it released?
+Who directed Arrival and who starred in it?
+When was Interstellar released and who directed it?

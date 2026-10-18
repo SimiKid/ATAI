@@ -49,6 +49,14 @@ class Router:
         return self.answer_question(message)
 
     def answer_question(self, message: str) -> str:
+        comparison = self.parser.parse_comparison(message)
+        if comparison is not None:
+            answer = self.factual.answer_comparison(comparison)
+            if answer is not None:
+                return answer
+        yes_no = self.parser.parse_yes_no(message)
+        if yes_no is not None:
+            return self.factual.answer_yes_no(yes_no)
         try:
             question = self.parser.parse(message)
         except EntityNotFound:
@@ -62,4 +70,9 @@ class Router:
             question.target.value,
             question.approach.value,
         )
-        return self.factual.answer(question)
+        answer = self.factual.answer(question)
+        if not question.followups:
+            return answer
+        # Two questions in one message get one sentence each.
+        answers = [answer, *(self.factual.answer(part) for part in question.followups)]
+        return ". ".join(part.rstrip(".") for part in answers) + "."

@@ -42,6 +42,8 @@ def test_entities_are_found_by_normalized_label(labels):
 
 def test_ambiguous_labels_list_films_first(labels):
     assert labels.entities("the father") == (URIRef(WD + "Q100"), URIRef(WD + "Q102"))
+    # A short film is a film too; among films, the one with more statements comes first.
+    assert labels.entities("up") == (URIRef(WD + "Q1000"), URIRef(WD + "Q1002"))
 
 
 @pytest.mark.parametrize(

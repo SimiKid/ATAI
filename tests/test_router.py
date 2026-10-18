@@ -25,6 +25,26 @@ def test_natural_language_question_gets_a_factual_answer(router):
     )
 
 
+def test_two_questions_get_one_sentence_each(router):
+    assert router.answer("Who directed Lost in Translation and when was it released?") == (
+        "The factual answer is: Sofia Coppola. The factual answer is: 2003-08-29."
+    )
+
+
+def test_comparison_names_the_winner(router):
+    assert (
+        router.answer("Which is rated higher, Lost in Translation or The Virgin Suicides?")
+        == "The factual answer is: Lost in Translation"
+    )
+
+
+def test_yes_no_question_is_answered_with_yes_or_no(router):
+    assert (
+        router.answer("Did Sofia Coppola direct 'Lost in Translation'?")
+        == "Yes, Sofia Coppola is the director of Lost in Translation."
+    )
+
+
 @pytest.mark.parametrize("message", ["", "   ", "Who is the director?"])
 def test_question_without_entity_asks_for_a_name(router, message):
     assert router.answer(message) == ENTITY_NOT_FOUND_ANSWER
