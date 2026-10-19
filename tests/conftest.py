@@ -128,9 +128,14 @@ wd:Q600 rdfs:label "Manchester by the Sea" ;
 wd:Q601 rdfs:label "Manchester" .
 
 # Two films of the same year, one with a date and one with a dateTime, and a later one,
-# with genres that questions name in the plural ("crime films").
+# with genres that questions name in the plural ("crime films"). The romantic comedy
+# is a comedy film, itself a kind of comedy.
 wd:Q959790 rdfs:label "crime film" .
-wd:Q860626 rdfs:label "romantic comedy" .
+wd:Q860626 rdfs:label "romantic comedy" ;
+    wdt:P279 wd:Q157443 .
+wd:Q157443 rdfs:label "comedy film" ;
+    wdt:P279 wd:Q40831 .
+wd:Q40831 rdfs:label "comedy" .
 wd:Q700 rdfs:label "The Cat o' Nine Tails" ;
     wdt:P31 wd:Q11424 ;
     wdt:P57 wd:Q701 ;
@@ -246,6 +251,25 @@ wd:Q1411 rdfs:label "David Spielberg" .
 wd:Q1412 rdfs:label "Night Ride" ;
     wdt:P31 wd:Q11424 ;
     wdt:P57 wd:Q1411 .
+
+# A documentary, and two films tagged with the general genre "drama" and with the
+# film genre "drama film", which the graph does not place below it.
+wd:Q93204 rdfs:label "documentary film" .
+wd:Q25372 rdfs:label "drama" .
+wd:Q130232 rdfs:label "drama film" .
+wd:Q1510 rdfs:label "Michael Wadleigh" .
+wd:Q1511 rdfs:label "Woodstock" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1510 ;
+    wdt:P136 wd:Q93204 .
+wd:Q1512 rdfs:label "Wolfen" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1510 ;
+    wdt:P136 wd:Q130232 .
+wd:Q1513 rdfs:label "Out of Order" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1510 ;
+    wdt:P136 wd:Q25372 .
 
 # An actor who also directed a film, but acted in many more.
 wd:Q1500 rdfs:label "Tom Hanks" ;

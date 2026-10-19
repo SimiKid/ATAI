@@ -7,7 +7,7 @@ from rdflib.plugins.sparql import prepareQuery
 from rdflib.query import Result
 
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
-from atai_agent.kg.labels import INSTANCE_OF, LabelIndex
+from atai_agent.kg.labels import INSTANCE_OF, LabelIndex, normalize, subclasses
 from atai_agent.nlu.question import (
     PUBLICATION_DATE,
     Comparison,
@@ -68,6 +68,7 @@ class FactualHandler:
         self.labels = labels
         self.time_limit_seconds = time_limit_seconds
         self.film_classes = labels.film_classes
+        self._subclasses: dict[URIRef, frozenset[URIRef]] = {}
         self._queries = {
             Target.TAIL: prepareQuery(TAIL_QUERY),
             Target.HEAD: prepareQuery(HEAD_QUERY),
@@ -251,31 +252,57 @@ class FactualHandler:
 
         A filter that touches none of the answers is ignored: it either comes from a
         name the question mentions for another reason, or it would not change a
-        negated answer anyway.
+        negated answer anyway. A filter on a class also accepts its subclasses, so
+        "comedies" keeps the films tagged "comedy film" or "romantic comedy".
         """
         candidates = condition.candidates or (None,)
         for candidate in candidates:
-            linked = {term for term in terms if self._linked(term, condition.predicates, candidate)}
+            targets = None if candidate is None else self._narrower(candidate)
+            linked = {term for term in terms if self._linked(term, condition.predicates, targets)}
             if linked:
                 return [term for term in terms if (term in linked) != condition.negated]
         return terms
 
+    def _narrower(self, entity: URIRef) -> frozenset[URIRef]:
+        """
+        The entity and its subclasses, computed once per entity.
+
+        A genre named without "film" also covers the film genre of that name: questions
+        say "dramas", films are tagged "drama film", and the graph does not always place
+        the film genre below the general one.
+        """
+        found = self._subclasses.get(entity)
+        if found is None:
+            found = subclasses(self.graph, entity)
+            label = self.labels.label(entity)
+            if label:
+                for film_genre in self.labels.entities(normalize(label) + " film"):
+                    found |= subclasses(self.graph, film_genre)
+            self._subclasses[entity] = found
+        return found
+
     def _linked(
-        self, term: URIRef | Literal, predicates: tuple[URIRef, ...], entity: URIRef | None
+        self,
+        term: URIRef | Literal,
+        predicates: tuple[URIRef, ...],
+        targets: frozenset[URIRef] | None,
     ) -> bool:
+        """Whether the term is linked, through one of the predicates, to one of the targets."""
         if not isinstance(term, URIRef):
             return False
-        if entity is None:
+        if targets is None:
             return any(
                 _exists(self.graph.objects(term, p)) or _exists(self.graph.subjects(p, term))
                 for p in predicates
             )
         if not predicates:
-            return _exists(self.graph.predicates(term, entity)) or _exists(
-                self.graph.predicates(entity, term)
+            return any(value in targets for value in self.graph.objects(term, None)) or any(
+                _exists(self.graph.predicates(target, term)) for target in targets
             )
         return any(
-            (term, p, entity) in self.graph or (entity, p, term) in self.graph for p in predicates
+            any(value in targets for value in self.graph.objects(term, p))
+            or any((target, p, term) in self.graph for target in targets)
+            for p in predicates
         )
 
     def _best_by(self, ordering: Ordering, terms: list[URIRef | Literal]) -> list[URIRef | Literal]:

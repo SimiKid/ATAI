@@ -1,7 +1,14 @@
 import pytest
 from rdflib import URIRef
 
-from atai_agent.kg.labels import LabelIndex, family_name, normalize, subtitle_aliases, tokenize
+from atai_agent.kg.labels import (
+    LabelIndex,
+    family_name,
+    film_aliases,
+    normalize,
+    subtitle_aliases,
+    tokenize,
+)
 
 WD = "http://www.wikidata.org/entity/"
 WDT = "http://www.wikidata.org/prop/direct/"
@@ -107,3 +114,17 @@ def test_closest_label_tolerates_misspellings(labels):
     assert key == "interstellar"
     assert score == pytest.approx(95.7, abs=0.1)
     assert labels.closest_entity_labels("Something else", min_score=85) == []
+
+
+@pytest.mark.parametrize(
+    ("key", "genre", "aliases"),
+    [
+        ("horror film", True, ["horror movie", "horror"]),
+        ("short film", False, ["short movie"]),
+        ("the film", False, ["the movie"]),
+        ("film", True, []),
+        ("arrival", False, []),
+    ],
+)
+def test_film_aliases(key, genre, aliases):
+    assert film_aliases(key, genre) == aliases

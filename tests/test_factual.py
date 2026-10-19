@@ -217,6 +217,39 @@ def test_a_name_before_movies_names_who_made_them(parser, handler, question, ans
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
+        # A genre covers its subgenres, also when negated.
+        (
+            "Which Dario Argento movies are comedies?",
+            "The factual answer is: Four Flies on Grey Velvet",
+        ),
+        (
+            "Which Dario Argento movies are not comedies?",
+            "The factual answer is: Deep Red and The Cat o' Nine Tails",
+        ),
+        (
+            "Which comedy films did Dario Argento direct?",
+            "The factual answer is: Four Flies on Grey Velvet",
+        ),
+        # Film genres are found with "movie" and without "film".
+        (
+            "Which crime movies did Dario Argento direct?",
+            "The factual answer is: Deep Red and The Cat o' Nine Tails",
+        ),
+        ("Which documentaries did Michael Wadleigh direct?", "The factual answer is: Woodstock"),
+        # "drama" also covers "drama film", which is not below it in the graph.
+        (
+            "Which Michael Wadleigh movies are dramas?",
+            "The factual answer is: Out of Order and Wolfen",
+        ),
+    ],
+)
+def test_genres_cover_their_subgenres(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
         (
             "Which movies came out in 1971?",
             "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
