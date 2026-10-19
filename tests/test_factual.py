@@ -181,6 +181,42 @@ def test_answers_to_questions_from_the_smoke_test(parser, handler, question, ans
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
+        # Sofia Coppola has an award and acted in a film herself; neither may become
+        # the relation asked for.
+        (
+            "Which Sofia Coppola movies did not win an award?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+        (
+            "Which Sofia Coppola movies star Bill Murray?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which Sofia Coppola films did Bill Murray star in?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which of Sofia Coppola's films are in Japanese?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which Dario Argento movies are crime films?",
+            "The factual answer is: Deep Red and The Cat o' Nine Tails",
+        ),
+        # "movie" belongs to the name before it, so Lost in Translation is the film asked about.
+        (
+            "Who starred in the Sofia Coppola movie Lost in Translation?",
+            "The factual answer is: Bill Murray",
+        ),
+    ],
+)
+def test_a_name_before_movies_names_who_made_them(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
         (
             "Which movies came out in 1971?",
             "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",

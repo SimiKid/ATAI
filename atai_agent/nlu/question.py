@@ -14,7 +14,7 @@ from enum import Enum
 from rdflib import URIRef
 
 from atai_agent.kg.graph import KnowledgeGraph
-from atai_agent.kg.labels import FILM, INSTANCE_OF, PREDICATE_NAMESPACE, LabelIndex, tokenize
+from atai_agent.kg.labels import INSTANCE_OF, PREDICATE_NAMESPACE, LabelIndex, tokenize
 from atai_agent.nlu.entities import STOPWORDS, EntityLinker, EntityMention, written_as_name
 from atai_agent.nlu.relations import (
     MADE_FILM,
@@ -461,6 +461,9 @@ class QuestionParser:
         all_mentions = [*all_mentions, *family_names]
         unknown -= {mention.start for mention in family_names}
 
+        # Implied relations come first, so that "Which Wes Anderson movies did Bill
+        # Murray star in?" pairs "star" with Bill Murray rather than with Wes Anderson.
+        found = [*_films_of_names(words, all_mentions), *found]
         relations = found
         # The ordering value or the year only narrows the answers down; another
         # relation selects them.
@@ -468,8 +471,8 @@ class QuestionParser:
         if consumed is not None:
             others = [match for match in found if consumed not in match.predicates]
             if not others and asks_for_films and all_mentions:
-                # "Which Wes Anderson movie was released first?": no phrase is left to
-                # select the films, so they are the ones the person made.
+                # "What was the first movie Wes Anderson released?": no phrase is left
+                # to select the films, so they are the ones the person made.
                 spans = [(match.start, match.end) for match in found] or [
                     (min(ordering_words | year_words), max(ordering_words | year_words) + 1)
                 ]
@@ -748,7 +751,8 @@ class QuestionParser:
         return None
 
     def _is_film(self, entity: URIRef) -> bool:
-        return (entity, INSTANCE_OF, FILM) in self.graph
+        film_classes = self.linker.labels.film_classes
+        return any(kind in film_classes for kind in self.graph.objects(entity, INSTANCE_OF))
 
     def _year_is_title(
         self, positions: set[int], words: list[str], mentions: list[EntityMention]
@@ -831,7 +835,16 @@ def _unpaired(names: list[EntityMention], spare: list[RelationMatch], words: lis
 
 
 def _adjacent(match: RelationMatch, name: EntityMention, words: list[str]) -> bool:
-    """Whether only stopwords stand between the relation phrase and the name."""
+    """
+    Whether only stopwords stand between the relation phrase and the name.
+
+    An implied relation only belongs to the name right before it: in "the Wes
+    Anderson movie Rushmore", "movie" pairs with Wes Anderson, not with Rushmore.
+    """
+    if match.implied:
+        return name.end <= match.start and all(
+            words[i] == "s" for i in range(name.end, match.start)
+        )
     if match.end <= name.start:
         between = range(match.end, name.start)
     elif name.end <= match.start:
@@ -867,6 +880,23 @@ def _filters(reading: _Reading, question: _Question) -> tuple[Filter, ...]:
             filters.append(Filter(match.predicates, (), negated=True))
     # "win an award" matches the award relation twice; one filter is enough.
     return tuple(dict.fromkeys(filters))
+
+
+def _films_of_names(words: list[str], mentions: list[EntityMention]) -> list[RelationMatch]:
+    """
+    The films a name stands before: "Which Wes Anderson movies", "Nolan's films".
+
+    The word "movies" or "films" then implies the relation between the name and the
+    answers: the person made them, in one of the roles of "MADE_FILM".
+    """
+    positions = set()
+    for mention in mentions:
+        position = mention.end
+        if position < len(words) and words[position] == "s":
+            position += 1
+        if position < len(words) and words[position] in _FILM_WORDS:
+            positions.add(position)
+    return [RelationMatch(MADE_FILM, i, i + 1, implied=True) for i in sorted(positions)]
 
 
 def _unexplained_words(
