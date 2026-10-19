@@ -8,7 +8,7 @@ from rdflib.query import Result
 
 from atai_agent import config
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
-from atai_agent.kg.labels import INSTANCE_OF, LabelIndex, normalize, subclasses
+from atai_agent.kg.labels import GENRE, INSTANCE_OF, LabelIndex, normalize, subclasses
 from atai_agent.nlu.question import (
     PUBLICATION_DATE,
     Comparison,
@@ -269,8 +269,10 @@ class FactualHandler:
 
         A filter that touches none of the answers is ignored: it either comes from a
         name the question mentions for another reason, or it would not change a
-        negated answer anyway. A filter on a class also accepts its subclasses, so
-        "comedies" keeps the films tagged "comedy film" or "romantic comedy".
+        negated answer anyway. A genre is the exception: asked of films, it is a
+        condition on them even when none matches ("Which Dario Argento movies are
+        comedies?"). A filter on a class also accepts its subclasses, so "comedies"
+        keeps the films tagged "comedy film" or "romantic comedy".
         """
         candidates = condition.candidates or (None,)
         for candidate in candidates:
@@ -278,7 +280,27 @@ class FactualHandler:
             linked = {term for term in terms if self._linked(term, condition.predicates, targets)}
             if linked:
                 return [term for term in terms if (term in linked) != condition.negated]
+        if not condition.negated and self._is_genre_filter(condition, terms):
+            return []
         return terms
+
+    def _is_genre_filter(self, condition: Filter, terms: list[URIRef | Literal]) -> bool:
+        """Whether the filter asks films for a genre: "comedies", "crime movies"."""
+        if condition.predicates and GENRE not in condition.predicates:
+            return False
+        if not terms or not all(self.is_film(term) for term in terms):
+            return False
+        return any(self._is_genre(candidate) for candidate in condition.candidates)
+
+    def _is_genre(self, entity: URIRef) -> bool:
+        """Whether films are tagged with the entity, or with the film genre of its name."""
+        if entity in self.labels.genres:
+            return True
+        label = self.labels.label(entity)
+        return bool(label) and any(
+            genre in self.labels.genres
+            for genre in self.labels.entities(normalize(label) + " film")
+        )
 
     def _narrower(self, entity: URIRef) -> frozenset[URIRef]:
         """

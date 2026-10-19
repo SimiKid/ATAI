@@ -277,6 +277,29 @@ def test_genres_cover_their_subgenres(parser, handler, question, answer):
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
+        # A genre none of the films has leaves no answer, instead of being ignored.
+        (
+            "Which Michael Wadleigh movies are crime films?",
+            "None of the 3 I found for Michael Wadleigh (director) match the rest of your "
+            "question.",
+        ),
+        (
+            "Which documentaries did Dario Argento direct?",
+            "None of the 3 I found for Dario Argento (director) match the rest of your question.",
+        ),
+        (
+            "Which Michael Wadleigh movies are not crime films?",
+            "The factual answer is: Out of Order (Q1513), Wolfen (Q1512), and Woodstock (Q1511)",
+        ),
+    ],
+)
+def test_a_genre_no_film_has_leaves_no_answer(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
         (
             "Which movies came out in 1971?",
             "The factual answer is: Four Flies on Grey Velvet (Q702) and The Cat o' Nine Tails "
