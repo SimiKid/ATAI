@@ -279,6 +279,20 @@ def test_genres_cover_their_subgenres(parser, handler, question, answer):
         ("Who directed the movie 2012?", "The factual answer is: Roland Emmerich"),
         ("Who is the director of the film '2012'?", "The factual answer is: Roland Emmerich"),
         ("Which movies came out in 2012?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 2012")),
+        # Ranges of years include both ends.
+        (
+            "Which Dario Argento movies came out between 1972 and 1980?",
+            "The factual answer is: Deep Red",
+        ),
+        (
+            "Which films did Dario Argento direct from 1970 to 1971?",
+            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+        ),
+        ("How many Dario Argento movies came out in the 1960s?", "The factual answer is: 0"),
+        (
+            "Which movies came out between 1980 and 1985?",
+            NO_YEAR_ANSWER_TEMPLATE.format(when="between 1980 and 1985"),
+        ),
     ],
 )
 def test_years_are_conditions_on_the_release_date(parser, handler, question, answer):

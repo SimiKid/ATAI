@@ -40,7 +40,7 @@ NO_WITH_ACTUAL_TEMPLATE = "No, {value} is not the {relation} of {entity}. It is 
 NO_LINK_TEMPLATE = "No, I could not find a link between {entity} and {value} in my knowledge graph."
 HAS_TEMPLATE = "Yes, the {relation} of {entity} is {actual}."
 HAS_NOT_TEMPLATE = "No, I have no {relation} for {entity} in my knowledge graph."
-_WHEN = {"=": "in {}", "<": "before {}", ">": "after {}"}
+_WHEN = {"=": "in {}", "<": "before {}", ">": "after {}", "range": "between {} and {}"}
 TIMEOUT_ANSWER = "Looking this up took too long, sorry. Could you ask a more specific question?"
 
 # One query per shape of single-hop question. ?entity and ?predicate are bound to the
@@ -172,7 +172,8 @@ class FactualHandler:
 
     def _no_answer(self, question: ParsedQuestion) -> str:
         if question.entity is None and question.year is not None:
-            when = _WHEN[question.year.comparison].format(question.year.year)
+            year = question.year
+            when = _WHEN[year.comparison].format(year.year, year.last)
             return NO_YEAR_ANSWER_TEMPLATE.format(when=when)
         entity = self.labels.label(question.entity) or question.mention
         relation = self.labels.label(question.predicate) or question.predicate.rsplit("/", 1)[-1]

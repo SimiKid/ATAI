@@ -130,6 +130,8 @@ _QUESTION_WORDS = _AUXILIARIES | frozenset(
 _NEGATIONS = frozenset({"not", "never", "without", "except", "excluding"})
 # A four-digit number in the range of film history is a release year.
 _YEAR = re.compile(r"^(?:18[89]\d|19\d\d|20[0-3]\d)$")
+_DECADE = re.compile(r"^(?:(18[89]0|19\d0|20[0-3]0)|(\d0))s$")
+_RANGE_WORDS = frozenset({"to", "until", "till", "through", "thru"})
 _AFTER = frozenset({"after", "since", "following", "post"})
 _BEFORE = frozenset({"before", "until", "till", "prior", "pre"})
 _LATER = frozenset({"later", "newer", "more"})
@@ -177,13 +179,19 @@ class Filter:
 
 @dataclass(frozen=True)
 class YearCondition:
-    """A release year the films must match: "in 2016", "after 2010", "before 2000"."""
+    """
+    A release year the films must match: "in 2016", "after 2010", "before 2000", or a
+    range of years: "between 2000 and 2010", "in the 1990s".
+    """
 
     year: int
-    # "=", "<" or ">".
+    # "=", "<", ">", or "range" for the years from "year" to "last", both included.
     comparison: str
+    last: int | None = None
 
     def holds(self, year: int) -> bool:
+        if self.comparison == "range":
+            return self.year <= year <= self.last
         if self.comparison == "<":
             return year < self.year
         if self.comparison == ">":
@@ -357,24 +365,88 @@ def find_year(words: list[str], exclude: set[int]) -> tuple[YearCondition | None
 
     Positions in "exclude" belong to a name, like the "2001" of "2001: A Space Odyssey",
     and are not read as a year. The word before the year sets the comparison: "after
-    2010", "before 2000", "later than 2010"; a bare year means that year.
+    2010", "before 2000", "later than 2010"; a bare year means that year. Two years
+    make a range ("between 2000 and 2010", "from 2000 to 2010", "2000-2010", "after
+    2000 and before 2010"), and so does a decade ("the 1990s", "the 90s").
     """
+    years = [i for i, word in enumerate(words) if i not in exclude and _YEAR.match(word)]
     for i, word in enumerate(words):
-        if i in exclude or not _YEAR.match(word):
+        if i in exclude:
             continue
-        year, positions, comparison = int(word), {i}, "="
-        previous = words[i - 1] if i > 0 else ""
-        before_that = words[i - 2] if i > 1 else ""
-        if previous in _AFTER or (previous == "than" and before_that in _LATER):
-            comparison = ">"
-        elif previous in _BEFORE or (previous == "than" and before_that in _EARLIER):
-            comparison = "<"
-        if comparison != "=":
-            positions.add(i - 1)
-            if previous == "than":
-                positions.add(i - 2)
-        return YearCondition(year, comparison), positions
+        decade = _decade(word)
+        if decade is not None:
+            return YearCondition(decade, "range", decade + 9), {i}
+        if i not in years:
+            continue
+        later = [j for j in years if j > i]
+        if later:
+            span = _year_range(words, i, later[0])
+            if span is not None:
+                return span
+        condition, positions = _single_year(words, i)
+        if condition.comparison != "=" and later:
+            other, other_positions = _single_year(words, later[0])
+            if {condition.comparison, other.comparison} == {"<", ">"}:
+                after, before = (
+                    (condition, other) if condition.comparison == ">" else (other, condition)
+                )
+                return (
+                    YearCondition(after.year + 1, "range", before.year - 1),
+                    positions | other_positions,
+                )
+        return condition, positions
     return None, set()
+
+
+def _single_year(words: list[str], i: int) -> tuple[YearCondition, set[int]]:
+    """The condition set by the year at position i and the word or two before it."""
+    year, positions, comparison = int(words[i]), {i}, "="
+    previous = words[i - 1] if i > 0 else ""
+    before_that = words[i - 2] if i > 1 else ""
+    if previous in _AFTER or (previous == "than" and before_that in _LATER):
+        comparison = ">"
+    elif previous in _BEFORE or (previous == "than" and before_that in _EARLIER):
+        comparison = "<"
+    if comparison != "=":
+        positions.add(i - 1)
+        if previous == "than":
+            positions.add(i - 2)
+    return YearCondition(year, comparison), positions
+
+
+def _year_range(words: list[str], first: int, second: int) -> tuple[YearCondition, set[int]] | None:
+    """
+    The range two years at positions "first" and "second" form, if the words say so.
+
+    "and" only joins a range after "between": "in 2000 and 2010" may mean either year.
+    The tokenizer drops the hyphen of "2000-2010", so the two years then follow each other.
+    """
+    between = words[first + 1 : second]
+    previous = words[first - 1] if first > 0 else ""
+    positions = {first, second, *range(first + 1, second)}
+    if between == ["and"] and previous == "between":
+        positions.add(first - 1)
+    elif len(between) == 1 and between[0] in _RANGE_WORDS:
+        if previous in ("from", "between"):
+            positions.add(first - 1)
+    elif between:
+        return None
+    low, high = sorted((int(words[first]), int(words[second])))
+    return YearCondition(low, "range", high), positions
+
+
+def _decade(word: str) -> int | None:
+    """
+    The first year of a decade written as "1990s" or "90s". Two digits stand for the
+    twentieth century from the 30s on, and for the twenty-first before.
+    """
+    found = _DECADE.match(word)
+    if found is None:
+        return None
+    if found.group(1):
+        return int(found.group(1))
+    two_digits = int(found.group(2))
+    return (1900 if two_digits >= 30 else 2000) + two_digits
 
 
 def negation_positions(words: list[str]) -> set[int]:
