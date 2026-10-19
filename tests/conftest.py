@@ -246,6 +246,20 @@ wd:Q1411 rdfs:label "David Spielberg" .
 wd:Q1412 rdfs:label "Night Ride" ;
     wdt:P31 wd:Q11424 ;
     wdt:P57 wd:Q1411 .
+
+# An actor who also directed a film, but acted in many more.
+wd:Q1500 rdfs:label "Tom Hanks" ;
+    wdt:P31 wd:Q5 .
+wd:Q1501 rdfs:label "Splash" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P161 wd:Q1500 .
+wd:Q1502 rdfs:label "Philadelphia" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P161 wd:Q1500 .
+wd:Q1503 rdfs:label "That Thing You Do!" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1500 ;
+    wdt:P161 wd:Q1500 .
 """
 
 

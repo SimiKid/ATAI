@@ -441,3 +441,16 @@ def test_the_main_name_is_not_a_filter(parser):
     parsed = parser.parse("Who directed Manchester by the Sea?")
     assert parsed.mention == "Manchester by the Sea"
     assert parsed.filters == ()
+
+
+@pytest.mark.parametrize(
+    ("question", "predicate"),
+    [
+        # Dario Argento directed his films; Tom Hanks acted in far more than he directed.
+        ("Which Dario Argento movies are crime films?", "P57"),
+        ("Which Tom Hanks movies came out after 1980?", "P161"),
+    ],
+)
+def test_a_name_before_movies_takes_the_main_role_of_the_person(parser, question, predicate):
+    parsed = parser.parse(question)
+    assert (parsed.predicate, parsed.target) == (URIRef(WDT + predicate), Target.HEAD)

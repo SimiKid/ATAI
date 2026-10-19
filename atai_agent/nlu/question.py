@@ -27,6 +27,8 @@ from atai_agent.nlu.relations import (
 PUBLICATION_DATE = URIRef(PREDICATE_NAMESPACE + "P577")
 BOX_OFFICE = URIRef(PREDICATE_NAMESPACE + "P2142")
 RATING = URIRef("http://ddis.ch/atai/rating")
+DIRECTOR = URIRef(PREDICATE_NAMESPACE + "P57")
+CAST_MEMBER = URIRef(PREDICATE_NAMESPACE + "P161")
 
 # "Please answer this question with a factual approach: ..." as used in the evaluation.
 _PREFIX = re.compile(
@@ -723,10 +725,13 @@ class QuestionParser:
         if year is not None and year.comparison == "=":
             candidates = sorted(candidates, key=lambda entity: not self._released_in(entity, year))
         for entity in candidates:
-            if relation.implied and self._is_film(entity):
-                # Only a person or company "made" films.
-                continue
-            for predicate in relation.predicates:
+            predicates = relation.predicates
+            if relation.implied:
+                if self._is_film(entity):
+                    # Only a person or company "made" films.
+                    continue
+                predicates = self._roles(entity, predicates)
+            for predicate in predicates:
                 target = self._target_in_graph(entity, predicate, asks_for_films)
                 if target is not None:
                     return _Reading(mention, relation, entity, predicate, target, in_graph=True)
@@ -734,6 +739,20 @@ class QuestionParser:
         films_wanted = asks_for_films and not self._is_film(entity)
         target = Target.HEAD if films_wanted else Target.TAIL
         return _Reading(mention, relation, entity, relation.predicates[0], target, in_graph=False)
+
+    def _roles(self, person: URIRef, roles: tuple[URIRef, ...]) -> tuple[URIRef, ...]:
+        """
+        The roles in which a person "made" films, in the order to try them.
+
+        Directing comes first: "Wes Anderson movies" are the films he directed. Someone
+        credited as cast member in more than twice as many works as they directed is
+        named for those instead: "Tom Hanks movies" are the films he starred in.
+        """
+        directed = sum(1 for _ in self.graph.subjects(DIRECTOR, person))
+        acted = sum(1 for _ in self.graph.subjects(CAST_MEMBER, person))
+        if CAST_MEMBER in roles and acted > 2 * directed:
+            return (CAST_MEMBER, *(role for role in roles if role != CAST_MEMBER))
+        return roles
 
     def _target_in_graph(
         self, entity: URIRef, predicate: URIRef, asks_for_films: bool
