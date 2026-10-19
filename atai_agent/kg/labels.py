@@ -4,6 +4,7 @@ import logging
 import re
 import time
 import unicodedata
+from collections import Counter
 from dataclasses import dataclass
 
 from rapidfuzz import fuzz, process
@@ -17,12 +18,22 @@ PREDICATE_NAMESPACE = "http://www.wikidata.org/prop/direct/"
 INSTANCE_OF = URIRef(PREDICATE_NAMESPACE + "P31")
 SUBCLASS_OF = URIRef(PREDICATE_NAMESPACE + "P279")
 FILM = URIRef(ENTITY_NAMESPACE + "Q11424")
+HUMAN = URIRef(ENTITY_NAMESPACE + "Q5")
 
 _WORD = re.compile(r"\w+")
 # Separator between a title and its subtitle: a colon, or a dash between spaces.
 _SUBTITLE = re.compile(r"\s*:\s*|\s+[-\u2013\u2014]\s+")
 # Subtitles that only number a work, such as "Part 2", and name nothing on their own.
 _NUMBERING = re.compile(r"(?:part|volume|vol|chapter|episode|book|season)\s+\w+", re.IGNORECASE)
+# Generational suffixes written after a family name: "Robert Downey Jr.".
+_NAME_SUFFIXES = frozenset({"jr", "sr", "ii", "iii", "iv"})
+# Shorter last words are mostly initials, as in "Ice-T".
+_MIN_FAMILY_NAME_CHARACTERS = 3
+# Many family names are also ordinary words, used far more often in titles than by
+# people ("Best", "Love"). A family name is only indexed when its bearers make up at
+# least this share of the entities whose label contains it; people who have it as a
+# first name are not counted.
+_MIN_FAMILY_NAME_SHARE = 0.25
 
 
 @dataclass(frozen=True)
@@ -86,6 +97,22 @@ def subtitle_aliases(label: str) -> list[str]:
     return aliases
 
 
+def family_name(label: str) -> str | None:
+    """
+    The normalized family name in a person's label: its last word, before a
+    generational suffix ("Robert Downey Jr." gives "downey").
+
+    A title after a comma is not part of the name ("Joseph II, Holy Roman Emperor"), and
+    a name of a single word has no family name.
+    """
+    words = [token.text for token in tokenize(label.split(",")[0])]
+    while len(words) > 2 and words[-1] in _NAME_SUFFIXES:
+        words.pop()
+    if len(words) < 2 or len(words[-1]) < _MIN_FAMILY_NAME_CHARACTERS:
+        return None
+    return words[-1]
+
+
 def _fold(word: str) -> str:
     decomposed = unicodedata.normalize("NFKD", word.casefold())
     return "".join(char for char in decomposed if not unicodedata.combining(char))
@@ -100,6 +127,10 @@ class LabelIndex:
     course graph). Their candidates are ordered so that films come first, then exact
     labels before shorter names, then the entities with the most statements, which is
     the most plausible reading for a movie agent.
+
+    People are also indexed by their family name alone (see "family_name"), separately
+    from the labels, as the parser only reads a word as a family name when nothing else
+    in the question explains it.
     """
 
     def __init__(self, graph: KnowledgeGraph) -> None:
@@ -135,16 +166,22 @@ class LabelIndex:
             self._entities[key] = tuple(candidates)
         self._keys = list(self._entities)
         self.max_tokens = max((key.count(" ") + 1 for key in self._keys), default=0)
+        self._family_names = _family_names(graph, self._labels)
         logger.info(
-            "Label index built: %d entity labels, %d predicate labels in %.1fs",
+            "Label index built: %d entity labels, %d predicate labels, %d family names in %.1fs",
             len(self._entities),
             len(self._predicates),
+            len(self._family_names),
             time.perf_counter() - started,
         )
 
     def entities(self, key: str) -> tuple[URIRef, ...]:
         """Entities named exactly "key" (normalized label or shorter name), most plausible first."""
         return self._entities.get(key, ())
+
+    def people_named(self, family_name: str) -> tuple[URIRef, ...]:
+        """People with this normalized family name, e.g. "nolan", most credited first."""
+        return self._family_names.get(family_name, ())
 
     def closest_entity_labels(
         self, text: str, min_score: float, limit: int = 3
@@ -186,3 +223,37 @@ def _rank(
         return (not is_film, entity in aliased, -statements)
 
     return sorted(candidates, key=key)
+
+
+def _family_names(
+    graph: KnowledgeGraph, labels: dict[URIRef, str]
+) -> dict[str, tuple[URIRef, ...]]:
+    """
+    People by normalized family name, the most credited first.
+
+    A person's credits are the statements that point to them, which in a movie graph
+    are mostly films naming them as director, writer or cast member. "nolan" thus lists
+    Christopher Nolan before Jonathan Nolan.
+    """
+    people = set(graph.subjects(INSTANCE_OF, HUMAN))
+    bearers: dict[str, list[URIRef]] = {}
+    other_labels: Counter[str] = Counter()
+    for term, label in labels.items():
+        if not term.startswith(ENTITY_NAMESPACE):
+            continue
+        if term in people:
+            name = family_name(label)
+            if name:
+                _add(bearers, name, term)
+        else:
+            other_labels.update({token.text for token in tokenize(label)})
+
+    def credited(person: URIRef) -> int:
+        return sum(1 for _ in graph.subject_predicates(person))
+
+    index = {}
+    for name, named in bearers.items():
+        if len(named) < _MIN_FAMILY_NAME_SHARE * (len(named) + other_labels[name]):
+            continue
+        index[name] = tuple(sorted(named, key=lambda person: (-credited(person), person)))
+    return index

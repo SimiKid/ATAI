@@ -50,6 +50,23 @@ def test_stopwords_alone_are_not_mentions(linker):
     assert mention_texts(linker, "Which film is it?") == []
 
 
+@pytest.mark.parametrize(
+    ("question", "found"),
+    [
+        ("Did Nolan direct Dunkirk?", ["Nolan"]),
+        # The message capitalizes its names, so the lower case word is not one.
+        ("Did nolan direct Dunkirk?", []),
+        ("did nolan direct dunkirk", ["nolan"]),
+    ],
+)
+def test_family_name_mentions(linker, question, found):
+    mentions = linker.family_name_mentions(question, tokenize(question), {1})
+    assert [mention.text for mention in mentions] == found
+    for mention in mentions:
+        assert mention.family_name
+        assert mention.candidates == (URIRef(WD + "Q1400"), URIRef(WD + "Q1401"))
+
+
 def test_fuzzy_mentions_correct_a_misspelled_quoted_title(linker):
     question = "Who directed 'Interstelar'?"
     mention = linker.fuzzy_mentions(question, tokenize(question))[0]

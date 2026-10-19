@@ -186,6 +186,11 @@ def test_answers_to_questions_from_the_smoke_test(parser, handler, question, ans
             "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
         ),
         ("How many movies came out in 1971?", "The factual answer is: 2"),
+        # A lower case word is not taken for a name: the year still selects the films.
+        (
+            "Which good movies came out in 1971?",
+            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+        ),
         ("Which movies were released in 1990?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 1990")),
         (
             "Which films by Dario Argento were released after 1972?",
@@ -243,6 +248,12 @@ def test_years_are_conditions_on_the_release_date(parser, handler, question, ans
             "Has Deep Red won an award?",
             "No, I have no award received for Deep Red in my knowledge graph.",
         ),
+        # A family name alone names the person.
+        ("Did Nolan direct Dunkirk?", "Yes, Christopher Nolan is the director of Dunkirk."),
+        (
+            "Did Spielberg direct Dunkirk?",
+            "No, Steven Spielberg is not the director of Dunkirk. It is Christopher Nolan.",
+        ),
     ],
 )
 def test_yes_no_questions_check_the_triple(parser, handler, question, answer):
@@ -251,7 +262,18 @@ def test_yes_no_questions_check_the_triple(parser, handler, question, answer):
     assert handler.answer_yes_no(yes_no) == answer
 
 
-@pytest.mark.parametrize("question", ["Who directed Up?", "Is it a good film?", "Did it rain?"])
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Who directed Up?",
+        "Is it a good film?",
+        "Did it rain?",
+        # With one name found, a word left over may be what the question checks: an
+        # unknown name or a year. "Yes" would then confirm anything.
+        "Did Xyzzy direct Dunkirk?",
+        "Was Dunkirk released in 1990?",
+    ],
+)
 def test_other_questions_are_not_yes_no(parser, question):
     assert parser.parse_yes_no(question) is None
 

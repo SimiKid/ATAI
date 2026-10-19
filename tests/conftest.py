@@ -208,6 +208,44 @@ wd:Q990 rdfs:label "Sister Act" ;
     wdt:P31 wd:Q11424 ;
     wdt:P57 wd:Q991 .
 wd:Q991 rdfs:label "Emile Ardolino" .
+
+# People named by their family name alone: two Nolans, Christopher being credited more
+# often, Steven Spielberg, and a "Star" whose family name is mostly a word of titles.
+wd:Q1400 rdfs:label "Christopher Nolan" ;
+    wdt:P31 wd:Q5 .
+wd:Q1401 rdfs:label "Jonathan Nolan" ;
+    wdt:P31 wd:Q5 .
+wd:Q1402 rdfs:label "Dunkirk" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1400 ;
+    wdt:P577 "2017-07-13"^^xsd:date .
+wd:Q1403 rdfs:label "The Prestige" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1400 ;
+    wdt:P58 wd:Q1400, wd:Q1401 ;
+    wdt:P577 "2006-10-17"^^xsd:date .
+wd:Q1404 rdfs:label "Steven Spielberg" ;
+    wdt:P31 wd:Q5 .
+wd:Q1405 rdfs:label "Jaws" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1404 ;
+    wdt:P577 "1975-06-20"^^xsd:date .
+wd:Q1406 rdfs:label "Mia Star" ;
+    wdt:P31 wd:Q5 .
+wd:Q1407 rdfs:label "A Star Is Born" .
+
+# A misspelled title that is a family name ("Mullan"), and a label close to "did
+# Spielberg".
+wd:Q1408 rdfs:label "Peter Mullan" ;
+    wdt:P31 wd:Q5 .
+wd:Q1409 rdfs:label "Mulan" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1410 .
+wd:Q1410 rdfs:label "Tony Bancroft" .
+wd:Q1411 rdfs:label "David Spielberg" .
+wd:Q1412 rdfs:label "Night Ride" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1411 .
 """
 
 

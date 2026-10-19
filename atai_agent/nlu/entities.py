@@ -46,6 +46,8 @@ class EntityMention:
     fuzzy: bool = False
     # Found through the singular of its last word: "crime films" for "crime film".
     inflected: bool = False
+    # A person named by the family name alone: "Nolan" for Christopher Nolan.
+    family_name: bool = False
 
     def overlaps(self, start: int, end: int) -> bool:
         return self.start < end and start < self.end
@@ -61,7 +63,8 @@ class EntityLinker:
     Every word sequence that is exactly the label of an entity is a mention. Quoted
     mentions come first, since the course questions quote titles, then longer ones,
     so that "The Father" is preferred to "Father". When nothing matches exactly, a
-    fuzzy search tolerates misspellings.
+    fuzzy search tolerates misspellings, and a person may be named by the family name
+    alone.
     """
 
     def __init__(
@@ -163,6 +166,27 @@ class EntityLinker:
             for key, (_, start, end) in best[:limit]
         ]
 
+    def family_name_mentions(
+        self, text: str, tokens: list[Token], positions: set[int]
+    ) -> list[EntityMention]:
+        """
+        People named by their family name alone at the given word positions: "Nolan".
+
+        The positions are those of the words nothing else in the question explains. A
+        word must also be written like a name, unless the message gives no clue: in
+        "Did nolan direct Dunkirk?" the lower case "nolan" is not taken, in "did nolan
+        direct dunkirk" it is.
+        """
+        case_tells = any(written_as_name(text, tokens, i) for i in range(len(tokens)))
+        found = []
+        for i in sorted(positions):
+            if case_tells and not written_as_name(text, tokens, i):
+                continue
+            people = self.labels.people_named(tokens[i].text)
+            if people:
+                found.append(self._mention(text, tokens, i, i + 1, people, family_name=True))
+        return found
+
     def _fuzzy_spans(self, tokens: list[Token]) -> list[tuple[int, int]]:
         spans = []
         for start in range(len(tokens)):
@@ -190,6 +214,15 @@ class EntityLinker:
             candidates=candidates[: self.max_candidates],
             **flags,
         )
+
+
+def written_as_name(text: str, tokens: list[Token], position: int) -> bool:
+    """
+    Whether the word at the position starts with a capital letter, as names do.
+
+    The first word does not count, since every sentence starts with a capital.
+    """
+    return position > 0 and text[tokens[position].start].isupper()
 
 
 def _singulars(word: str) -> list[str]:
