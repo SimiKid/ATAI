@@ -15,6 +15,7 @@ from atai_agent.nlu.question import (
     Target,
     YearCondition,
     detect_ordering,
+    find_ordering,
     find_year,
     split_approach,
 )
@@ -305,6 +306,32 @@ def test_superlative_alone_implies_the_films_a_person_made(parser):
     )
     assert parsed.ordering == Ordering(PUBLICATION_DATE, descending=False)
     assert parsed.filters == ()
+
+
+@pytest.mark.parametrize(
+    ("words", "exclude", "ordering"),
+    [
+        ("when was the last emperor released", {2, 3, 4}, None),
+        ("which film came out later than 2010", {4, 5, 6}, None),
+        # "first" belongs to the title "First Man"; "later" is the ordering asked for.
+        ("which came out later first man or deep red", {4, 5}, Ordering(PUBLICATION_DATE, True)),
+        ("which film came out last", set(), Ordering(PUBLICATION_DATE, True)),
+    ],
+)
+def test_ordering_ignores_excluded_words(words, exclude, ordering):
+    assert find_ordering(words.split(), exclude)[0] == ordering
+
+
+def test_superlative_inside_a_title_is_not_an_ordering(parser):
+    parsed = parser.parse("When did the movie The Last Emperor come out?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q1300"), URIRef(WDT + "P577"))
+    assert parsed.ordering is None
+
+
+def test_comparative_of_a_year_is_not_an_ordering(parser):
+    parsed = parser.parse("Which films by Dario Argento came out later than 1972?")
+    assert parsed.year == YearCondition(1972, ">")
+    assert parsed.ordering is None
 
 
 @pytest.mark.parametrize(

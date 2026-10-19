@@ -319,19 +319,27 @@ def detect_ordering(words: list[str]) -> Ordering | None:
     return ordering
 
 
-def find_ordering(words: list[str]) -> tuple[Ordering | None, set[int]]:
-    """The superlative of a question and the positions of the words that express it."""
+def find_ordering(
+    words: list[str], exclude: set[int] | frozenset[int] = frozenset()
+) -> tuple[Ordering | None, set[int]]:
+    """
+    The superlative of a question and the positions of the words that express it.
+
+    Positions in "exclude" express something else and are not read as an ordering: the
+    "last" of the title "The Last Samurai", or the "later" of "later than 2010".
+    """
     text = " ".join(words)
     starts = word_starts(words)
     for pattern, predicate, descending in _VALUE_ORDERINGS:
-        found = pattern.search(text)
-        if found:
+        for found in pattern.finditer(text):
             start, end = word_range(starts, found.start(), found.end())
-            return Ordering(predicate, descending, numeric=True), set(range(start, end))
-    vocabulary = set(words)
-    if not vocabulary & _DATE_CONTEXT:
+            positions = set(range(start, end))
+            if not positions <= exclude:
+                return Ordering(predicate, descending, numeric=True), positions
+    if not set(words) & _DATE_CONTEXT:
         return None, set()
-    positions = {i for i, word in enumerate(words) if word in _SUPERLATIVES}
+    positions = {i for i, word in enumerate(words) if word in _SUPERLATIVES and i not in exclude}
+    vocabulary = {words[i] for i in positions}
     if vocabulary & _ASCENDING:
         return Ordering(PUBLICATION_DATE, descending=False), positions
     if vocabulary & _DESCENDING:
@@ -434,7 +442,9 @@ class QuestionParser:
             else:
                 year, year_words = None, set()
 
-        ordering, ordering_words = find_ordering(words)
+        ordering, ordering_words = find_ordering(
+            words, _title_words(all_mentions, words) | year_words
+        )
         found = self.relations.find(words)
         relations = found
         # The ordering value or the year only narrows the answers down; another
@@ -565,10 +575,12 @@ class QuestionParser:
         _, text = split_approach(message)
         tokens = tokenize(text)
         words = [token.text for token in tokens]
-        ordering, _ = find_ordering(words)
-        if ordering is None or "or" not in words:
+        if "or" not in words:
             return None
         mentions = self.linker.mentions(text, tokens)
+        ordering, _ = find_ordering(words, _title_words(mentions, words))
+        if ordering is None:
+            return None
         for position in (i for i, word in enumerate(words) if word == "or"):
             before = [m for m in mentions if m.end == position]
             after = [m for m in mentions if m.start == position + 1]
@@ -847,6 +859,23 @@ def _joined_question(first: RelationMatch, second: RelationMatch, words: list[st
         if following and following[0] in _QUESTION_WORDS:
             return True
     return False
+
+
+def _title_words(mentions: list[EntityMention], words: list[str]) -> set[int]:
+    """
+    Positions of the words that belong to a title, where a superlative is part of a name.
+
+    These are quoted names, and names of several words with a word that is neither a
+    stopword nor a superlative: "The Last Samurai" is a title, but "the last movie" is
+    the question asking for the latest film, even if a film is called so.
+    """
+    positions = set()
+    for mention in mentions:
+        span = range(mention.start, mention.end)
+        content = [i for i in span if words[i] not in STOPWORDS and words[i] not in _SUPERLATIVES]
+        if mention.quoted or (len(span) > 1 and content):
+            positions.update(span)
+    return positions
 
 
 def _only_relation_words(
