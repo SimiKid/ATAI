@@ -77,6 +77,20 @@ def parser(qa_graph) -> QuestionParser:
             "Sorry to Bother You: who directed it?",
         ),
         ("Sorry, who directed Arrival?", Approach.ANY, "who directed Arrival?"),
+        # Thanks for an earlier answer come before the next question, but a title may
+        # start with "Thank You" or "Now".
+        (
+            "Thanks for the help! Now, who directed Arrival?",
+            Approach.ANY,
+            "who directed Arrival?",
+        ),
+        ("Ok, thanks a lot! Who directed Arrival?", Approach.ANY, "Who directed Arrival?"),
+        (
+            "Thank You for Smoking: who directed it?",
+            Approach.ANY,
+            "Thank You for Smoking: who directed it?",
+        ),
+        ("Now You See Me: who directed it?", Approach.ANY, "Now You See Me: who directed it?"),
         (
             "Questionable Ethics: who directed it?",
             Approach.ANY,

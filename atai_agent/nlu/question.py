@@ -39,14 +39,20 @@ _PREFIX = re.compile(
 )
 _APPROACH = re.compile(r"\b(factual|embeddings?)\s+(?:approach|method)\b", re.IGNORECASE)
 
-# Chat around the question: greetings and lead-ins before it, thanks after it. Only
-# whole words are removed, so "Gravity" keeps its "ty". The single words "question" and
-# "sorry" also need punctuation after them, as a title can start with them.
+# Chat around the question: greetings, thanks for an earlier answer and lead-ins before
+# it, thanks after it. Only whole words are removed, so "Gravity" keeps its "ty". The
+# words "question", "sorry", "now" and the thanks before a question also need
+# punctuation after them, as a title can start with them ("Thank You for Smoking").
 _SEPARATORS = r"[\s,;:!.\-]*"
+_THANKS = (
+    r"(?:thanks|thank\s+you|thx)(?:\s+(?:a\s+lot|so\s+much|very\s+much))?"
+    r"(?:\s+for\s+(?:the|your|all\s+the|all\s+your)\s+(?:help|answers?|info(?:rmation)?))?"
+)
 _LEAD_IN = re.compile(
     rf"^{_SEPARATORS}"
-    r"(?:(?:hi|hello|hey|hiya|yo|greetings|good\s+(?:morning|afternoon|evening)|dear\s+bot)"
-    rf"\b(?:\s+there)?{_SEPARATORS})*"
+    r"(?:(?:(?:hi|hello|hey|hiya|yo|greetings|good\s+(?:morning|afternoon|evening)|dear\s+bot)"
+    r"\b(?:\s+there)?"
+    rf"|(?:{_THANKS}|now|ok|okay)(?=\s*[,;:!.\-])){_SEPARATORS})*"
     r"(?:(?:(?:(?:a|one)\s+)?quick\s+question|i\s+have\s+a\s+question|i've\s+got\s+a\s+question"
     r"|excuse\s+me|(?:question|sorry)(?=\s*[,;:!.\-]))\b)?"
     rf"{_SEPARATORS}"
