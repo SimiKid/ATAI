@@ -134,6 +134,24 @@ def test_superlative_keeps_every_tied_answer(parser, handler, question, answer):
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
+        # "the most" is the superlative, not a misspelled "The Mist".
+        (
+            "Which Sofia Coppola movie grossed the most?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which movie directed by Sofia Coppola earned the least?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+    ],
+)
+def test_superlatives_after_the_verb(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
         # "Last" is part of the title, not a superlative over release dates.
         ("When was the movie The Last Emperor released?", "The factual answer is: 1987-10-23"),
         ("When did the film The Last Emperor come out?", "The factual answer is: 1987-10-23"),

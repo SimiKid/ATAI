@@ -88,14 +88,16 @@ _VALUE_ORDERINGS = (
     (
         re.compile(
             r"\b(?:highest|best|top|most|higher|better) ?rated\b"
-            r"|\brated (?:higher|better)\b|\b(?:highest|best|top|higher|better) ratings?\b"
+            r"|\brated (?:the )?(?:highest|best|higher|better)\b"
+            r"|\b(?:highest|best|top|higher|better) ratings?\b"
         ),
         RATING,
         True,
     ),
     (
         re.compile(
-            r"\b(?:lowest|worst|lower|worse) ?rated\b|\brated (?:lower|worse)\b"
+            r"\b(?:lowest|worst|lower|worse) ?rated\b"
+            r"|\brated (?:the )?(?:lowest|worst|lower|worse)\b"
             r"|\b(?:lowest|worst|lower|worse) ratings?\b"
         ),
         RATING,
@@ -105,7 +107,7 @@ _VALUE_ORDERINGS = (
         re.compile(
             r"\b(?:highest|top|biggest|most|higher) ?grossing\b|\bmost (?:successful|money)\b"
             r"|\b(?:highest|biggest|largest|higher|bigger) box office\b"
-            r"|\b(?:grossed|earned|made) more\b|\bmore (?:successful|money)\b"
+            r"|\b(?:grossed|earned|made) (?:more|the most)\b|\bmore (?:successful|money)\b"
         ),
         BOX_OFFICE,
         True,
@@ -113,8 +115,8 @@ _VALUE_ORDERINGS = (
     (
         re.compile(
             r"\b(?:lowest|least|lower) ?grossing\b|\bleast (?:successful|money)\b"
-            r"|\b(?:lowest|lower|smaller) box office\b|\b(?:grossed|earned|made) less\b"
-            r"|\bless (?:successful|money)\b"
+            r"|\b(?:lowest|lower|smaller) box office\b"
+            r"|\b(?:grossed|earned|made) (?:less|the least)\b|\bless (?:successful|money)\b"
         ),
         BOX_OFFICE,
         False,
