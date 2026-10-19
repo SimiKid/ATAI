@@ -247,11 +247,13 @@ wd:Q1413 rdfs:label "The Dark Knight trilogy" ;
 wd:Q1414 rdfs:label "Person of Interest" ;
     wdt:P31 wd:Q5398426 ;
     wdt:P57 wd:Q1400 .
+wd:Q1415 rdfs:label "John Williams" .
 wd:Q1404 rdfs:label "Steven Spielberg" ;
     wdt:P31 wd:Q5 .
 wd:Q1405 rdfs:label "Jaws" ;
     wdt:P31 wd:Q11424 ;
     wdt:P57 wd:Q1404 ;
+    wdt:P86 wd:Q1415 ;
     wdt:P577 "1975-06-20"^^xsd:date .
 wd:Q1406 rdfs:label "Mia Star" ;
     wdt:P31 wd:Q5 .

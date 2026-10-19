@@ -653,11 +653,14 @@ class QuestionParser:
         if names:
             return []
         followups = []
+        # A relation said twice ("composed its music") is asked once.
+        asked = {reading.predicate}
         for match in spare:
             if not _joined_question(reading.relation, match, question.words):
                 continue
             other = self._reading(reading.mention, match, question.asks_for_films)
-            if other.in_graph and other.predicate != reading.predicate:
+            if other.in_graph and other.predicate not in asked:
+                asked.add(other.predicate)
                 followups.append(other)
         return followups
 

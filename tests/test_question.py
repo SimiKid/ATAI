@@ -441,6 +441,13 @@ def test_second_question_about_the_same_name_is_a_followup(parser):
     ]
 
 
+def test_a_relation_said_twice_is_asked_once(parser):
+    parsed = parser.parse("Who directed Jaws and who composed its music?")
+    assert [(q.entity, q.predicate) for q in parsed.followups] == [
+        (URIRef(WD + "Q1405"), URIRef(WDT + "P86"))
+    ]
+
+
 def test_followups_keep_the_order_of_the_message(parser):
     parsed = parser.parse("When was Lost in Translation released and who directed it?")
     assert parsed.predicate == URIRef(WDT + "P577")
