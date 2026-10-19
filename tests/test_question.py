@@ -65,6 +65,22 @@ def parser(qa_graph) -> QuestionParser:
             "when did Thank You for Smoking come out?",
         ),
         ("Interstellar: who directed it?", Approach.ANY, "Interstellar: who directed it?"),
+        # Only whole words are chat: the end of "Gravity" is not "ty", and a title may
+        # start with a word that is also an apology.
+        ("Who directed Gravity", Approach.ANY, "Who directed Gravity"),
+        ("Who directed Gravity.", Approach.ANY, "Who directed Gravity"),
+        ("Who directed Arrival ty", Approach.ANY, "Who directed Arrival"),
+        (
+            "Sorry to Bother You: who directed it?",
+            Approach.ANY,
+            "Sorry to Bother You: who directed it?",
+        ),
+        ("Sorry, who directed Arrival?", Approach.ANY, "who directed Arrival?"),
+        (
+            "Questionable Ethics: who directed it?",
+            Approach.ANY,
+            "Questionable Ethics: who directed it?",
+        ),
     ],
 )
 def test_split_approach(message, approach, question):

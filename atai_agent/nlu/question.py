@@ -37,24 +37,27 @@ _PREFIX = re.compile(
 )
 _APPROACH = re.compile(r"\b(factual|embeddings?)\s+(?:approach|method)\b", re.IGNORECASE)
 
-# Chat around the question: greetings and lead-ins before it, thanks after it.
+# Chat around the question: greetings and lead-ins before it, thanks after it. Only
+# whole words are removed, so "Gravity" keeps its "ty". The single words "question" and
+# "sorry" also need punctuation after them, as a title can start with them.
 _SEPARATORS = r"[\s,;:!.\-]*"
 _LEAD_IN = re.compile(
     rf"^{_SEPARATORS}"
     r"(?:(?:hi|hello|hey|hiya|yo|greetings|good\s+(?:morning|afternoon|evening)|dear\s+bot)"
     rf"\b(?:\s+there)?{_SEPARATORS})*"
-    r"(?:(?:(?:a|one)\s+)?quick\s+question|i\s+have\s+a\s+question|i've\s+got\s+a\s+question"
-    rf"|question|excuse\s+me|sorry)?{_SEPARATORS}"
+    r"(?:(?:(?:(?:a|one)\s+)?quick\s+question|i\s+have\s+a\s+question|i've\s+got\s+a\s+question"
+    r"|excuse\s+me|(?:question|sorry)(?=\s*[,;:!.\-]))\b)?"
+    rf"{_SEPARATORS}"
     r"(?:(?:please|pls|plz)\s+)?"
-    r"(?:(?:could|can|would)\s+you(?:\s+please)?(?:\s+tell\s+me)?|tell\s+me|do\s+you\s+know"
-    rf"|i(?:'d|\s+would)\s+like\s+to\s+know|i\s+want\s+to\s+know|i\s+wonder)?{_SEPARATORS}"
+    r"(?:(?:(?:could|can|would)\s+you(?:\s+please)?(?:\s+tell\s+me)?|tell\s+me|do\s+you\s+know"
+    rf"|i(?:'d|\s+would)\s+like\s+to\s+know|i\s+want\s+to\s+know|i\s+wonder)\b)?{_SEPARATORS}"
     r"(?:(?:please|pls|plz)\b[\s,]*)?",
     re.IGNORECASE,
 )
 _SIGN_OFF = re.compile(
     rf"{_SEPARATORS}"
-    r"(?:thanks(?:\s+(?:a\s+lot|so\s+much|in\s+advance))?|thank\s+you(?:\s+(?:very|so)\s+much)?"
-    r"|thx|ty|cheers|please|pls|plz)?"
+    r"(?:\b(?:thanks(?:\s+(?:a\s+lot|so\s+much|in\s+advance))?"
+    r"|thank\s+you(?:\s+(?:very|so)\s+much)?|thx|ty|cheers|please|pls|plz))?"
     rf"{_SEPARATORS}$",
     re.IGNORECASE,
 )
