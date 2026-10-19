@@ -312,6 +312,11 @@ def test_genres_cover_their_subgenres(parser, handler, question, answer):
             "Which Michael Wadleigh movies are not crime films?",
             "The factual answer is: Out of Order (Q1513), Wolfen (Q1512), and Woodstock (Q1511)",
         ),
+        # Without "movies", the box set The Coppola Collection stays among the answers.
+        (
+            "Which documentaries did Sofia Coppola direct?",
+            "None of the 3 I found for Sofia Coppola (director) match the rest of your question.",
+        ),
     ],
 )
 def test_a_genre_no_film_has_leaves_no_answer(parser, handler, question, answer):

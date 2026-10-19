@@ -312,10 +312,16 @@ class FactualHandler:
         return terms
 
     def _is_genre_filter(self, condition: Filter, terms: list[URIRef | Literal]) -> bool:
-        """Whether the filter asks films for a genre: "comedies", "crime movies"."""
+        """
+        Whether the filter asks films for a genre: "comedies", "crime movies".
+
+        The answers only need to include films: "Which documentaries did Steven
+        Spielberg direct?" does not say "movies", so his series and franchises remain
+        among the answers.
+        """
         if condition.predicates and GENRE not in condition.predicates:
             return False
-        if not terms or not all(self.is_film(term) for term in terms):
+        if not any(self.is_film(term) for term in terms):
             return False
         return any(self._is_genre(candidate) for candidate in condition.candidates)
 
