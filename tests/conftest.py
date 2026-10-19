@@ -277,6 +277,10 @@ wd:Q1513 rdfs:label "Out of Order" ;
     wdt:P57 wd:Q1510 ;
     wdt:P136 wd:Q25372 .
 
+# A film whose title is a pronoun, as in "Where did they film ...?".
+wd:Q1520 rdfs:label "They" ;
+    wdt:P31 wd:Q11424 .
+
 # An actor who also directed a film, but acted in many more.
 wd:Q1500 rdfs:label "Tom Hanks" ;
     wdt:P31 wd:Q5 .

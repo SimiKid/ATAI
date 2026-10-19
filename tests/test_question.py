@@ -479,3 +479,10 @@ def test_the_main_name_is_not_a_filter(parser):
 def test_a_name_before_movies_takes_the_main_role_of_the_person(parser, question, predicate):
     parsed = parser.parse(question)
     assert (parsed.predicate, parsed.target) == (URIRef(WDT + predicate), Target.HEAD)
+
+
+def test_movies_only_names_who_made_them_after_the_name_before_it(parser):
+    # "film" follows the title "They" here; it says nothing about "A New Hope", which
+    # has a director although it is not typed as a film.
+    parsed = parser.parse("Where did they film A New Hope?")
+    assert not (parsed.entity == URIRef(WD + "Q960") and parsed.in_graph)

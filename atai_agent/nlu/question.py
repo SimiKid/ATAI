@@ -748,6 +748,11 @@ class QuestionParser:
             for rank, relation in enumerate(question.relations):
                 if mention.overlaps(relation.start, relation.end):
                     continue
+                if _films_word(relation, question.words) and not _adjacent(
+                    relation, mention, question.words
+                ):
+                    # "movies" only says who made them about the name right before it.
+                    continue
                 reading = self._reading(mention, relation, question.asks_for_films, question.year)
                 if not reading.in_graph and (
                     relation_words_only or (mention.fuzzy and fuzzy_needs_graph)
@@ -990,6 +995,15 @@ def _films_of_names(words: list[str], mentions: list[EntityMention]) -> list[Rel
         if position < len(words) and words[position] in _FILM_WORDS:
             positions.add(position)
     return [RelationMatch(MADE_FILM, i, i + 1, implied=True) for i in sorted(positions)]
+
+
+def _films_word(relation: RelationMatch, words: list[str]) -> bool:
+    """Whether the relation is the one implied by "movies" after a name (see "_films_of_names")."""
+    return (
+        relation.implied
+        and relation.end == relation.start + 1
+        and words[relation.start] in _FILM_WORDS
+    )
 
 
 def _unexplained_words(
