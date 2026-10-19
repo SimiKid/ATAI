@@ -15,6 +15,7 @@ from atai_agent.nlu.question import (
     Target,
     YearCondition,
     detect_ordering,
+    find_ordering,
     find_year,
     split_approach,
 )
@@ -65,6 +66,22 @@ def parser(qa_graph) -> QuestionParser:
             "when did Thank You for Smoking come out?",
         ),
         ("Interstellar: who directed it?", Approach.ANY, "Interstellar: who directed it?"),
+        # Only whole words are chat: the end of "Gravity" is not "ty", and a title may
+        # start with a word that is also an apology.
+        ("Who directed Gravity", Approach.ANY, "Who directed Gravity"),
+        ("Who directed Gravity.", Approach.ANY, "Who directed Gravity"),
+        ("Who directed Arrival ty", Approach.ANY, "Who directed Arrival"),
+        (
+            "Sorry to Bother You: who directed it?",
+            Approach.ANY,
+            "Sorry to Bother You: who directed it?",
+        ),
+        ("Sorry, who directed Arrival?", Approach.ANY, "who directed Arrival?"),
+        (
+            "Questionable Ethics: who directed it?",
+            Approach.ANY,
+            "Questionable Ethics: who directed it?",
+        ),
     ],
 )
 def test_split_approach(message, approach, question):
@@ -292,6 +309,32 @@ def test_superlative_alone_implies_the_films_a_person_made(parser):
 
 
 @pytest.mark.parametrize(
+    ("words", "exclude", "ordering"),
+    [
+        ("when was the last emperor released", {2, 3, 4}, None),
+        ("which film came out later than 2010", {4, 5, 6}, None),
+        # "first" belongs to the title "First Man"; "later" is the ordering asked for.
+        ("which came out later first man or deep red", {4, 5}, Ordering(PUBLICATION_DATE, True)),
+        ("which film came out last", set(), Ordering(PUBLICATION_DATE, True)),
+    ],
+)
+def test_ordering_ignores_excluded_words(words, exclude, ordering):
+    assert find_ordering(words.split(), exclude)[0] == ordering
+
+
+def test_superlative_inside_a_title_is_not_an_ordering(parser):
+    parsed = parser.parse("When did the movie The Last Emperor come out?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q1300"), URIRef(WDT + "P577"))
+    assert parsed.ordering is None
+
+
+def test_comparative_of_a_year_is_not_an_ordering(parser):
+    parsed = parser.parse("Which films by Dario Argento came out later than 1972?")
+    assert parsed.year == YearCondition(1972, ">")
+    assert parsed.ordering is None
+
+
+@pytest.mark.parametrize(
     ("words", "year", "positions"),
     [
         ("which movies came out in 2016", YearCondition(2016, "="), {5}),
@@ -306,8 +349,17 @@ def test_find_year(words, year, positions):
     assert find_year(words.split(), set()) == (year, positions)
 
 
-def test_year_inside_a_title_is_not_a_condition(parser):
-    parsed = parser.parse("Who directed 2012?")
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Who directed 2012?",
+        "Who directed the movie 2012?",
+        "Who is the director of the film '2012'?",
+        "How many actors are in the film 2012?",
+    ],
+)
+def test_year_that_names_the_film_is_not_a_condition(parser, question):
+    parsed = parser.parse(question)
     assert (parsed.entity, parsed.year) == (URIRef(WD + "Q1200"), None)
 
 

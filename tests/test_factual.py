@@ -134,6 +134,24 @@ def test_superlative_keeps_every_tied_answer(parser, handler, question, answer):
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
+        # "Last" is part of the title, not a superlative over release dates.
+        ("When was the movie The Last Emperor released?", "The factual answer is: 1987-10-23"),
+        ("When did the film The Last Emperor come out?", "The factual answer is: 1987-10-23"),
+        ("Who directed the movie The Last Emperor?", "The factual answer is: Bernardo Bertolucci"),
+        # "later than 1970" is a year condition and keeps every film after it.
+        (
+            "Which movies directed by Dario Argento were released later than 1970?",
+            "The factual answer is: Deep Red, Four Flies on Grey Velvet, and The Cat o' Nine Tails",
+        ),
+    ],
+)
+def test_words_of_a_title_or_a_year_are_not_superlatives(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
         # Plural genre names match the singular labels.
         (
             "Which movies did Dario Argento direct that are crime films?",
@@ -181,8 +199,11 @@ def test_answers_to_questions_from_the_smoke_test(parser, handler, question, ans
         # The year picks the film among those of the same name.
         ("Who directed the 1976 Up?", "The factual answer is: Russ Meyer"),
         ("Who directed Up from 2009?", "The factual answer is: Pete Docter"),
-        # A year that is the only name in the question is a title.
+        # A year that is the only name in the question is a title, as is a quoted one
+        # or one right after "movie" or "film".
         ("Who directed 2012?", "The factual answer is: Roland Emmerich"),
+        ("Who directed the movie 2012?", "The factual answer is: Roland Emmerich"),
+        ("Who is the director of the film '2012'?", "The factual answer is: Roland Emmerich"),
         ("Which movies came out in 2012?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 2012")),
     ],
 )

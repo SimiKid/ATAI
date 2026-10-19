@@ -37,24 +37,27 @@ _PREFIX = re.compile(
 )
 _APPROACH = re.compile(r"\b(factual|embeddings?)\s+(?:approach|method)\b", re.IGNORECASE)
 
-# Chat around the question: greetings and lead-ins before it, thanks after it.
+# Chat around the question: greetings and lead-ins before it, thanks after it. Only
+# whole words are removed, so "Gravity" keeps its "ty". The single words "question" and
+# "sorry" also need punctuation after them, as a title can start with them.
 _SEPARATORS = r"[\s,;:!.\-]*"
 _LEAD_IN = re.compile(
     rf"^{_SEPARATORS}"
     r"(?:(?:hi|hello|hey|hiya|yo|greetings|good\s+(?:morning|afternoon|evening)|dear\s+bot)"
     rf"\b(?:\s+there)?{_SEPARATORS})*"
-    r"(?:(?:(?:a|one)\s+)?quick\s+question|i\s+have\s+a\s+question|i've\s+got\s+a\s+question"
-    rf"|question|excuse\s+me|sorry)?{_SEPARATORS}"
+    r"(?:(?:(?:(?:a|one)\s+)?quick\s+question|i\s+have\s+a\s+question|i've\s+got\s+a\s+question"
+    r"|excuse\s+me|(?:question|sorry)(?=\s*[,;:!.\-]))\b)?"
+    rf"{_SEPARATORS}"
     r"(?:(?:please|pls|plz)\s+)?"
-    r"(?:(?:could|can|would)\s+you(?:\s+please)?(?:\s+tell\s+me)?|tell\s+me|do\s+you\s+know"
-    rf"|i(?:'d|\s+would)\s+like\s+to\s+know|i\s+want\s+to\s+know|i\s+wonder)?{_SEPARATORS}"
+    r"(?:(?:(?:could|can|would)\s+you(?:\s+please)?(?:\s+tell\s+me)?|tell\s+me|do\s+you\s+know"
+    rf"|i(?:'d|\s+would)\s+like\s+to\s+know|i\s+want\s+to\s+know|i\s+wonder)\b)?{_SEPARATORS}"
     r"(?:(?:please|pls|plz)\b[\s,]*)?",
     re.IGNORECASE,
 )
 _SIGN_OFF = re.compile(
     rf"{_SEPARATORS}"
-    r"(?:thanks(?:\s+(?:a\s+lot|so\s+much|in\s+advance))?|thank\s+you(?:\s+(?:very|so)\s+much)?"
-    r"|thx|ty|cheers|please|pls|plz)?"
+    r"(?:\b(?:thanks(?:\s+(?:a\s+lot|so\s+much|in\s+advance))?"
+    r"|thank\s+you(?:\s+(?:very|so)\s+much)?|thx|ty|cheers|please|pls|plz))?"
     rf"{_SEPARATORS}$",
     re.IGNORECASE,
 )
@@ -129,6 +132,7 @@ _AFTER = frozenset({"after", "since", "following", "post"})
 _BEFORE = frozenset({"before", "until", "till", "prior", "pre"})
 _LATER = frozenset({"later", "newer", "more"})
 _EARLIER = frozenset({"earlier", "older", "less"})
+_FILM_WORDS = frozenset({"movie", "movies", "film", "films"})
 
 
 class Approach(Enum):
@@ -315,19 +319,27 @@ def detect_ordering(words: list[str]) -> Ordering | None:
     return ordering
 
 
-def find_ordering(words: list[str]) -> tuple[Ordering | None, set[int]]:
-    """The superlative of a question and the positions of the words that express it."""
+def find_ordering(
+    words: list[str], exclude: set[int] | frozenset[int] = frozenset()
+) -> tuple[Ordering | None, set[int]]:
+    """
+    The superlative of a question and the positions of the words that express it.
+
+    Positions in "exclude" express something else and are not read as an ordering: the
+    "last" of the title "The Last Samurai", or the "later" of "later than 2010".
+    """
     text = " ".join(words)
     starts = word_starts(words)
     for pattern, predicate, descending in _VALUE_ORDERINGS:
-        found = pattern.search(text)
-        if found:
+        for found in pattern.finditer(text):
             start, end = word_range(starts, found.start(), found.end())
-            return Ordering(predicate, descending, numeric=True), set(range(start, end))
-    vocabulary = set(words)
-    if not vocabulary & _DATE_CONTEXT:
+            positions = set(range(start, end))
+            if not positions <= exclude:
+                return Ordering(predicate, descending, numeric=True), positions
+    if not set(words) & _DATE_CONTEXT:
         return None, set()
-    positions = {i for i, word in enumerate(words) if word in _SUPERLATIVES}
+    positions = {i for i, word in enumerate(words) if word in _SUPERLATIVES and i not in exclude}
+    vocabulary = {words[i] for i in positions}
     if vocabulary & _ASCENDING:
         return Ordering(PUBLICATION_DATE, descending=False), positions
     if vocabulary & _DESCENDING:
@@ -411,15 +423,18 @@ class QuestionParser:
         negations = negation_positions(words)
 
         all_mentions = self.linker.mentions(text, tokens)
-        # A year is a condition on the release date, unless it is part of a title
-        # ("2001: A Space Odyssey") or the only name there is (the film "2012").
+        # A year is a condition on the release date, unless it belongs to a title: part
+        # of a longer one ("2001: A Space Odyssey"), quoted, named after "movie" or "film"
+        # ("the movie 1917"), or the only name there is ("Who directed 2012?").
         in_titles = {
             i
             for mention in all_mentions
-            if mention.end - mention.start > 1
+            if mention.end - mention.start > 1 or mention.quoted
             for i in range(mention.start, mention.end)
         }
         year, year_words = find_year(words, in_titles)
+        if year is not None and self._year_is_title(year_words, words, all_mentions):
+            year, year_words = None, set()
         if year is not None:
             others = [m for m in all_mentions if not year_words & set(range(m.start, m.end))]
             if others or asks_for_films:
@@ -427,7 +442,9 @@ class QuestionParser:
             else:
                 year, year_words = None, set()
 
-        ordering, ordering_words = find_ordering(words)
+        ordering, ordering_words = find_ordering(
+            words, _title_words(all_mentions, words) | year_words
+        )
         found = self.relations.find(words)
         relations = found
         # The ordering value or the year only narrows the answers down; another
@@ -558,10 +575,12 @@ class QuestionParser:
         _, text = split_approach(message)
         tokens = tokenize(text)
         words = [token.text for token in tokens]
-        ordering, _ = find_ordering(words)
-        if ordering is None or "or" not in words:
+        if "or" not in words:
             return None
         mentions = self.linker.mentions(text, tokens)
+        ordering, _ = find_ordering(words, _title_words(mentions, words))
+        if ordering is None:
+            return None
         for position in (i for i, word in enumerate(words) if word == "or"):
             before = [m for m in mentions if m.end == position]
             after = [m for m in mentions if m.start == position + 1]
@@ -705,6 +724,28 @@ class QuestionParser:
     def _is_film(self, entity: URIRef) -> bool:
         return (entity, INSTANCE_OF, FILM) in self.graph
 
+    def _year_is_title(
+        self, positions: set[int], words: list[str], mentions: list[EntityMention]
+    ) -> bool:
+        """Whether a bare year right after "movie" or "film" is the name of a film."""
+        if len(positions) != 1:
+            # "after 2010", "later than 2010": a comparison is always a condition.
+            return False
+        (position,) = positions
+        if position == 0 or words[position - 1] not in _FILM_WORDS:
+            return False
+        film_classes = self.linker.labels.film_classes
+        return any(
+            mention.start == position
+            and mention.end == position + 1
+            and any(
+                kind in film_classes
+                for entity in mention.candidates
+                for kind in self.graph.objects(entity, INSTANCE_OF)
+            )
+            for mention in mentions
+        )
+
     def _released_in(self, entity: URIRef, year: YearCondition) -> bool:
         return any(
             year.holds(release_year(value))
@@ -818,6 +859,23 @@ def _joined_question(first: RelationMatch, second: RelationMatch, words: list[st
         if following and following[0] in _QUESTION_WORDS:
             return True
     return False
+
+
+def _title_words(mentions: list[EntityMention], words: list[str]) -> set[int]:
+    """
+    Positions of the words that belong to a title, where a superlative is part of a name.
+
+    These are quoted names, and names of several words with a word that is neither a
+    stopword nor a superlative: "The Last Samurai" is a title, but "the last movie" is
+    the question asking for the latest film, even if a film is called so.
+    """
+    positions = set()
+    for mention in mentions:
+        span = range(mention.start, mention.end)
+        content = [i for i in span if words[i] not in STOPWORDS and words[i] not in _SUPERLATIVES]
+        if mention.quoted or (len(span) > 1 and content):
+            positions.update(span)
+    return positions
 
 
 def _only_relation_words(

@@ -171,6 +171,12 @@ wd:Q1200 rdfs:label "2012" ;
     wdt:P57 wd:Q1201 ;
     wdt:P577 "2009-11-13"^^xsd:date .
 wd:Q1201 rdfs:label "Roland Emmerich" .
+# A film whose title contains a superlative.
+wd:Q1300 rdfs:label "The Last Emperor" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1301 ;
+    wdt:P577 "1987-10-23"^^xsd:date .
+wd:Q1301 rdfs:label "Bernardo Bertolucci" .
 
 wd:Q800 rdfs:label "Céline Sciamma" .
 wd:Q801 rdfs:label "Portrait of a Lady on Fire" ;
