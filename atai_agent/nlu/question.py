@@ -14,7 +14,7 @@ from enum import Enum
 from rdflib import URIRef
 
 from atai_agent.kg.graph import KnowledgeGraph
-from atai_agent.kg.labels import FILM, INSTANCE_OF, PREDICATE_NAMESPACE, LabelIndex, tokenize
+from atai_agent.kg.labels import INSTANCE_OF, PREDICATE_NAMESPACE, LabelIndex, tokenize
 from atai_agent.nlu.entities import STOPWORDS, EntityLinker, EntityMention, written_as_name
 from atai_agent.nlu.relations import (
     MADE_FILM,
@@ -27,6 +27,8 @@ from atai_agent.nlu.relations import (
 PUBLICATION_DATE = URIRef(PREDICATE_NAMESPACE + "P577")
 BOX_OFFICE = URIRef(PREDICATE_NAMESPACE + "P2142")
 RATING = URIRef("http://ddis.ch/atai/rating")
+DIRECTOR = URIRef(PREDICATE_NAMESPACE + "P57")
+CAST_MEMBER = URIRef(PREDICATE_NAMESPACE + "P161")
 
 # "Please answer this question with a factual approach: ..." as used in the evaluation.
 _PREFIX = re.compile(
@@ -86,14 +88,16 @@ _VALUE_ORDERINGS = (
     (
         re.compile(
             r"\b(?:highest|best|top|most|higher|better) ?rated\b"
-            r"|\brated (?:higher|better)\b|\b(?:highest|best|top|higher|better) ratings?\b"
+            r"|\brated (?:the )?(?:highest|best|higher|better)\b"
+            r"|\b(?:highest|best|top|higher|better) ratings?\b"
         ),
         RATING,
         True,
     ),
     (
         re.compile(
-            r"\b(?:lowest|worst|lower|worse) ?rated\b|\brated (?:lower|worse)\b"
+            r"\b(?:lowest|worst|lower|worse) ?rated\b"
+            r"|\brated (?:the )?(?:lowest|worst|lower|worse)\b"
             r"|\b(?:lowest|worst|lower|worse) ratings?\b"
         ),
         RATING,
@@ -103,7 +107,7 @@ _VALUE_ORDERINGS = (
         re.compile(
             r"\b(?:highest|top|biggest|most|higher) ?grossing\b|\bmost (?:successful|money)\b"
             r"|\b(?:highest|biggest|largest|higher|bigger) box office\b"
-            r"|\b(?:grossed|earned|made) more\b|\bmore (?:successful|money)\b"
+            r"|\b(?:grossed|earned|made) (?:more|the most)\b|\bmore (?:successful|money)\b"
         ),
         BOX_OFFICE,
         True,
@@ -111,8 +115,8 @@ _VALUE_ORDERINGS = (
     (
         re.compile(
             r"\b(?:lowest|least|lower) ?grossing\b|\bleast (?:successful|money)\b"
-            r"|\b(?:lowest|lower|smaller) box office\b|\b(?:grossed|earned|made) less\b"
-            r"|\bless (?:successful|money)\b"
+            r"|\b(?:lowest|lower|smaller) box office\b"
+            r"|\b(?:grossed|earned|made) (?:less|the least)\b|\bless (?:successful|money)\b"
         ),
         BOX_OFFICE,
         False,
@@ -128,6 +132,8 @@ _QUESTION_WORDS = _AUXILIARIES | frozenset(
 _NEGATIONS = frozenset({"not", "never", "without", "except", "excluding"})
 # A four-digit number in the range of film history is a release year.
 _YEAR = re.compile(r"^(?:18[89]\d|19\d\d|20[0-3]\d)$")
+_DECADE = re.compile(r"^(?:(18[89]0|19\d0|20[0-3]0)|(\d0))s$")
+_RANGE_WORDS = frozenset({"to", "until", "till", "through", "thru"})
 _AFTER = frozenset({"after", "since", "following", "post"})
 _BEFORE = frozenset({"before", "until", "till", "prior", "pre"})
 _LATER = frozenset({"later", "newer", "more"})
@@ -175,13 +181,19 @@ class Filter:
 
 @dataclass(frozen=True)
 class YearCondition:
-    """A release year the films must match: "in 2016", "after 2010", "before 2000"."""
+    """
+    A release year the films must match: "in 2016", "after 2010", "before 2000", or a
+    range of years: "between 2000 and 2010", "in the 1990s".
+    """
 
     year: int
-    # "=", "<" or ">".
+    # "=", "<", ">", or "range" for the years from "year" to "last", both included.
     comparison: str
+    last: int | None = None
 
     def holds(self, year: int) -> bool:
+        if self.comparison == "range":
+            return self.year <= year <= self.last
         if self.comparison == "<":
             return year < self.year
         if self.comparison == ">":
@@ -355,24 +367,88 @@ def find_year(words: list[str], exclude: set[int]) -> tuple[YearCondition | None
 
     Positions in "exclude" belong to a name, like the "2001" of "2001: A Space Odyssey",
     and are not read as a year. The word before the year sets the comparison: "after
-    2010", "before 2000", "later than 2010"; a bare year means that year.
+    2010", "before 2000", "later than 2010"; a bare year means that year. Two years
+    make a range ("between 2000 and 2010", "from 2000 to 2010", "2000-2010", "after
+    2000 and before 2010"), and so does a decade ("the 1990s", "the 90s").
     """
+    years = [i for i, word in enumerate(words) if i not in exclude and _YEAR.match(word)]
     for i, word in enumerate(words):
-        if i in exclude or not _YEAR.match(word):
+        if i in exclude:
             continue
-        year, positions, comparison = int(word), {i}, "="
-        previous = words[i - 1] if i > 0 else ""
-        before_that = words[i - 2] if i > 1 else ""
-        if previous in _AFTER or (previous == "than" and before_that in _LATER):
-            comparison = ">"
-        elif previous in _BEFORE or (previous == "than" and before_that in _EARLIER):
-            comparison = "<"
-        if comparison != "=":
-            positions.add(i - 1)
-            if previous == "than":
-                positions.add(i - 2)
-        return YearCondition(year, comparison), positions
+        decade = _decade(word)
+        if decade is not None:
+            return YearCondition(decade, "range", decade + 9), {i}
+        if i not in years:
+            continue
+        later = [j for j in years if j > i]
+        if later:
+            span = _year_range(words, i, later[0])
+            if span is not None:
+                return span
+        condition, positions = _single_year(words, i)
+        if condition.comparison != "=" and later:
+            other, other_positions = _single_year(words, later[0])
+            if {condition.comparison, other.comparison} == {"<", ">"}:
+                after, before = (
+                    (condition, other) if condition.comparison == ">" else (other, condition)
+                )
+                return (
+                    YearCondition(after.year + 1, "range", before.year - 1),
+                    positions | other_positions,
+                )
+        return condition, positions
     return None, set()
+
+
+def _single_year(words: list[str], i: int) -> tuple[YearCondition, set[int]]:
+    """The condition set by the year at position i and the word or two before it."""
+    year, positions, comparison = int(words[i]), {i}, "="
+    previous = words[i - 1] if i > 0 else ""
+    before_that = words[i - 2] if i > 1 else ""
+    if previous in _AFTER or (previous == "than" and before_that in _LATER):
+        comparison = ">"
+    elif previous in _BEFORE or (previous == "than" and before_that in _EARLIER):
+        comparison = "<"
+    if comparison != "=":
+        positions.add(i - 1)
+        if previous == "than":
+            positions.add(i - 2)
+    return YearCondition(year, comparison), positions
+
+
+def _year_range(words: list[str], first: int, second: int) -> tuple[YearCondition, set[int]] | None:
+    """
+    The range two years at positions "first" and "second" form, if the words say so.
+
+    "and" only joins a range after "between": "in 2000 and 2010" may mean either year.
+    The tokenizer drops the hyphen of "2000-2010", so the two years then follow each other.
+    """
+    between = words[first + 1 : second]
+    previous = words[first - 1] if first > 0 else ""
+    positions = {first, second, *range(first + 1, second)}
+    if between == ["and"] and previous == "between":
+        positions.add(first - 1)
+    elif len(between) == 1 and between[0] in _RANGE_WORDS:
+        if previous in ("from", "between"):
+            positions.add(first - 1)
+    elif between:
+        return None
+    low, high = sorted((int(words[first]), int(words[second])))
+    return YearCondition(low, "range", high), positions
+
+
+def _decade(word: str) -> int | None:
+    """
+    The first year of a decade written as "1990s" or "90s". Two digits stand for the
+    twentieth century from the 30s on, and for the twenty-first before.
+    """
+    found = _DECADE.match(word)
+    if found is None:
+        return None
+    if found.group(1):
+        return int(found.group(1))
+    two_digits = int(found.group(2))
+    return (1900 if two_digits >= 30 else 2000) + two_digits
 
 
 def negation_positions(words: list[str]) -> set[int]:
@@ -461,6 +537,9 @@ class QuestionParser:
         all_mentions = [*all_mentions, *family_names]
         unknown -= {mention.start for mention in family_names}
 
+        # Implied relations come first, so that "Which Wes Anderson movies did Bill
+        # Murray star in?" pairs "star" with Bill Murray rather than with Wes Anderson.
+        found = [*_films_of_names(words, all_mentions), *found]
         relations = found
         # The ordering value or the year only narrows the answers down; another
         # relation selects them.
@@ -468,8 +547,8 @@ class QuestionParser:
         if consumed is not None:
             others = [match for match in found if consumed not in match.predicates]
             if not others and asks_for_films and all_mentions:
-                # "Which Wes Anderson movie was released first?": no phrase is left to
-                # select the films, so they are the ones the person made.
+                # "What was the first movie Wes Anderson released?": no phrase is left
+                # to select the films, so they are the ones the person made.
                 spans = [(match.start, match.end) for match in found] or [
                     (min(ordering_words | year_words), max(ordering_words | year_words) + 1)
                 ]
@@ -669,6 +748,11 @@ class QuestionParser:
             for rank, relation in enumerate(question.relations):
                 if mention.overlaps(relation.start, relation.end):
                     continue
+                if _films_word(relation, question.words) and not _adjacent(
+                    relation, mention, question.words
+                ):
+                    # "movies" only says who made them about the name right before it.
+                    continue
                 reading = self._reading(mention, relation, question.asks_for_films, question.year)
                 if not reading.in_graph and (
                     relation_words_only or (mention.fuzzy and fuzzy_needs_graph)
@@ -720,10 +804,13 @@ class QuestionParser:
         if year is not None and year.comparison == "=":
             candidates = sorted(candidates, key=lambda entity: not self._released_in(entity, year))
         for entity in candidates:
-            if relation.implied and self._is_film(entity):
-                # Only a person or company "made" films.
-                continue
-            for predicate in relation.predicates:
+            predicates = relation.predicates
+            if relation.implied:
+                if self._is_film(entity):
+                    # Only a person or company "made" films.
+                    continue
+                predicates = self._roles(entity, predicates)
+            for predicate in predicates:
                 target = self._target_in_graph(entity, predicate, asks_for_films)
                 if target is not None:
                     return _Reading(mention, relation, entity, predicate, target, in_graph=True)
@@ -731,6 +818,20 @@ class QuestionParser:
         films_wanted = asks_for_films and not self._is_film(entity)
         target = Target.HEAD if films_wanted else Target.TAIL
         return _Reading(mention, relation, entity, relation.predicates[0], target, in_graph=False)
+
+    def _roles(self, person: URIRef, roles: tuple[URIRef, ...]) -> tuple[URIRef, ...]:
+        """
+        The roles in which a person "made" films, in the order to try them.
+
+        Directing comes first: "Wes Anderson movies" are the films he directed. Someone
+        credited as cast member in more than twice as many works as they directed is
+        named for those instead: "Tom Hanks movies" are the films he starred in.
+        """
+        directed = sum(1 for _ in self.graph.subjects(DIRECTOR, person))
+        acted = sum(1 for _ in self.graph.subjects(CAST_MEMBER, person))
+        if CAST_MEMBER in roles and acted > 2 * directed:
+            return (CAST_MEMBER, *(role for role in roles if role != CAST_MEMBER))
+        return roles
 
     def _target_in_graph(
         self, entity: URIRef, predicate: URIRef, asks_for_films: bool
@@ -748,7 +849,8 @@ class QuestionParser:
         return None
 
     def _is_film(self, entity: URIRef) -> bool:
-        return (entity, INSTANCE_OF, FILM) in self.graph
+        film_classes = self.linker.labels.film_classes
+        return any(kind in film_classes for kind in self.graph.objects(entity, INSTANCE_OF))
 
     def _year_is_title(
         self, positions: set[int], words: list[str], mentions: list[EntityMention]
@@ -831,7 +933,16 @@ def _unpaired(names: list[EntityMention], spare: list[RelationMatch], words: lis
 
 
 def _adjacent(match: RelationMatch, name: EntityMention, words: list[str]) -> bool:
-    """Whether only stopwords stand between the relation phrase and the name."""
+    """
+    Whether only stopwords stand between the relation phrase and the name.
+
+    An implied relation only belongs to the name right before it: in "the Wes
+    Anderson movie Rushmore", "movie" pairs with Wes Anderson, not with Rushmore.
+    """
+    if match.implied:
+        return name.end <= match.start and all(
+            words[i] == "s" for i in range(name.end, match.start)
+        )
     if match.end <= name.start:
         between = range(match.end, name.start)
     elif name.end <= match.start:
@@ -867,6 +978,32 @@ def _filters(reading: _Reading, question: _Question) -> tuple[Filter, ...]:
             filters.append(Filter(match.predicates, (), negated=True))
     # "win an award" matches the award relation twice; one filter is enough.
     return tuple(dict.fromkeys(filters))
+
+
+def _films_of_names(words: list[str], mentions: list[EntityMention]) -> list[RelationMatch]:
+    """
+    The films a name stands before: "Which Wes Anderson movies", "Nolan's films".
+
+    The word "movies" or "films" then implies the relation between the name and the
+    answers: the person made them, in one of the roles of "MADE_FILM".
+    """
+    positions = set()
+    for mention in mentions:
+        position = mention.end
+        if position < len(words) and words[position] == "s":
+            position += 1
+        if position < len(words) and words[position] in _FILM_WORDS:
+            positions.add(position)
+    return [RelationMatch(MADE_FILM, i, i + 1, implied=True) for i in sorted(positions)]
+
+
+def _films_word(relation: RelationMatch, words: list[str]) -> bool:
+    """Whether the relation is the one implied by "movies" after a name (see "_films_of_names")."""
+    return (
+        relation.implied
+        and relation.end == relation.start + 1
+        and words[relation.start] in _FILM_WORDS
+    )
 
 
 def _unexplained_words(

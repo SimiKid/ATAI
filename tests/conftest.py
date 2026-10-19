@@ -81,6 +81,7 @@ wd:Q310 rdfs:label "The Virgin Suicides" ;
     wdt:P57 wd:Q300 ;
     wdt:P577 "1999-05-19"^^xsd:date ;
     wdt:P364 wd:Q1860 ;
+    wdt:P2142 "10409377"^^xsd:decimal ;
     ddis:rating "7.2"^^xsd:decimal .
 wd:Q311 rdfs:label "Lost in Translation" ;
     wdt:P31 wd:Q11424 ;
@@ -89,8 +90,13 @@ wd:Q311 rdfs:label "Lost in Translation" ;
     wdt:P577 "2003-08-29"^^xsd:date ;
     wdt:P364 wd:Q1860, wd:Q5287 ;
     wdt:P166 wd:Q320 ;
+    wdt:P2142 "118685453"^^xsd:decimal ;
     ddis:rating "10.0"^^xsd:decimal .
 wd:Q312 rdfs:label "Bill Murray" .
+# A title close to "the most".
+wd:Q317 rdfs:label "The Mist" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P2142 "57470220"^^xsd:decimal .
 # Sofia Coppola also acted, so "star" could be read as her relation.
 wd:Q316 rdfs:label "The Godfather Part III" ;
     wdt:P31 wd:Q11424 ;
@@ -128,9 +134,14 @@ wd:Q600 rdfs:label "Manchester by the Sea" ;
 wd:Q601 rdfs:label "Manchester" .
 
 # Two films of the same year, one with a date and one with a dateTime, and a later one,
-# with genres that questions name in the plural ("crime films").
+# with genres that questions name in the plural ("crime films"). The romantic comedy
+# is a comedy film, itself a kind of comedy.
 wd:Q959790 rdfs:label "crime film" .
-wd:Q860626 rdfs:label "romantic comedy" .
+wd:Q860626 rdfs:label "romantic comedy" ;
+    wdt:P279 wd:Q157443 .
+wd:Q157443 rdfs:label "comedy film" ;
+    wdt:P279 wd:Q40831 .
+wd:Q40831 rdfs:label "comedy" .
 wd:Q700 rdfs:label "The Cat o' Nine Tails" ;
     wdt:P31 wd:Q11424 ;
     wdt:P57 wd:Q701 ;
@@ -246,6 +257,43 @@ wd:Q1411 rdfs:label "David Spielberg" .
 wd:Q1412 rdfs:label "Night Ride" ;
     wdt:P31 wd:Q11424 ;
     wdt:P57 wd:Q1411 .
+
+# A documentary, and two films tagged with the general genre "drama" and with the
+# film genre "drama film", which the graph does not place below it.
+wd:Q93204 rdfs:label "documentary film" .
+wd:Q25372 rdfs:label "drama" .
+wd:Q130232 rdfs:label "drama film" .
+wd:Q1510 rdfs:label "Michael Wadleigh" .
+wd:Q1511 rdfs:label "Woodstock" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1510 ;
+    wdt:P136 wd:Q93204 .
+wd:Q1512 rdfs:label "Wolfen" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1510 ;
+    wdt:P136 wd:Q130232 .
+wd:Q1513 rdfs:label "Out of Order" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1510 ;
+    wdt:P136 wd:Q25372 .
+
+# A film whose title is a pronoun, as in "Where did they film ...?".
+wd:Q1520 rdfs:label "They" ;
+    wdt:P31 wd:Q11424 .
+
+# An actor who also directed a film, but acted in many more.
+wd:Q1500 rdfs:label "Tom Hanks" ;
+    wdt:P31 wd:Q5 .
+wd:Q1501 rdfs:label "Splash" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P161 wd:Q1500 .
+wd:Q1502 rdfs:label "Philadelphia" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P161 wd:Q1500 .
+wd:Q1503 rdfs:label "That Thing You Do!" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P57 wd:Q1500 ;
+    wdt:P161 wd:Q1500 .
 """
 
 

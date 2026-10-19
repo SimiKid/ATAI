@@ -134,6 +134,24 @@ def test_superlative_keeps_every_tied_answer(parser, handler, question, answer):
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
+        # "the most" is the superlative, not a misspelled "The Mist".
+        (
+            "Which Sofia Coppola movie grossed the most?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which movie directed by Sofia Coppola earned the least?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+    ],
+)
+def test_superlatives_after_the_verb(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
         # "Last" is part of the title, not a superlative over release dates.
         ("When was the movie The Last Emperor released?", "The factual answer is: 1987-10-23"),
         ("When did the film The Last Emperor come out?", "The factual answer is: 1987-10-23"),
@@ -181,6 +199,75 @@ def test_answers_to_questions_from_the_smoke_test(parser, handler, question, ans
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
+        # Sofia Coppola has an award and acted in a film herself; neither may become
+        # the relation asked for.
+        (
+            "Which Sofia Coppola movies did not win an award?",
+            "The factual answer is: The Virgin Suicides",
+        ),
+        (
+            "Which Sofia Coppola movies star Bill Murray?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which Sofia Coppola films did Bill Murray star in?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which of Sofia Coppola's films are in Japanese?",
+            "The factual answer is: Lost in Translation",
+        ),
+        (
+            "Which Dario Argento movies are crime films?",
+            "The factual answer is: Deep Red and The Cat o' Nine Tails",
+        ),
+        # "movie" belongs to the name before it, so Lost in Translation is the film asked about.
+        (
+            "Who starred in the Sofia Coppola movie Lost in Translation?",
+            "The factual answer is: Bill Murray",
+        ),
+    ],
+)
+def test_a_name_before_movies_names_who_made_them(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # A genre covers its subgenres, also when negated.
+        (
+            "Which Dario Argento movies are comedies?",
+            "The factual answer is: Four Flies on Grey Velvet",
+        ),
+        (
+            "Which Dario Argento movies are not comedies?",
+            "The factual answer is: Deep Red and The Cat o' Nine Tails",
+        ),
+        (
+            "Which comedy films did Dario Argento direct?",
+            "The factual answer is: Four Flies on Grey Velvet",
+        ),
+        # Film genres are found with "movie" and without "film".
+        (
+            "Which crime movies did Dario Argento direct?",
+            "The factual answer is: Deep Red and The Cat o' Nine Tails",
+        ),
+        ("Which documentaries did Michael Wadleigh direct?", "The factual answer is: Woodstock"),
+        # "drama" also covers "drama film", which is not below it in the graph.
+        (
+            "Which Michael Wadleigh movies are dramas?",
+            "The factual answer is: Out of Order and Wolfen",
+        ),
+    ],
+)
+def test_genres_cover_their_subgenres(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
         (
             "Which movies came out in 1971?",
             "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
@@ -210,6 +297,20 @@ def test_answers_to_questions_from_the_smoke_test(parser, handler, question, ans
         ("Who directed the movie 2012?", "The factual answer is: Roland Emmerich"),
         ("Who is the director of the film '2012'?", "The factual answer is: Roland Emmerich"),
         ("Which movies came out in 2012?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 2012")),
+        # Ranges of years include both ends.
+        (
+            "Which Dario Argento movies came out between 1972 and 1980?",
+            "The factual answer is: Deep Red",
+        ),
+        (
+            "Which films did Dario Argento direct from 1970 to 1971?",
+            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+        ),
+        ("How many Dario Argento movies came out in the 1960s?", "The factual answer is: 0"),
+        (
+            "Which movies came out between 1980 and 1985?",
+            NO_YEAR_ANSWER_TEMPLATE.format(when="between 1980 and 1985"),
+        ),
     ],
 )
 def test_years_are_conditions_on_the_release_date(parser, handler, question, answer):

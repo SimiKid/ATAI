@@ -17,6 +17,7 @@ logger = logging.getLogger(__name__)
 PREDICATE_NAMESPACE = "http://www.wikidata.org/prop/direct/"
 INSTANCE_OF = URIRef(PREDICATE_NAMESPACE + "P31")
 SUBCLASS_OF = URIRef(PREDICATE_NAMESPACE + "P279")
+GENRE = URIRef(PREDICATE_NAMESPACE + "P136")
 FILM = URIRef(ENTITY_NAMESPACE + "Q11424")
 HUMAN = URIRef(ENTITY_NAMESPACE + "Q5")
 
@@ -69,13 +70,31 @@ def film_classes(graph: KnowledgeGraph) -> frozenset[URIRef]:
     Many films in the graph are only an instance of such a subclass, so a check for
     films has to accept the whole family, while series, episodes and trilogies stay out.
     """
-    classes, frontier = {FILM}, [FILM]
+    return subclasses(graph, FILM)
+
+
+def subclasses(graph: KnowledgeGraph, root: URIRef) -> frozenset[URIRef]:
+    """The class and every class below it through "subclass of" (P279)."""
+    classes, frontier = {root}, [root]
     while frontier:
         for child in graph.subjects(SUBCLASS_OF, frontier.pop()):
             if child not in classes:
                 classes.add(child)
                 frontier.append(child)
     return frozenset(classes)
+
+
+def film_aliases(key: str, genre: bool) -> list[str]:
+    """
+    Other names of a normalized label ending in "film", the way questions say them.
+
+    "horror film" is also found as "horror movie" and, being a genre, as "horror":
+    "Which documentaries did Martin Scorsese direct?"
+    """
+    if not key.endswith(" film"):
+        return []
+    stem = key.removesuffix(" film")
+    return [f"{stem} movie", stem] if genre else [f"{stem} movie"]
 
 
 def subtitle_aliases(label: str) -> list[str]:
@@ -123,7 +142,8 @@ class LabelIndex:
     Maps normalized labels to graph entities and predicates, and terms back to labels.
 
     Titles with a subtitle are also indexed under their shorter names (see
-    "subtitle_aliases"). Several entities can share a label (about 4,500 labels in the
+    "subtitle_aliases"), and labels ending in "film" also as questions say them (see
+    "film_aliases"). Several entities can share a label (about 4,500 labels in the
     course graph). Their candidates are ordered so that films come first, then exact
     labels before shorter names, then the entities with the most statements, which is
     the most plausible reading for a movie agent.
@@ -139,6 +159,7 @@ class LabelIndex:
         entities: dict[str, list[URIRef]] = {}
         aliases: dict[str, list[URIRef]] = {}
         self._predicates: dict[str, URIRef] = {}
+        genres = set(graph.objects(None, GENRE))
 
         for term, label in graph.subject_objects(RDFS.label):
             if not isinstance(term, URIRef):
@@ -151,6 +172,8 @@ class LabelIndex:
                 _add(entities, key, term)
                 for alias in subtitle_aliases(str(label)):
                     _add(aliases, normalize(alias), term)
+                for alias in film_aliases(key, term in genres):
+                    _add(aliases, alias, term)
             elif term.startswith(PREDICATE_NAMESPACE):
                 self._predicates.setdefault(key, term)
 

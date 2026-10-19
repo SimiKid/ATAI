@@ -106,7 +106,9 @@ def test_name_before_a_colon_is_the_subject(parser):
         ("which film came out most recently", Ordering(PUBLICATION_DATE, True)),
         ("which movie by sofia coppola is the highest rated", Ordering(RATING, True, True)),
         ("what is the lowest rated film of sofia coppola", Ordering(RATING, False, True)),
-        ("which film grossed the most", None),
+        ("which film grossed the most", Ordering(BOX_OFFICE, True, True)),
+        ("which film made the least money", Ordering(BOX_OFFICE, False, True)),
+        ("which sofia coppola film is rated the highest", Ordering(RATING, True, True)),
         ("which is the highest grossing film by sofia coppola", Ordering(BOX_OFFICE, True, True)),
         ("who was the first actor", None),
         ("who directed arrival", None),
@@ -343,6 +345,29 @@ def test_comparative_of_a_year_is_not_an_ordering(parser):
         ("which film came out later than 2010", YearCondition(2010, ">"), {4, 5, 6}),
         ("who directed the 2017 dunkirk", YearCondition(2017, "="), {3}),
         ("who directed blade runner 2049", None, set()),
+        (
+            "which films came out between 2000 and 2010",
+            YearCondition(2000, "range", 2010),
+            {4, 5, 6, 7},
+        ),
+        (
+            "which films came out from 2001 to 2010",
+            YearCondition(2001, "range", 2010),
+            {4, 5, 6, 7},
+        ),
+        # "2000-2010": the tokenizer drops the hyphen.
+        ("which films came out 2000 2010", YearCondition(2000, "range", 2010), {4, 5}),
+        (
+            "films released after 2000 and before 2010",
+            YearCondition(2001, "range", 2009),
+            {2, 3, 5, 6},
+        ),
+        ("which films came out in the 1990s", YearCondition(1990, "range", 1999), {6}),
+        ("which films came out in the 90s", YearCondition(1990, "range", 1999), {6}),
+        ("which films came out in the 2000s", YearCondition(2000, "range", 2009), {6}),
+        # Without "between", "and" may join two separate years.
+        ("which films came out in 2000 and 2010", YearCondition(2000, "="), {5}),
+        ("who directed up from 2009", YearCondition(2009, "="), {4}),
     ],
 )
 def test_find_year(words, year, positions):
@@ -441,3 +466,23 @@ def test_the_main_name_is_not_a_filter(parser):
     parsed = parser.parse("Who directed Manchester by the Sea?")
     assert parsed.mention == "Manchester by the Sea"
     assert parsed.filters == ()
+
+
+@pytest.mark.parametrize(
+    ("question", "predicate"),
+    [
+        # Dario Argento directed his films; Tom Hanks acted in far more than he directed.
+        ("Which Dario Argento movies are crime films?", "P57"),
+        ("Which Tom Hanks movies came out after 1980?", "P161"),
+    ],
+)
+def test_a_name_before_movies_takes_the_main_role_of_the_person(parser, question, predicate):
+    parsed = parser.parse(question)
+    assert (parsed.predicate, parsed.target) == (URIRef(WDT + predicate), Target.HEAD)
+
+
+def test_movies_only_names_who_made_them_after_the_name_before_it(parser):
+    # "film" follows the title "They" here; it says nothing about "A New Hope", which
+    # has a director although it is not typed as a film.
+    parsed = parser.parse("Where did they film A New Hope?")
+    assert not (parsed.entity == URIRef(WD + "Q960") and parsed.in_graph)
