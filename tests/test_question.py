@@ -322,8 +322,17 @@ def test_find_year(words, year, positions):
     assert find_year(words.split(), set()) == (year, positions)
 
 
-def test_year_inside_a_title_is_not_a_condition(parser):
-    parsed = parser.parse("Who directed 2012?")
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Who directed 2012?",
+        "Who directed the movie 2012?",
+        "Who is the director of the film '2012'?",
+        "How many actors are in the film 2012?",
+    ],
+)
+def test_year_that_names_the_film_is_not_a_condition(parser, question):
+    parsed = parser.parse(question)
     assert (parsed.entity, parsed.year) == (URIRef(WD + "Q1200"), None)
 
 

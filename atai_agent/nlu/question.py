@@ -132,6 +132,7 @@ _AFTER = frozenset({"after", "since", "following", "post"})
 _BEFORE = frozenset({"before", "until", "till", "prior", "pre"})
 _LATER = frozenset({"later", "newer", "more"})
 _EARLIER = frozenset({"earlier", "older", "less"})
+_FILM_WORDS = frozenset({"movie", "movies", "film", "films"})
 
 
 class Approach(Enum):
@@ -414,15 +415,18 @@ class QuestionParser:
         negations = negation_positions(words)
 
         all_mentions = self.linker.mentions(text, tokens)
-        # A year is a condition on the release date, unless it is part of a title
-        # ("2001: A Space Odyssey") or the only name there is (the film "2012").
+        # A year is a condition on the release date, unless it belongs to a title: part
+        # of a longer one ("2001: A Space Odyssey"), quoted, named after "movie" or "film"
+        # ("the movie 1917"), or the only name there is ("Who directed 2012?").
         in_titles = {
             i
             for mention in all_mentions
-            if mention.end - mention.start > 1
+            if mention.end - mention.start > 1 or mention.quoted
             for i in range(mention.start, mention.end)
         }
         year, year_words = find_year(words, in_titles)
+        if year is not None and self._year_is_title(year_words, words, all_mentions):
+            year, year_words = None, set()
         if year is not None:
             others = [m for m in all_mentions if not year_words & set(range(m.start, m.end))]
             if others or asks_for_films:
@@ -707,6 +711,28 @@ class QuestionParser:
 
     def _is_film(self, entity: URIRef) -> bool:
         return (entity, INSTANCE_OF, FILM) in self.graph
+
+    def _year_is_title(
+        self, positions: set[int], words: list[str], mentions: list[EntityMention]
+    ) -> bool:
+        """Whether a bare year right after "movie" or "film" is the name of a film."""
+        if len(positions) != 1:
+            # "after 2010", "later than 2010": a comparison is always a condition.
+            return False
+        (position,) = positions
+        if position == 0 or words[position - 1] not in _FILM_WORDS:
+            return False
+        film_classes = self.linker.labels.film_classes
+        return any(
+            mention.start == position
+            and mention.end == position + 1
+            and any(
+                kind in film_classes
+                for entity in mention.candidates
+                for kind in self.graph.objects(entity, INSTANCE_OF)
+            )
+            for mention in mentions
+        )
 
     def _released_in(self, entity: URIRef, year: YearCondition) -> bool:
         return any(
