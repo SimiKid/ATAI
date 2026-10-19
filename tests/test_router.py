@@ -45,6 +45,10 @@ def test_yes_no_question_is_answered_with_yes_or_no(router):
     )
 
 
+def test_unknown_name_in_a_yes_no_question_gets_the_actual_answer(router):
+    assert router.answer("Did Xyzzy direct Dunkirk?") == "The factual answer is: Christopher Nolan"
+
+
 @pytest.mark.parametrize("message", ["", "   ", "Who is the director?"])
 def test_question_without_entity_asks_for_a_name(router, message):
     assert router.answer(message) == ENTITY_NOT_FOUND_ANSWER

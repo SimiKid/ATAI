@@ -15,7 +15,7 @@ from rdflib import URIRef
 
 from atai_agent.kg.graph import KnowledgeGraph
 from atai_agent.kg.labels import FILM, INSTANCE_OF, PREDICATE_NAMESPACE, LabelIndex, tokenize
-from atai_agent.nlu.entities import STOPWORDS, EntityLinker, EntityMention
+from atai_agent.nlu.entities import STOPWORDS, EntityLinker, EntityMention, written_as_name
 from atai_agent.nlu.relations import (
     MADE_FILM,
     RelationDetector,
@@ -218,7 +218,8 @@ class YesNoQuestion:
 
     The predicates come from the relation phrases of the question; without any, every
     link between the two names counts. Without a second name, the question asks
-    whether the first one has the relation at all ("Has Interstellar won an award?").
+    whether the first one has the relation at all ("Has Interstellar won an award?"),
+    provided that no word of the question is left that could be a second name.
     """
 
     text: str
@@ -262,17 +263,18 @@ class _Question:
         """
         Positions of words that neither the mention nor another name accounts for.
 
-        A name only found through its singular does not account for its words: the
-        "Transformerss" of a misspelled title is more likely a typo than a plural, and
-        the misspelling search must still get to see it.
+        A name only found through its singular, or a family name standing alone, does
+        not account for its words: the "Transformerss" of a misspelled title is more
+        likely a typo than a plural, and "Mullan" more likely a misspelled "Mulan" than
+        the actor Peter Mullan. The misspelling search must still get to see them.
         """
         covered = set(self.explained)
         for name in self.names:
-            if name.inflected:
+            if name.inflected or name.family_name:
                 continue
             if mention is None or not mention.overlaps(name.start, name.end):
                 covered.update(range(name.start, name.end))
-        if mention is not None and not mention.inflected:
+        if mention is not None and not (mention.inflected or mention.family_name):
             covered.update(range(mention.start, mention.end))
         return set(range(len(self.words))) - covered
 
@@ -446,6 +448,19 @@ class QuestionParser:
             words, _title_words(all_mentions, words) | year_words
         )
         found = self.relations.find(words)
+        explained = {i for i, word in enumerate(words) if word in STOPWORDS}
+        explained.update(ordering_words, negations, year_words)
+        explained.update(i for match in found for i in range(match.start, match.end))
+        for match in _COUNT.finditer(joined):
+            explained.update(range(*word_range(word_starts(words), match.start(), match.end())))
+        # A word nothing else explains may be a person's family name on its own, as in
+        # "Which Nolan films came out after 2010?". It has to be found before the year is
+        # allowed to select the films alone.
+        unknown = _unexplained_words(words, explained, all_mentions)
+        family_names = self.linker.family_name_mentions(text, tokens, unknown)
+        all_mentions = [*all_mentions, *family_names]
+        unknown -= {mention.start for mention in family_names}
+
         relations = found
         # The ordering value or the year only narrows the answers down; another
         # relation selects them.
@@ -462,14 +477,12 @@ class QuestionParser:
                     RelationMatch(MADE_FILM, start, end, implied=True) for start, end in spans
                 ]
             relations = others or found
-        explained = {i for i, word in enumerate(words) if word in STOPWORDS}
-        explained.update(ordering_words, negations, year_words)
-        explained.update(i for match in found for i in range(match.start, match.end))
-        for match in _COUNT.finditer(joined):
-            explained.update(range(*word_range(word_starts(words), match.start(), match.end())))
 
-        if year is not None and not all_mentions and asks_for_films:
-            # "Which movies came out in 2016?": the year alone selects the films.
+        named = any(written_as_name(text, tokens, i) for i in unknown)
+        if year is not None and not all_mentions and asks_for_films and not named:
+            # "Which movies came out in 2016?": the year alone selects the films. Not when
+            # a capitalized word is left over, which is likely a name the graph does not
+            # know or a misspelled one: listing every film of the year would ignore it.
             return ParsedQuestion(
                 approach=approach,
                 text=text,
@@ -506,12 +519,16 @@ class QuestionParser:
                 # name ("Blade Runnner") or accounts for more of the question, as when
                 # the exact name is an incidental word ("Made" in "has X made"). It
                 # may not trade the name for some other word it resembles.
+                # A family name the graph confirms is only replaced by a correction that
+                # accounts for more of the question, so "did Spielberg" does not become
+                # David Spielberg.
                 main = reading.mention
                 left = question.left_over(main)
                 fuzzy = [
                     mention
                     for mention in fuzzy
-                    if mention.overlaps(main.start, main.end) or question.left_over(mention) < left
+                    if (mention.overlaps(main.start, main.end) and not main.family_name)
+                    or question.left_over(mention) < left
                 ]
             if fuzzy:
                 # A correction must be confirmed by the graph to replace an exact reading.
@@ -594,8 +611,11 @@ class QuestionParser:
         """
         Read a yes/no question, or return None when the message is not one.
 
-        The names are the exact mentions that do not merely repeat relation words;
-        the first two by position are the two ends of the triple to check.
+        The names are the exact mentions, and the family names standing alone, that do
+        not merely repeat relation words; the first two by position are the two ends of
+        the triple to check. A single name is only enough when every other word is
+        explained. "Did Nolen direct Dunkirk?" is not answered from Dunkirk alone, whose
+        director would make the answer "Yes" whatever name was written.
         """
         _, text = split_approach(message)
         tokens = tokenize(text)
@@ -603,9 +623,15 @@ class QuestionParser:
         if not words or words[0] not in _AUXILIARIES:
             return None
         relations = self.relations.find(words)
+        mentions = self.linker.mentions(text, tokens)
+        explained = {i for i, word in enumerate(words) if word in STOPWORDS}
+        explained.update(i for match in relations for i in range(match.start, match.end))
+        unknown = _unexplained_words(words, explained, mentions)
+        family_names = self.linker.family_name_mentions(text, tokens, unknown)
+        unknown -= {mention.start for mention in family_names}
         names = [
             mention
-            for mention in self.linker.mentions(text, tokens)
+            for mention in [*mentions, *family_names]
             if not _only_relation_words(mention, relations, words)
         ]
         chosen: list[EntityMention] = []
@@ -621,7 +647,7 @@ class QuestionParser:
             if not any(mention.overlaps(match.start, match.end) for mention in chosen)
         ]
         predicates = tuple(dict.fromkeys(p for match in spare for p in match.predicates))
-        if len(chosen) < 2 and not predicates:
+        if len(chosen) < 2 and (unknown or not predicates):
             return None
         return YesNoQuestion(
             text=text,
@@ -841,6 +867,16 @@ def _filters(reading: _Reading, question: _Question) -> tuple[Filter, ...]:
             filters.append(Filter(match.predicates, (), negated=True))
     # "win an award" matches the award relation twice; one filter is enough.
     return tuple(dict.fromkeys(filters))
+
+
+def _unexplained_words(
+    words: list[str], explained: set[int], mentions: list[EntityMention]
+) -> set[int]:
+    """Positions of the words that neither the explained words nor a mention account for."""
+    covered = set(explained)
+    for mention in mentions:
+        covered.update(range(mention.start, mention.end))
+    return set(range(len(words))) - covered
 
 
 def _overlap(match: RelationMatch, start: int, end: int) -> bool:

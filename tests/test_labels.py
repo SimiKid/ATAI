@@ -1,7 +1,7 @@
 import pytest
 from rdflib import URIRef
 
-from atai_agent.kg.labels import LabelIndex, normalize, subtitle_aliases, tokenize
+from atai_agent.kg.labels import LabelIndex, family_name, normalize, subtitle_aliases, tokenize
 
 WD = "http://www.wikidata.org/entity/"
 WDT = "http://www.wikidata.org/prop/direct/"
@@ -65,6 +65,30 @@ def test_titles_are_also_found_by_their_shorter_names(labels):
     assert labels.entities("star wars a new hope") == (URIRef(WD + "Q950"),)
     # The film comes before the exact label of an episode.
     assert labels.entities("a new hope") == (URIRef(WD + "Q950"), URIRef(WD + "Q960"))
+
+
+@pytest.mark.parametrize(
+    ("label", "name"),
+    [
+        ("Christopher Nolan", "nolan"),
+        ("Céline Sciamma", "sciamma"),
+        ("Robert Downey Jr.", "downey"),
+        ("Joseph II, Holy Roman Emperor", None),
+        ("Vangelis", None),
+        ("Ice-T", None),
+    ],
+)
+def test_family_name(label, name):
+    assert family_name(label) == name
+
+
+def test_people_are_found_by_their_family_name(labels):
+    # The Nolan with more credits comes first.
+    assert labels.people_named("nolan") == (URIRef(WD + "Q1400"), URIRef(WD + "Q1401"))
+    # Only people count, and Céline Sciamma is not typed as one in this graph.
+    assert labels.people_named("sciamma") == ()
+    # "Star" is far more often a word of titles than a family name.
+    assert labels.people_named("star") == ()
 
 
 def test_predicates_are_indexed_separately_from_entities(labels):

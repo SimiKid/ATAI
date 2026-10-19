@@ -373,6 +373,41 @@ def test_year_alone_selects_films(parser):
     assert parsed.year == YearCondition(1971, "=")
 
 
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Which Nolan films came out after 2010?",
+        "which nolan films came out after 2010",
+        "Which movies did Nolan direct after 2010?",
+    ],
+)
+def test_family_name_alone_names_the_person(parser, question):
+    parsed = parser.parse(question)
+    assert (parsed.entity, parsed.predicate, parsed.target) == (
+        URIRef(WD + "Q1400"),
+        URIRef(WDT + "P57"),
+        Target.HEAD,
+    )
+    assert parsed.year == YearCondition(2010, ">")
+
+
+def test_unknown_name_does_not_leave_the_year_alone(parser):
+    # Listing every film released after 2010 would silently ignore "Xyzzy".
+    with pytest.raises(EntityNotFound):
+        parser.parse("Which Xyzzy films came out after 2010?")
+
+
+def test_misspelled_title_beats_a_family_name(parser):
+    # "Mullan" is Peter Mullan's family name, but the graph confirms the film "Mulan".
+    assert parser.parse("Who directed Mullan?").entity == URIRef(WD + "Q1409")
+
+
+def test_confirmed_family_name_is_not_respelled(parser):
+    # "did Spielberg" resembles "David Spielberg", who directed a film too.
+    parsed = parser.parse("Which movies did Spielberg direct?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q1404"), URIRef(WDT + "P57"))
+
+
 def test_second_question_about_the_same_name_is_a_followup(parser):
     parsed = parser.parse("Who directed Lost in Translation and when was it released?")
     assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q311"), URIRef(WDT + "P57"))
