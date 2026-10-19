@@ -153,6 +153,27 @@ def test_superlatives_after_the_verb(parser, handler, question, answer):
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
+        # None of Dario Argento's films has a rating or a box office: listing them all
+        # would read as a tie.
+        (
+            "Which Dario Argento movie is rated the highest?",
+            "I have no rating for Deep Red (Q703), Four Flies on Grey Velvet (Q702), and "
+            "The Cat o' Nine Tails (Q700) in my knowledge graph.",
+        ),
+        (
+            "Which Dario Argento movie grossed the most?",
+            "I have no box office for Deep Red (Q703), Four Flies on Grey Velvet (Q702), and "
+            "The Cat o' Nine Tails (Q700) in my knowledge graph.",
+        ),
+    ],
+)
+def test_ranking_films_without_the_value_says_it_is_missing(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
         # "Last" is part of the title, not a superlative over release dates.
         ("When was the movie The Last Emperor released?", "The factual answer is: 1987-10-23"),
         ("When did the film The Last Emperor come out?", "The factual answer is: 1987-10-23"),
@@ -458,9 +479,29 @@ def test_comparisons_name_the_winner(parser, handler, question, answer):
     assert handler.answer_comparison(comparison) == answer
 
 
-def test_comparison_without_values_falls_back(parser, handler):
-    # Neither film has a rating, so the message is left to the ordinary reading.
-    comparison = parser.parse_comparison("Which is rated higher, Deep Red or Up?")
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Which is rated higher, Deep Red or Up?",
+            "I have no rating for Deep Red (Q703) and Up (Q1000) in my knowledge graph.",
+        ),
+        (
+            "Which is rated higher, Lost in Translation or Deep Red?",
+            "I have no rating for Deep Red (Q703) in my knowledge graph.",
+        ),
+    ],
+)
+def test_comparison_names_the_films_without_the_value(parser, handler, question, answer):
+    comparison = parser.parse_comparison(question)
+    assert comparison is not None
+    assert handler.answer_comparison(comparison) == answer
+
+
+def test_comparison_of_a_name_that_is_not_a_film_falls_back(parser, handler):
+    # Sofia Coppola has no rating and is not a film, so the message is left to the
+    # ordinary reading.
+    comparison = parser.parse_comparison("Which is rated higher, Deep Red or Sofia Coppola?")
     assert comparison is not None
     assert handler.answer_comparison(comparison) is None
 
