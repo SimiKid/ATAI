@@ -1,13 +1,14 @@
 """Assemble a Nuvolos submission folder in the structure required by the course.
 
 Usage:
-    python scripts/build_submission.py "Project Submission 2" \
-        --report reports/eval2/main.pdf --presentation reports/eval2/presentation.pdf
+    python scripts/build_submission.py "Project Submission 2"
 
-Produces dist/<name>/ (and a zip of it) containing main.py, SETUP.md, report.pdf,
-presentation.pdf and additional_files/ with the code and requirements. The bot
-credentials are read from .env and written into main.py, as the course requires
-for the online evaluation.
+Produces dist/<name>/ (and a zip of it) containing main.py, requirements.txt,
+report.pdf, presentation.pdf, SETUP.md and additional_files/ with the code and the
+list of libraries. "Project Submission N" takes the report and the presentation from
+reports/evalN/; --report and --presentation name other files. The bot credentials
+are read from .env and written into main.py, as the course requires for the online
+evaluation.
 
 The code is copied from the working tree, so the build refuses to run while there
 are uncommitted changes: what is submitted must be a commit that can be recovered.
@@ -15,6 +16,7 @@ The commit is recorded in additional_files/VERSION and logged when the bot start
 """
 
 import argparse
+import re
 import shutil
 import subprocess
 import sys
@@ -25,7 +27,10 @@ from dotenv import dotenv_values
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGES = ["atai_agent", "speakeasypy"]
-EXTRA_FILES = ["requirements.txt"]
+# Files placed next to main.py, as in the course structure.
+TOP_LEVEL_FILES = ["requirements.txt"]
+# Files placed in additional_files/, with the name they get there.
+EXTRA_FILES = {"docs/libraries.md": "libraries.md"}
 CREDENTIALS = ["SPEAKEASY_URL", "SPEAKEASY_USERNAME", "SPEAKEASY_PASSWORD"]
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
 
@@ -37,7 +42,7 @@ SETUP_GUIDE = """\
 ## Install the requirements
 
 ```bash
-pip install -r additional_files/requirements.txt
+pip install -r requirements.txt
 ```
 
 ## Start the bot
@@ -113,6 +118,26 @@ def source_version(root: Path, allow_dirty: bool = False) -> str:
     return f"{description} ({commit})"
 
 
+def evaluation_document(root: Path, name: str, filename: str) -> Path | None:
+    """
+    The report or presentation of the evaluation a submission is named after.
+
+    "Project Submission 2" takes reports/eval2/<filename>, when the file exists.
+    """
+    number = re.search(r"(\d+)$", name.strip())
+    if number is None:
+        return None
+    path = root / "reports" / f"eval{number.group(1)}" / filename
+    return path if path.is_file() else None
+
+
+def _copy_if_present(source: Path, destination: Path) -> None:
+    if source.exists():
+        shutil.copy2(source, destination)
+    else:
+        print(f"Warning: {source.name} not found, not included.")
+
+
 def build(
     name: str,
     report: Path | None,
@@ -133,20 +158,20 @@ def build(
     (target / "SETUP.md").write_text(SETUP_GUIDE, encoding="utf-8")
     for package in PACKAGES:
         shutil.copytree(root / package, additional / package, ignore=IGNORE)
-    for filename in EXTRA_FILES:
-        source = root / filename
-        if source.exists():
-            shutil.copy2(source, additional / filename)
-        else:
-            print(f"Warning: {filename} not found, not included.")
+    for filename in TOP_LEVEL_FILES:
+        _copy_if_present(root / filename, target / filename)
+    for source_name, filename in EXTRA_FILES.items():
+        _copy_if_present(root / source_name, additional / filename)
     built_at = datetime.now().isoformat(timespec="seconds")
     (additional / "VERSION").write_text(f"{version}, built {built_at}\n", encoding="utf-8")
 
     for source, filename in ((report, "report.pdf"), (presentation, "presentation.pdf")):
+        source = source or evaluation_document(root, name, filename)
         if source is not None:
             shutil.copy2(source, target / filename)
+            print(f"{filename} taken from {source}")
         else:
-            print(f"No {filename} given, not included.")
+            print(f"No {filename} given or found in reports/, not included.")
 
     archive = shutil.make_archive(str(target), "zip", root_dir=target.parent, base_dir=name)
     print(f"Built from {version}\nSubmission folder: {target}\nArchive: {archive}")
@@ -156,8 +181,14 @@ def build(
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("name", help='Submission folder name, e.g. "Project Submission 2"')
-    parser.add_argument("--report", type=Path, help="Compiled report PDF")
-    parser.add_argument("--presentation", type=Path, help="Presentation PDF")
+    parser.add_argument(
+        "--report", type=Path, help="Report PDF (default: reports/evalN/report.pdf)"
+    )
+    parser.add_argument(
+        "--presentation",
+        type=Path,
+        help="Presentation PDF (default: reports/evalN/presentation.pdf)",
+    )
     parser.add_argument(
         "--allow-dirty",
         action="store_true",
