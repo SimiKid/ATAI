@@ -77,6 +77,20 @@ def parser(qa_graph) -> QuestionParser:
             "Sorry to Bother You: who directed it?",
         ),
         ("Sorry, who directed Arrival?", Approach.ANY, "who directed Arrival?"),
+        # Thanks for an earlier answer come before the next question, but a title may
+        # start with "Thank You" or "Now".
+        (
+            "Thanks for the help! Now, who directed Arrival?",
+            Approach.ANY,
+            "who directed Arrival?",
+        ),
+        ("Ok, thanks a lot! Who directed Arrival?", Approach.ANY, "Who directed Arrival?"),
+        (
+            "Thank You for Smoking: who directed it?",
+            Approach.ANY,
+            "Thank You for Smoking: who directed it?",
+        ),
+        ("Now You See Me: who directed it?", Approach.ANY, "Now You See Me: who directed it?"),
         (
             "Questionable Ethics: who directed it?",
             Approach.ANY,
@@ -438,6 +452,13 @@ def test_second_question_about_the_same_name_is_a_followup(parser):
     assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q311"), URIRef(WDT + "P57"))
     assert [(q.entity, q.predicate) for q in parsed.followups] == [
         (URIRef(WD + "Q311"), URIRef(WDT + "P577"))
+    ]
+
+
+def test_a_relation_said_twice_is_asked_once(parser):
+    parsed = parser.parse("Who directed Jaws and who composed its music?")
+    assert [(q.entity, q.predicate) for q in parsed.followups] == [
+        (URIRef(WD + "Q1405"), URIRef(WDT + "P86"))
     ]
 
 

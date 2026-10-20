@@ -31,6 +31,14 @@ def test_two_questions_get_one_sentence_each(router):
     )
 
 
+def test_a_relation_said_twice_in_the_second_question_is_answered_once(router):
+    # "composed" and "music" both name the composer.
+    assert router.answer("Who directed Jaws and who composed its music?") == (
+        "The factual answer is: Steven Spielberg (Q1404). "
+        "The factual answer is: John Williams (Q1415)."
+    )
+
+
 def test_comparison_names_the_winner(router):
     assert (
         router.answer("Which is rated higher, Lost in Translation or The Virgin Suicides?")

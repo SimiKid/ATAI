@@ -165,7 +165,8 @@ class LabelIndex:
         entities: dict[str, list[URIRef]] = {}
         aliases: dict[str, list[URIRef]] = {}
         self._predicates: dict[str, URIRef] = {}
-        genres = set(graph.objects(None, GENRE))
+        # Every entity some film is tagged with as its genre.
+        self.genres = frozenset(graph.objects(None, GENRE))
 
         for term, label in graph.subject_objects(RDFS.label):
             if not isinstance(term, URIRef):
@@ -178,7 +179,7 @@ class LabelIndex:
                 _add(entities, key, term)
                 for alias in subtitle_aliases(str(label)):
                     _add(aliases, normalize(alias), term)
-                for alias in film_aliases(key, term in genres):
+                for alias in film_aliases(key, term in self.genres):
                     _add(aliases, alias, term)
             elif term.startswith(PREDICATE_NAMESPACE):
                 self._predicates.setdefault(key, term)

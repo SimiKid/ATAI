@@ -8,9 +8,11 @@ from rdflib.query import Result
 
 from atai_agent import config
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
-from atai_agent.kg.labels import INSTANCE_OF, LabelIndex, normalize, subclasses
+from atai_agent.kg.labels import GENRE, INSTANCE_OF, LabelIndex, normalize, subclasses
 from atai_agent.nlu.question import (
+    BOX_OFFICE,
     PUBLICATION_DATE,
+    RATING,
     Comparison,
     Filter,
     Ordering,
@@ -35,6 +37,7 @@ NONE_LEFT_TEMPLATE = (
     "None of the {count} I found for {entity} ({relation}) match the rest of your question."
 )
 NO_YEAR_ANSWER_TEMPLATE = "I could not find any movie released {when} in my knowledge graph."
+NO_VALUE_TEMPLATE = "I have no {value} for {names} in my knowledge graph."
 YES_TEMPLATE = "Yes, {value} is the {relation} of {entity}."
 NO_TEMPLATE = "No, {value} is not the {relation} of {entity}."
 NO_WITH_ACTUAL_TEMPLATE = "No, {value} is not the {relation} of {entity}. It is {actual}."
@@ -43,6 +46,8 @@ HAS_TEMPLATE = "Yes, the {relation} of {entity} is {actual}."
 HAS_NOT_TEMPLATE = "No, I have no {relation} for {entity} in my knowledge graph."
 _WHEN = {"=": "in {}", "<": "before {}", ">": "after {}", "range": "between {} and {}"}
 TIMEOUT_ANSWER = "Looking this up took too long, sorry. Could you ask a more specific question?"
+# Names of the values that films are ranked by, for answers that lack them.
+_VALUE_NAMES = {RATING: "rating", BOX_OFFICE: "box office"}
 
 # One query per shape of single-hop question. ?entity and ?predicate are bound to the
 # parsed entity and predicate when the query runs.
@@ -92,18 +97,25 @@ class FactualHandler:
         """
         Name the one of two films with the earlier date, higher rating or larger gross.
 
-        Each name is taken as its most plausible candidate that has the value. None is
-        returned when a name has no such candidate, so the message can be read as an
-        ordinary question instead.
+        Each name is taken as its most plausible candidate that has the value. Many
+        films have no rating or box office, and the answer then names them. Otherwise
+        a name without the value gives None, so the message can be read as an ordinary
+        question instead.
         """
         ordering = comparison.ordering
-        keyed = []
+        keyed, missing = [], []
         for mention in comparison.mentions:
             values = ((self._value_of(entity, ordering), entity) for entity in mention.candidates)
             found = next(((value, entity) for value, entity in values if value is not None), None)
-            if found is None:
+            if found is not None:
+                keyed.append(found)
+                continue
+            film = next((entity for entity in mention.candidates if self.is_film(entity)), None)
+            if not ordering.numeric or film is None:
                 return None
-            keyed.append(found)
+            missing.append(film)
+        if missing:
+            return self._no_value(ordering, missing)
         best = (
             max(value for value, _ in keyed)
             if ordering.descending
@@ -171,7 +183,17 @@ class FactualHandler:
     def _relation_name(self, predicate: URIRef) -> str:
         return self.labels.label(predicate) or predicate.rsplit("/", 1)[-1]
 
+    def _no_value(self, ordering: Ordering, terms: list[URIRef | Literal]) -> str:
+        value = _VALUE_NAMES.get(ordering.predicate) or self._relation_name(ordering.predicate)
+        return NO_VALUE_TEMPLATE.format(value=value, names=join_answers(self._render_all(terms)))
+
     def _no_answer(self, question: ParsedQuestion) -> str:
+        ordering = question.ordering
+        if ordering is not None and ordering.numeric and ordering.predicate != question.predicate:
+            # The films were found, but none of them has the value to rank them by.
+            unranked = self._selected(question)
+            if unranked:
+                return self._no_value(ordering, unranked)
         if question.entity is None and question.year is not None:
             year = question.year
             when = _WHEN[year.comparison].format(year.year, year.last)
@@ -189,14 +211,19 @@ class FactualHandler:
 
     def lookup(self, question: ParsedQuestion) -> list[URIRef | Literal]:
         """Graph terms that answer the question: entities or literal values."""
+        terms = self._selected(question)
+        ordering = question.ordering
+        if ordering is not None and ordering.predicate != question.predicate:
+            terms = self._best_by(ordering, terms)
+        return terms
+
+    def _selected(self, question: ParsedQuestion) -> list[URIRef | Literal]:
+        """The answers that satisfy the year and the filters, before any ordering."""
         terms = self._candidates(question)
         if question.year is not None:
             terms = self._released(question.year, terms)
         for condition in question.filters:
             terms = self._apply(condition, terms)
-        ordering = question.ordering
-        if ordering is not None and ordering.predicate != question.predicate:
-            terms = self._best_by(ordering, terms)
         return terms
 
     def _candidates(self, question: ParsedQuestion) -> list[URIRef | Literal]:
@@ -269,8 +296,10 @@ class FactualHandler:
 
         A filter that touches none of the answers is ignored: it either comes from a
         name the question mentions for another reason, or it would not change a
-        negated answer anyway. A filter on a class also accepts its subclasses, so
-        "comedies" keeps the films tagged "comedy film" or "romantic comedy".
+        negated answer anyway. A genre is the exception: asked of films, it is a
+        condition on them even when none matches ("Which Dario Argento movies are
+        comedies?"). A filter on a class also accepts its subclasses, so "comedies"
+        keeps the films tagged "comedy film" or "romantic comedy".
         """
         candidates = condition.candidates or (None,)
         for candidate in candidates:
@@ -278,7 +307,33 @@ class FactualHandler:
             linked = {term for term in terms if self._linked(term, condition.predicates, targets)}
             if linked:
                 return [term for term in terms if (term in linked) != condition.negated]
+        if not condition.negated and self._is_genre_filter(condition, terms):
+            return []
         return terms
+
+    def _is_genre_filter(self, condition: Filter, terms: list[URIRef | Literal]) -> bool:
+        """
+        Whether the filter asks films for a genre: "comedies", "crime movies".
+
+        The answers only need to include films: "Which documentaries did Steven
+        Spielberg direct?" does not say "movies", so his series and franchises remain
+        among the answers.
+        """
+        if condition.predicates and GENRE not in condition.predicates:
+            return False
+        if not any(self.is_film(term) for term in terms):
+            return False
+        return any(self._is_genre(candidate) for candidate in condition.candidates)
+
+    def _is_genre(self, entity: URIRef) -> bool:
+        """Whether films are tagged with the entity, or with the film genre of its name."""
+        if entity in self.labels.genres:
+            return True
+        label = self.labels.label(entity)
+        return bool(label) and any(
+            genre in self.labels.genres
+            for genre in self.labels.entities(normalize(label) + " film")
+        )
 
     def _narrower(self, entity: URIRef) -> frozenset[URIRef]:
         """
@@ -328,7 +383,9 @@ class FactualHandler:
 
         Every answer that reaches the best value is kept: most release dates in the
         graph only give the year, so ties are common. Answers without a value to
-        order by are all returned, as nothing distinguishes them.
+        order by are all returned, as nothing distinguishes them, unless they are films
+        ranked by a rating or box office: none is then the best, and the answer says
+        that the value is missing.
         """
         keyed = []
         for term in terms:
@@ -337,6 +394,8 @@ class FactualHandler:
                 if value is not None:
                     keyed.append((value, term))
         if not keyed:
+            if ordering.numeric and terms and all(self.is_film(term) for term in terms):
+                return []
             return terms
         best = max(key for key, _ in keyed) if ordering.descending else min(key for key, _ in keyed)
         return [term for key, term in keyed if key == best]
