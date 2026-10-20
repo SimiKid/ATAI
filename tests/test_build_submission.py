@@ -32,6 +32,7 @@ def repo(tmp_path) -> Path:
         "atai_agent/__init__.py": "",
         "speakeasypy/__init__.py": "",
         "requirements.txt": "rdflib\n",
+        "docs/libraries.md": "# Libraries and models\n",
         ".gitignore": ".env\ndist/\n",
     }.items():
         (root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -53,9 +54,10 @@ def test_build_has_the_structure_required_by_the_course(repo, tmp_path):
     files = {str(p.relative_to(target)) for p in target.rglob("*") if p.is_file()}
     assert files == {
         "main.py",
+        "requirements.txt",
         "SETUP.md",
         "report.pdf",
-        "additional_files/requirements.txt",
+        "additional_files/libraries.md",
         "additional_files/VERSION",
         "additional_files/atai_agent/__init__.py",
         "additional_files/speakeasypy/__init__.py",
@@ -68,12 +70,28 @@ def test_build_includes_the_commands_to_run_the_bot(repo):
     target = build_submission.build("S", None, None, root=repo)
     setup = (target / "SETUP.md").read_text(encoding="utf-8")
     assert re.findall(r"```bash\n(.*?)\n```", setup, flags=re.DOTALL) == [
-        "pip install -r additional_files/requirements.txt",
+        "pip install -r requirements.txt",
         "python main.py",
     ]
     # The commands refer to these files relative to the submission folder.
     assert (target / "main.py").is_file()
-    assert (target / "additional_files" / "requirements.txt").is_file()
+    assert (target / "requirements.txt").is_file()
+
+
+def test_build_takes_the_documents_of_the_evaluation_it_is_named_after(repo):
+    for filename in ("report.pdf", "presentation.pdf"):
+        path = repo / "reports" / "eval2" / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"%PDF " + filename.encode())
+    git(repo, "add", ".")
+    git(repo, "commit", "-q", "-m", "documents")
+    target = build_submission.build("Project Submission 2", None, None, root=repo)
+    assert (target / "report.pdf").read_bytes() == b"%PDF report.pdf"
+    assert (target / "presentation.pdf").read_bytes() == b"%PDF presentation.pdf"
+    # A submission without a number, or of another evaluation, takes none of them.
+    for name in ("S", "Project Submission 3"):
+        target = build_submission.build(name, None, None, root=repo)
+        assert not (target / "report.pdf").exists()
 
 
 def test_build_writes_the_credentials_into_main(repo):

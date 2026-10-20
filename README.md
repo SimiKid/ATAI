@@ -81,11 +81,10 @@ Tests marked `integration` run the course sample questions against the full know
 
 ## Submission and deployment
 
-The course expects a folder with `main.py`, `report.pdf`, `presentation.pdf` and `additional_files/`. It is built from the tagged commit on `main`. The script refuses uncommitted changes, records the commit in `additional_files/VERSION` and adds a `SETUP.md` with the commands that run the bot:
+The course expects a folder with `main.py`, `requirements.txt`, `report.pdf`, `presentation.pdf` and `additional_files/`. It is built from the tagged commit on `main`, with the report and the presentation of `reports/eval2/`. The script refuses uncommitted changes, records the commit in `additional_files/VERSION` and adds a `SETUP.md` with the commands that run the bot:
 
 ```bash
-python scripts/build_submission.py "Project Submission 2" \
-    --report reports/eval2/main.pdf --presentation reports/eval2/presentation.pdf
+python scripts/build_submission.py "Project Submission 2"
 ```
 
 Details, the Nuvolos environment and a pre-submission check are in `docs/submission.md`.

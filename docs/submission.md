@@ -5,6 +5,7 @@
 ```
 Project Submission X/
 ├── main.py
+├── requirements.txt
 ├── report.pdf
 ├── presentation.pdf
 └── additional_files/
@@ -25,9 +26,10 @@ Project Submission X/
 | `SETUP.md` | written by the script: commands to install the requirements into the base environment and start the bot |
 | `additional_files/atai_agent/` | `atai_agent/` |
 | `additional_files/speakeasypy/` | `speakeasypy/` (vendored course client) |
-| `additional_files/requirements.txt` | `requirements.txt` |
+| `requirements.txt` | `requirements.txt` |
+| `additional_files/libraries.md` | `docs/libraries.md`, the libraries and models the report declares |
 | `additional_files/VERSION` | written by the script: tag and commit the build comes from |
-| `report.pdf`, `presentation.pdf` | passed with `--report` and `--presentation` |
+| `report.pdf`, `presentation.pdf` | `reports/evalN/report.pdf` and `reports/evalN/presentation.pdf` for "Project Submission N", or the files passed with `--report` and `--presentation` |
 
 The script copies the working tree, so it refuses to run while there are uncommitted changes (`--allow-dirty` overrides this for a test build, never for handing in). The bot logs the content of `VERSION` at startup.
 
@@ -40,10 +42,9 @@ The script copies the working tree, so it refuses to run while there are uncommi
    ```
 2. Build:
    ```bash
-   python scripts/build_submission.py "Project Submission 2" \
-       --report reports/eval2/main.pdf --presentation reports/eval2/presentation.pdf
+   python scripts/build_submission.py "Project Submission 2"
    ```
-   The output must start with `Built from eval-2 (...)`.
+   The output must name `reports/eval2/report.pdf` and `reports/eval2/presentation.pdf`, and say `Built from eval-2 (...)`.
 3. Run the built folder the way the course runs it, then stop it with Ctrl+C:
    ```bash
    cd "dist/Project Submission 2" && python main.py
@@ -56,7 +57,7 @@ The script copies the working tree, so it refuses to run while there are uncommi
    The zip in `dist/` is the code upload for OLAT. Both contain the bot credentials and are shared with the course only.
 6. The course starts the bot in the base Python environment of Nuvolos, so every requirement must be installed there. In the VS Code application:
    ```bash
-   pip install -r "/files/Project Submission 2/additional_files/requirements.txt"
+   pip install -r "/files/Project Submission 2/requirements.txt"
    cd "/files/Project Submission 2" && python main.py
    ```
    The bot must log in and answer a question from the human account within the 3 minutes the course allows for startup. Stop it with Ctrl+C and remove `logs/` afterwards.
