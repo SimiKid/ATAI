@@ -353,14 +353,16 @@ class FactualHandler:
 
     def render(self, term: URIRef | Literal) -> str:
         """
-        Entities by their label, literals by their value.
+        Entities as "Label (QID)", the form the course grades on; literals by their value.
 
         The answer paths drop unlabelled entities beforehand (see "_labelled"); the
-        identifier is only a last resort for callers that pass one directly.
+        bare identifier is only a last resort for callers that pass one directly.
         """
         if isinstance(term, Literal):
             return render_literal(term)
-        return self.labels.label(term) or term.rsplit("/", 1)[-1]
+        identifier = term.rsplit("/", 1)[-1]
+        label = self.labels.label(term)
+        return f"{label} ({identifier})" if label else identifier
 
     def _render_all(self, terms: list[URIRef | Literal]) -> list[str]:
         names = sorted({self.render(term) for term in terms}, key=str.casefold)

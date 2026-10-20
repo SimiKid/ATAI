@@ -1,16 +1,17 @@
 # Stage 2 sample questions for the factual approach, as published by the course on OLAT,
-# with the answers found in the course graph. They match the published answers.
-# "answers" is unordered; the course accepts the answers in any order.
+# with the answers found in the course graph. They match the published answers, with
+# the QID of every entity added as the course asks (OLAT, "Stage 2 – clarification on
+# what counts as a film"). "answers" is unordered; the course accepts any order.
 
 [[case]]
 id = "handmaiden-screenwriters"
 question = "Please answer this question with a factual approach: Who wrote the screenplay for 'The Handmaiden'?"
-answers = ["Jeong Seo-kyeong", "Park Chan-wook"]
+answers = ["Jeong Seo-kyeong (Q29906055)", "Park Chan-wook (Q315484)"]
 
 [[case]]
 id = "interstellar-countries"
 question = "Please answer this question with a factual approach: What are the countries of origin of 'Interstellar'?"
-answers = ["United States", "United Kingdom"]
+answers = ["United States (Q30)", "United Kingdom (Q145)"]
 
 [[case]]
 id = "manchester-release-date"
@@ -20,21 +21,21 @@ answers = ["2016-01-23"]
 [[case]]
 id = "coppola-earliest-movie"
 question = "Please answer this question with a factual approach: Which movie directed by 'Sofia Coppola' has the earliest release date?"
-answers = ["The Virgin Suicides"]
+answers = ["The Virgin Suicides (Q1423971)"]
 
 [[case]]
 id = "there-will-be-blood-awards"
 question = "Please answer this question with a factual approach: Which awards did the movie 'There Will Be Blood' receive?"
 answers = [
-    "Academy Award for Best Actor",
-    "Academy Award for Best Cinematography",
-    "Amanda Award for Best Foreign Feature Film",
+    "Academy Award for Best Actor (Q103916)",
+    "Academy Award for Best Cinematography (Q131520)",
+    "Amanda Award for Best Foreign Feature Film (Q17748520)",
 ]
 
 [[case]]
 id = "the-father-composer"
 question = "Please answer this question: Who is the composer of 'The Father'?"
-answers = ["Ludovico Einaudi"]
+answers = ["Ludovico Einaudi (Q83182)"]
 
 # From the question routing examples of the final evaluation.
 [[case]]
