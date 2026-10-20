@@ -1,6 +1,6 @@
 # Libraries and models
 
-Every external library and pre-trained model used by the agent must be declared in the report together with its purpose. Each one is added to the tables below when it is introduced.
+Every external library and pre-trained model used by the agent is listed below with its purpose; each one is added when it is introduced.
 
 ## Agent
 
@@ -21,3 +21,4 @@ Not part of the running agent; listed for completeness.
 |---|---|
 | pytest | Unit and regression tests |
 | ruff | Linting and formatting |
+| pre-commit | Running ruff and basic file checks before each commit |
