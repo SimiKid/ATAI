@@ -4,4 +4,4 @@
 
 - Length: 2 pages of text plus 1 page of figures and diagrams; references do not count
 - Every library used must be declared (see `docs/libraries.md`)
-- Only LaTeX sources are versioned; the compiled report (`main.pdf`) is ignored and uploaded with the submission
+- The submitted PDFs are versioned as `report.pdf` and `presentation.pdf`, which the submission build takes from here; the LaTeX build output (`main.pdf`) is ignored
