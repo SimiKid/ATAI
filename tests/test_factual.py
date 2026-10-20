@@ -482,8 +482,29 @@ def test_timeout_gives_a_polite_answer(qa_graph, labels, parser):
     assert slow.answer(parser.parse("Who directed 'Star!'?")) == TIMEOUT_ANSWER
 
 
-def test_unlabelled_entity_is_shown_by_its_id(handler):
-    assert handler.render(URIRef(WD + "Q999")) == "Q999"
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # Lost in Translation has a second award that has no label in the graph.
+        ("Which awards did Lost in Translation receive?", "The factual answer is: Golden Lion"),
+        ("How many awards did Lost in Translation receive?", "The factual answer is: 1"),
+    ],
+)
+def test_unlabelled_entities_are_never_answered(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+def test_unlabelled_entities_are_left_out_of_yes_no_answers(parser, handler):
+    yes_no = parser.parse_yes_no("Has Lost in Translation won an award?")
+    assert handler.answer_yes_no(yes_no) == (
+        "Yes, the award received of Lost in Translation is Golden Lion."
+    )
+
+
+def test_lookup_drops_unlabelled_entities(parser, handler):
+    assert handler.lookup(parser.parse("Which awards did Lost in Translation receive?")) == [
+        URIRef(WD + "Q320")
+    ]
 
 
 @pytest.mark.parametrize(

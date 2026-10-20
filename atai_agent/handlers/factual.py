@@ -138,7 +138,7 @@ class FactualHandler:
         # The name that has the relation is the one the question is about.
         for first, second in ((a, b), (b, a)):
             for predicate in question.predicates:
-                actual = list(self.graph.objects(first, predicate))
+                actual = self._labelled(self.graph.objects(first, predicate))
                 if actual:
                     return NO_WITH_ACTUAL_TEMPLATE.format(
                         value=self.render(second),
@@ -156,7 +156,7 @@ class FactualHandler:
         """ "Has Interstellar won an award?": whether the entity has any value for the relation."""
         for entity in subject.candidates:
             for predicate in predicates:
-                actual = list(self.graph.objects(entity, predicate))
+                actual = self._labelled(self.graph.objects(entity, predicate))
                 if actual:
                     return HAS_TEMPLATE.format(
                         relation=self._relation_name(predicate),
@@ -212,11 +212,26 @@ class FactualHandler:
             bindings = {"entity": question.entity, "predicate": question.predicate}
             rows = self.graph.query(self._queries[question.target], initBindings=bindings)
             terms = _first_column(rows)
+        terms = self._labelled(terms)
         if _wants_films(question):
             films = [term for term in terms if self.is_film(term)]
             if films:
                 return films
         return terms
+
+    def _labelled(self, terms) -> list[URIRef | Literal]:
+        """
+        The terms that can be named: literal values and entities with a label.
+
+        An entity without a label is left out of every answer, as the course asks, so
+        that no answer is ever a bare identifier.
+        """
+        return [
+            term
+            for term in terms
+            if isinstance(term, Literal)
+            or (isinstance(term, URIRef) and self.labels.label(term) is not None)
+        ]
 
     def _released(
         self, year: YearCondition, terms: list[URIRef | Literal]
@@ -337,7 +352,12 @@ class FactualHandler:
         return max(values) if ordering.descending else min(values)
 
     def render(self, term: URIRef | Literal) -> str:
-        """Entities by their label (or id when unlabelled), literals by their value."""
+        """
+        Entities by their label, literals by their value.
+
+        The answer paths drop unlabelled entities beforehand (see "_labelled"); the
+        identifier is only a last resort for callers that pass one directly.
+        """
         if isinstance(term, Literal):
             return render_literal(term)
         return self.labels.label(term) or term.rsplit("/", 1)[-1]

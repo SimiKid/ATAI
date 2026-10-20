@@ -89,9 +89,10 @@ wd:Q311 rdfs:label "Lost in Translation" ;
     wdt:P161 wd:Q312 ;
     wdt:P577 "2003-08-29"^^xsd:date ;
     wdt:P364 wd:Q1860, wd:Q5287 ;
-    wdt:P166 wd:Q320 ;
+    wdt:P166 wd:Q320, wd:Q321 ;
     wdt:P2142 "118685453"^^xsd:decimal ;
     ddis:rating "10.0"^^xsd:decimal .
+# wd:Q321 is an award without a label, as some awards in the course graph.
 wd:Q312 rdfs:label "Bill Murray" .
 # A title close to "the most".
 wd:Q317 rdfs:label "The Mist" ;
