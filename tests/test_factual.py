@@ -437,6 +437,12 @@ def test_a_question_for_movies_leaves_out_what_is_not_a_film(parser, handler):
     )
 
 
+def test_film_series_and_trilogies_count_as_movies_but_television_does_not(parser, handler):
+    assert handler.answer(parser.parse("Which films did Christopher Nolan direct?")) == (
+        "The factual answer is: Dunkirk, The Dark Knight trilogy, and The Prestige"
+    )
+
+
 def test_a_subclass_of_film_counts_as_a_film(parser, handler):
     # A short film is a film; the box set is still left out.
     assert handler.answer(parser.parse("Which movies did Roman Coppola direct?")) == (

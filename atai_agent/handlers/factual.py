@@ -202,8 +202,8 @@ class FactualHandler:
         """
         All answers of the triple pattern, before filters and ordering.
 
-        A question for movies is not answered with a trilogy or a series the person
-        is also credited for, as long as it has at least one film to answer with.
+        A question for movies is not answered with a television series or episode the
+        person is also credited for, as long as it has at least one film to answer with.
         """
         if question.entity is None:
             # Selected by the release year alone: every dated work is a candidate.

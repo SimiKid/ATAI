@@ -19,6 +19,8 @@ INSTANCE_OF = URIRef(PREDICATE_NAMESPACE + "P31")
 SUBCLASS_OF = URIRef(PREDICATE_NAMESPACE + "P279")
 GENRE = URIRef(PREDICATE_NAMESPACE + "P136")
 FILM = URIRef(ENTITY_NAMESPACE + "Q11424")
+FILM_SERIES = URIRef(ENTITY_NAMESPACE + "Q24856")
+FILM_TRILOGY = URIRef(ENTITY_NAMESPACE + "Q13593818")
 HUMAN = URIRef(ENTITY_NAMESPACE + "Q5")
 
 _WORD = re.compile(r"\w+")
@@ -65,12 +67,16 @@ def tokenize(text: str) -> list[Token]:
 
 def film_classes(graph: KnowledgeGraph) -> frozenset[URIRef]:
     """
-    The class of films and all its subclasses, e.g. "animated film" or "short film".
+    The classes that count as a movie in a question: film and all its subclasses, e.g.
+    "animated film" or "short film", plus film series and film trilogy with theirs.
 
     Many films in the graph are only an instance of such a subclass, so a check for
-    films has to accept the whole family, while series, episodes and trilogies stay out.
+    films has to accept the whole family. Television series and episodes stay out, as
+    the course defines a movie (OLAT, "Stage 2 – clarification on what counts as a film").
     """
-    return subclasses(graph, FILM)
+    return (
+        subclasses(graph, FILM) | subclasses(graph, FILM_SERIES) | subclasses(graph, FILM_TRILOGY)
+    )
 
 
 def subclasses(graph: KnowledgeGraph, root: URIRef) -> frozenset[URIRef]:
