@@ -6,6 +6,7 @@ from rdflib import XSD, Literal, URIRef
 from rdflib.plugins.sparql import prepareQuery
 from rdflib.query import Result
 
+from atai_agent import config
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
 from atai_agent.kg.labels import INSTANCE_OF, LabelIndex, normalize, subclasses
 from atai_agent.nlu.question import (
@@ -23,7 +24,7 @@ from atai_agent.nlu.question import (
 logger = logging.getLogger(__name__)
 
 TIME_LIMIT_SECONDS = 10.0
-MAX_ANSWERS = 100
+MAX_ANSWERS = config.MAX_ANSWERS
 
 ANSWER_TEMPLATE = "The factual answer is: {}"
 NO_ANSWER_TEMPLATE = "I could not find the {relation} of {entity} in my knowledge graph."

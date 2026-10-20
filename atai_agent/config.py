@@ -29,6 +29,9 @@ SPEAKEASY_PASSWORD = os.environ.get("SPEAKEASY_PASSWORD", "")
 # Number of messages answered in parallel across chatrooms.
 MAX_WORKERS = int(os.environ.get("ATAI_MAX_WORKERS", "8"))
 
+# Entities listed in one factual answer before the rest is summarized as "N more".
+MAX_ANSWERS = int(os.environ.get("ATAI_MAX_ANSWERS", "100"))
+
 # Seconds without any data on the event stream after which the connection is
 # considered dead and re-established.
 STREAM_IDLE_SECONDS = float(os.environ.get("ATAI_STREAM_IDLE_SECONDS", "60"))
