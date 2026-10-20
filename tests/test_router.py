@@ -21,32 +21,35 @@ def test_sparql_query_is_answered_from_the_graph(small_graph):
 def test_natural_language_question_gets_a_factual_answer(router):
     assert (
         router.answer("Who wrote the screenplay for 'The Handmaiden'?")
-        == "The factual answer is: Jeong Seo-kyeong and Park Chan-wook"
+        == "The factual answer is: Jeong Seo-kyeong (Q201) and Park Chan-wook (Q202)"
     )
 
 
 def test_two_questions_get_one_sentence_each(router):
     assert router.answer("Who directed Lost in Translation and when was it released?") == (
-        "The factual answer is: Sofia Coppola. The factual answer is: 2003-08-29."
+        "The factual answer is: Sofia Coppola (Q300). The factual answer is: 2003-08-29."
     )
 
 
 def test_comparison_names_the_winner(router):
     assert (
         router.answer("Which is rated higher, Lost in Translation or The Virgin Suicides?")
-        == "The factual answer is: Lost in Translation"
+        == "The factual answer is: Lost in Translation (Q311)"
     )
 
 
 def test_yes_no_question_is_answered_with_yes_or_no(router):
     assert (
         router.answer("Did Sofia Coppola direct 'Lost in Translation'?")
-        == "Yes, Sofia Coppola is the director of Lost in Translation."
+        == "Yes, Sofia Coppola (Q300) is the director of Lost in Translation (Q311)."
     )
 
 
 def test_unknown_name_in_a_yes_no_question_gets_the_actual_answer(router):
-    assert router.answer("Did Xyzzy direct Dunkirk?") == "The factual answer is: Christopher Nolan"
+    assert (
+        router.answer("Did Xyzzy direct Dunkirk?")
+        == "The factual answer is: Christopher Nolan (Q1400)"
+    )
 
 
 @pytest.mark.parametrize("message", ["", "   ", "Who is the director?"])

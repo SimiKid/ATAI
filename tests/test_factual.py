@@ -35,11 +35,11 @@ def handler(qa_graph, labels) -> FactualHandler:
     [
         (
             "Who wrote the screenplay for 'The Handmaiden'?",
-            "The factual answer is: Jeong Seo-kyeong and Park Chan-wook",
+            "The factual answer is: Jeong Seo-kyeong (Q201) and Park Chan-wook (Q202)",
         ),
         (
             "What are the countries of origin of 'Interstellar'?",
-            "The factual answer is: United Kingdom and United States",
+            "The factual answer is: United Kingdom (Q145) and United States (Q30)",
         ),
         (
             "When did the movie 'Manchester by the Sea' come out?",
@@ -47,15 +47,15 @@ def handler(qa_graph, labels) -> FactualHandler:
         ),
         (
             "Which movies did Sofia Coppola direct?",
-            "The factual answer is: Lost in Translation and The Virgin Suicides",
+            "The factual answer is: Lost in Translation (Q311) and The Virgin Suicides (Q310)",
         ),
         (
             "Which movie directed by 'Sofia Coppola' has the earliest release date?",
-            "The factual answer is: The Virgin Suicides",
+            "The factual answer is: The Virgin Suicides (Q310)",
         ),
         (
             "Which movie directed by 'Sofia Coppola' came out most recently?",
-            "The factual answer is: Lost in Translation",
+            "The factual answer is: Lost in Translation (Q311)",
         ),
         (
             "What user tags does 'Portrait of a Lady on Fire' have?",
@@ -65,19 +65,19 @@ def handler(qa_graph, labels) -> FactualHandler:
         ("How many movies did Dario Argento write?", "The factual answer is: 0"),
         (
             "Which movies by Sofia Coppola are not in Japanese?",
-            "The factual answer is: The Virgin Suicides",
+            "The factual answer is: The Virgin Suicides (Q310)",
         ),
         (
             "Which movies directed by Sofia Coppola are in Japanese?",
-            "The factual answer is: Lost in Translation",
+            "The factual answer is: Lost in Translation (Q311)",
         ),
         (
             "Which films by Sofia Coppola star Bill Murray?",
-            "The factual answer is: Lost in Translation",
+            "The factual answer is: Lost in Translation (Q311)",
         ),
         (
             "Which films by Sofia Coppola do not star Bill Murray?",
-            "The factual answer is: The Virgin Suicides",
+            "The factual answer is: The Virgin Suicides (Q310)",
         ),
         (
             "How many films by Sofia Coppola are in English?",
@@ -85,24 +85,24 @@ def handler(qa_graph, labels) -> FactualHandler:
         ),
         (
             "Which movie by Sofia Coppola is the highest rated?",
-            "The factual answer is: Lost in Translation",
+            "The factual answer is: Lost in Translation (Q311)",
         ),
         (
             "What is the lowest rated film of Sofia Coppola?",
-            "The factual answer is: The Virgin Suicides",
+            "The factual answer is: The Virgin Suicides (Q310)",
         ),
         (
             "Which movie by Sofia Coppola in English came out most recently?",
-            "The factual answer is: Lost in Translation",
+            "The factual answer is: Lost in Translation (Q311)",
         ),
         (
             "Which movie by Sofia Coppola that is not in Japanese is the highest rated?",
-            "The factual answer is: The Virgin Suicides",
+            "The factual answer is: The Virgin Suicides (Q310)",
         ),
         (
             # Sofia Coppola has an award herself, which must not become the question.
             "Which films by Sofia Coppola did not win an award?",
-            "The factual answer is: The Virgin Suicides",
+            "The factual answer is: The Virgin Suicides (Q310)",
         ),
         (
             "Which films by Sofia Coppola are not in English?",
@@ -119,11 +119,12 @@ def test_answers_come_from_the_graph(parser, handler, question, answer):
     [
         (
             "Which movie directed by 'Dario Argento' has the earliest release date?",
-            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+            "The factual answer is: Four Flies on Grey Velvet (Q702) and The Cat o' Nine Tails "
+            "(Q700)",
         ),
         (
             "Which movie directed by 'Dario Argento' came out most recently?",
-            "The factual answer is: Deep Red",
+            "The factual answer is: Deep Red (Q703)",
         ),
     ],
 )
@@ -137,11 +138,11 @@ def test_superlative_keeps_every_tied_answer(parser, handler, question, answer):
         # "the most" is the superlative, not a misspelled "The Mist".
         (
             "Which Sofia Coppola movie grossed the most?",
-            "The factual answer is: Lost in Translation",
+            "The factual answer is: Lost in Translation (Q311)",
         ),
         (
             "Which movie directed by Sofia Coppola earned the least?",
-            "The factual answer is: The Virgin Suicides",
+            "The factual answer is: The Virgin Suicides (Q310)",
         ),
     ],
 )
@@ -155,11 +156,15 @@ def test_superlatives_after_the_verb(parser, handler, question, answer):
         # "Last" is part of the title, not a superlative over release dates.
         ("When was the movie The Last Emperor released?", "The factual answer is: 1987-10-23"),
         ("When did the film The Last Emperor come out?", "The factual answer is: 1987-10-23"),
-        ("Who directed the movie The Last Emperor?", "The factual answer is: Bernardo Bertolucci"),
+        (
+            "Who directed the movie The Last Emperor?",
+            "The factual answer is: Bernardo Bertolucci (Q1301)",
+        ),
         # "later than 1970" is a year condition and keeps every film after it.
         (
             "Which movies directed by Dario Argento were released later than 1970?",
-            "The factual answer is: Deep Red, Four Flies on Grey Velvet, and The Cat o' Nine Tails",
+            "The factual answer is: Deep Red (Q703), Four Flies on Grey Velvet (Q702), and The "
+            "Cat o' Nine Tails (Q700)",
         ),
     ],
 )
@@ -173,23 +178,24 @@ def test_words_of_a_title_or_a_year_are_not_superlatives(parser, handler, questi
         # Plural genre names match the singular labels.
         (
             "Which movies did Dario Argento direct that are crime films?",
-            "The factual answer is: Deep Red and The Cat o' Nine Tails",
+            "The factual answer is: Deep Red (Q703) and The Cat o' Nine Tails (Q700)",
         ),
         (
             "Which films directed by Dario Argento are not crime films?",
-            "The factual answer is: Four Flies on Grey Velvet",
+            "The factual answer is: Four Flies on Grey Velvet (Q702)",
         ),
         (
             "Which movies by Dario Argento are romantic comedies?",
-            "The factual answer is: Four Flies on Grey Velvet",
+            "The factual answer is: Four Flies on Grey Velvet (Q702)",
         ),
         # "released" is the ordering, so the films are the ones the person made.
         (
             "Which Dario Argento movie was released first?",
-            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+            "The factual answer is: Four Flies on Grey Velvet (Q702) and The Cat o' Nine Tails "
+            "(Q700)",
         ),
         # Of two films called "Up", the better documented one is a short film.
-        ("Who directed Up?", "The factual answer is: Pete Docter"),
+        ("Who directed Up?", "The factual answer is: Pete Docter (Q1001)"),
     ],
 )
 def test_answers_to_questions_from_the_smoke_test(parser, handler, question, answer):
@@ -203,28 +209,28 @@ def test_answers_to_questions_from_the_smoke_test(parser, handler, question, ans
         # the relation asked for.
         (
             "Which Sofia Coppola movies did not win an award?",
-            "The factual answer is: The Virgin Suicides",
+            "The factual answer is: The Virgin Suicides (Q310)",
         ),
         (
             "Which Sofia Coppola movies star Bill Murray?",
-            "The factual answer is: Lost in Translation",
+            "The factual answer is: Lost in Translation (Q311)",
         ),
         (
             "Which Sofia Coppola films did Bill Murray star in?",
-            "The factual answer is: Lost in Translation",
+            "The factual answer is: Lost in Translation (Q311)",
         ),
         (
             "Which of Sofia Coppola's films are in Japanese?",
-            "The factual answer is: Lost in Translation",
+            "The factual answer is: Lost in Translation (Q311)",
         ),
         (
             "Which Dario Argento movies are crime films?",
-            "The factual answer is: Deep Red and The Cat o' Nine Tails",
+            "The factual answer is: Deep Red (Q703) and The Cat o' Nine Tails (Q700)",
         ),
         # "movie" belongs to the name before it, so Lost in Translation is the film asked about.
         (
             "Who starred in the Sofia Coppola movie Lost in Translation?",
-            "The factual answer is: Bill Murray",
+            "The factual answer is: Bill Murray (Q312)",
         ),
     ],
 )
@@ -238,26 +244,29 @@ def test_a_name_before_movies_names_who_made_them(parser, handler, question, ans
         # A genre covers its subgenres, also when negated.
         (
             "Which Dario Argento movies are comedies?",
-            "The factual answer is: Four Flies on Grey Velvet",
+            "The factual answer is: Four Flies on Grey Velvet (Q702)",
         ),
         (
             "Which Dario Argento movies are not comedies?",
-            "The factual answer is: Deep Red and The Cat o' Nine Tails",
+            "The factual answer is: Deep Red (Q703) and The Cat o' Nine Tails (Q700)",
         ),
         (
             "Which comedy films did Dario Argento direct?",
-            "The factual answer is: Four Flies on Grey Velvet",
+            "The factual answer is: Four Flies on Grey Velvet (Q702)",
         ),
         # Film genres are found with "movie" and without "film".
         (
             "Which crime movies did Dario Argento direct?",
-            "The factual answer is: Deep Red and The Cat o' Nine Tails",
+            "The factual answer is: Deep Red (Q703) and The Cat o' Nine Tails (Q700)",
         ),
-        ("Which documentaries did Michael Wadleigh direct?", "The factual answer is: Woodstock"),
+        (
+            "Which documentaries did Michael Wadleigh direct?",
+            "The factual answer is: Woodstock (Q1511)",
+        ),
         # "drama" also covers "drama film", which is not below it in the graph.
         (
             "Which Michael Wadleigh movies are dramas?",
-            "The factual answer is: Out of Order and Wolfen",
+            "The factual answer is: Out of Order (Q1513) and Wolfen (Q1512)",
         ),
     ],
 )
@@ -270,41 +279,50 @@ def test_genres_cover_their_subgenres(parser, handler, question, answer):
     [
         (
             "Which movies came out in 1971?",
-            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+            "The factual answer is: Four Flies on Grey Velvet (Q702) and The Cat o' Nine Tails "
+            "(Q700)",
         ),
         ("How many movies came out in 1971?", "The factual answer is: 2"),
         # A lower case word is not taken for a name: the year still selects the films.
         (
             "Which good movies came out in 1971?",
-            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+            "The factual answer is: Four Flies on Grey Velvet (Q702) and The Cat o' Nine Tails "
+            "(Q700)",
         ),
         ("Which movies were released in 1990?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 1990")),
         (
             "Which films by Dario Argento were released after 1972?",
-            "The factual answer is: Deep Red",
+            "The factual answer is: Deep Red (Q703)",
         ),
         (
             "Which movies directed by Sofia Coppola came out before 2000?",
-            "The factual answer is: The Virgin Suicides",
+            "The factual answer is: The Virgin Suicides (Q310)",
         ),
-        ("Which Dario Argento movie came out later than 1972?", "The factual answer is: Deep Red"),
+        (
+            "Which Dario Argento movie came out later than 1972?",
+            "The factual answer is: Deep Red (Q703)",
+        ),
         # The year picks the film among those of the same name.
-        ("Who directed the 1976 Up?", "The factual answer is: Russ Meyer"),
-        ("Who directed Up from 2009?", "The factual answer is: Pete Docter"),
+        ("Who directed the 1976 Up?", "The factual answer is: Russ Meyer (Q1003)"),
+        ("Who directed Up from 2009?", "The factual answer is: Pete Docter (Q1001)"),
         # A year that is the only name in the question is a title, as is a quoted one
         # or one right after "movie" or "film".
-        ("Who directed 2012?", "The factual answer is: Roland Emmerich"),
-        ("Who directed the movie 2012?", "The factual answer is: Roland Emmerich"),
-        ("Who is the director of the film '2012'?", "The factual answer is: Roland Emmerich"),
+        ("Who directed 2012?", "The factual answer is: Roland Emmerich (Q1201)"),
+        ("Who directed the movie 2012?", "The factual answer is: Roland Emmerich (Q1201)"),
+        (
+            "Who is the director of the film '2012'?",
+            "The factual answer is: Roland Emmerich (Q1201)",
+        ),
         ("Which movies came out in 2012?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 2012")),
         # Ranges of years include both ends.
         (
             "Which Dario Argento movies came out between 1972 and 1980?",
-            "The factual answer is: Deep Red",
+            "The factual answer is: Deep Red (Q703)",
         ),
         (
             "Which films did Dario Argento direct from 1970 to 1971?",
-            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+            "The factual answer is: Four Flies on Grey Velvet (Q702) and The Cat o' Nine Tails "
+            "(Q700)",
         ),
         ("How many Dario Argento movies came out in the 1960s?", "The factual answer is: 0"),
         (
@@ -322,38 +340,43 @@ def test_years_are_conditions_on_the_release_date(parser, handler, question, ans
     [
         (
             "Did Sofia Coppola direct Lost in Translation?",
-            "Yes, Sofia Coppola is the director of Lost in Translation.",
+            "Yes, Sofia Coppola (Q300) is the director of Lost in Translation (Q311).",
         ),
         (
             "Was Lost in Translation directed by Sofia Coppola?",
-            "Yes, Sofia Coppola is the director of Lost in Translation.",
+            "Yes, Sofia Coppola (Q300) is the director of Lost in Translation (Q311).",
         ),
         # No relation phrase: any link between the two names counts.
         (
             "Is Lost in Translation in Japanese?",
-            "Yes, Japanese is the original language of Lost in Translation.",
+            "Yes, Japanese (Q5287) is the original language of Lost in Translation (Q311).",
         ),
         (
             "Did Sofia Coppola direct Deep Red?",
-            "No, Sofia Coppola is not the director of Deep Red. It is Dario Argento.",
+            "No, Sofia Coppola (Q300) is not the director of Deep Red (Q703). It is Dario Argento "
+            "(Q701).",
         ),
         (
             "Is The Virgin Suicides in Japanese?",
-            NO_LINK_TEMPLATE.format(entity="The Virgin Suicides", value="Japanese"),
+            NO_LINK_TEMPLATE.format(entity="The Virgin Suicides (Q310)", value="Japanese (Q5287)"),
         ),
         (
             "Has Sofia Coppola won an award?",
-            "Yes, the award received of Sofia Coppola is Golden Lion.",
+            "Yes, the award received of Sofia Coppola (Q300) is Golden Lion (Q320).",
         ),
         (
             "Has Deep Red won an award?",
-            "No, I have no award received for Deep Red in my knowledge graph.",
+            "No, I have no award received for Deep Red (Q703) in my knowledge graph.",
         ),
         # A family name alone names the person.
-        ("Did Nolan direct Dunkirk?", "Yes, Christopher Nolan is the director of Dunkirk."),
+        (
+            "Did Nolan direct Dunkirk?",
+            "Yes, Christopher Nolan (Q1400) is the director of Dunkirk (Q1402).",
+        ),
         (
             "Did Spielberg direct Dunkirk?",
-            "No, Steven Spielberg is not the director of Dunkirk. It is Christopher Nolan.",
+            "No, Steven Spielberg (Q1404) is not the director of Dunkirk (Q1402). It is "
+            "Christopher Nolan (Q1400).",
         ),
     ],
 )
@@ -384,24 +407,25 @@ def test_other_questions_are_not_yes_no(parser, question):
     [
         (
             "Which came out first, Lost in Translation or The Virgin Suicides?",
-            "The factual answer is: The Virgin Suicides",
+            "The factual answer is: The Virgin Suicides (Q310)",
         ),
         (
             "Which is rated higher, Lost in Translation or The Virgin Suicides?",
-            "The factual answer is: Lost in Translation",
+            "The factual answer is: Lost in Translation (Q311)",
         ),
         (
             "Which is rated lower: The Virgin Suicides or Lost in Translation?",
-            "The factual answer is: The Virgin Suicides",
+            "The factual answer is: The Virgin Suicides (Q310)",
         ),
         (
             "Which came out later, Deep Red or The Cat o' Nine Tails?",
-            "The factual answer is: Deep Red",
+            "The factual answer is: Deep Red (Q703)",
         ),
         # A tie names both.
         (
             "Which is older, Four Flies on Grey Velvet or The Cat o' Nine Tails?",
-            "The factual answer is: Four Flies on Grey Velvet and The Cat o' Nine Tails",
+            "The factual answer is: Four Flies on Grey Velvet (Q702) and The Cat o' Nine Tails "
+            "(Q700)",
         ),
     ],
 )
@@ -429,24 +453,31 @@ def test_other_questions_are_not_comparisons(parser, question):
 def test_a_question_for_movies_leaves_out_what_is_not_a_film(parser, handler):
     # The Coppola Collection is directed by Sofia Coppola too, but it is a box set.
     assert handler.answer(parser.parse("Which movies did Sofia Coppola direct?")) == (
-        "The factual answer is: Lost in Translation and The Virgin Suicides"
+        "The factual answer is: Lost in Translation (Q311) and The Virgin Suicides (Q310)"
     )
     assert handler.answer(parser.parse("What did Sofia Coppola direct?")) == (
         "The factual answer is: "
-        "Lost in Translation, The Coppola Collection, and The Virgin Suicides"
+        "Lost in Translation (Q311), The Coppola Collection (Q313), and The Virgin Suicides (Q310)"
+    )
+
+
+def test_film_series_and_trilogies_count_as_movies_but_television_does_not(parser, handler):
+    assert handler.answer(parser.parse("Which films did Christopher Nolan direct?")) == (
+        "The factual answer is: Dunkirk (Q1402), The Dark Knight trilogy (Q1413), and The "
+        "Prestige (Q1403)"
     )
 
 
 def test_a_subclass_of_film_counts_as_a_film(parser, handler):
     # A short film is a film; the box set is still left out.
     assert handler.answer(parser.parse("Which movies did Roman Coppola direct?")) == (
-        "The factual answer is: A Glimpse Inside"
+        "The factual answer is: A Glimpse Inside (Q315)"
     )
 
 
 def test_non_films_are_kept_when_no_film_remains(parser, handler):
     assert handler.answer(parser.parse("Which movies did Roman Coppola write?")) == (
-        "The factual answer is: The Coppola Collection"
+        "The factual answer is: The Coppola Collection (Q313)"
     )
 
 
@@ -454,7 +485,10 @@ def test_filter_that_touches_no_answer_is_ignored(parser, handler):
     # "Manchester" names a city that no screenwriter of The Handmaiden is linked to.
     question = parser.parse("Who wrote the screenplay for 'The Handmaiden' in Manchester?")
     assert question.filters
-    assert handler.answer(question) == "The factual answer is: Jeong Seo-kyeong and Park Chan-wook"
+    assert (
+        handler.answer(question)
+        == "The factual answer is: Jeong Seo-kyeong (Q201) and Park Chan-wook (Q202)"
+    )
 
 
 def test_missing_tail_is_reported(parser, handler):
@@ -476,8 +510,32 @@ def test_timeout_gives_a_polite_answer(qa_graph, labels, parser):
     assert slow.answer(parser.parse("Who directed 'Star!'?")) == TIMEOUT_ANSWER
 
 
-def test_unlabelled_entity_is_shown_by_its_id(handler):
-    assert handler.render(URIRef(WD + "Q999")) == "Q999"
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # Lost in Translation has a second award that has no label in the graph.
+        (
+            "Which awards did Lost in Translation receive?",
+            "The factual answer is: Golden Lion (Q320)",
+        ),
+        ("How many awards did Lost in Translation receive?", "The factual answer is: 1"),
+    ],
+)
+def test_unlabelled_entities_are_never_answered(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+def test_unlabelled_entities_are_left_out_of_yes_no_answers(parser, handler):
+    yes_no = parser.parse_yes_no("Has Lost in Translation won an award?")
+    assert handler.answer_yes_no(yes_no) == (
+        "Yes, the award received of Lost in Translation (Q311) is Golden Lion (Q320)."
+    )
+
+
+def test_lookup_drops_unlabelled_entities(parser, handler):
+    assert handler.lookup(parser.parse("Which awards did Lost in Translation receive?")) == [
+        URIRef(WD + "Q320")
+    ]
 
 
 @pytest.mark.parametrize(
@@ -505,3 +563,18 @@ def test_render_literal(literal, text):
 )
 def test_join_answers_follows_the_course_format(names, text):
     assert join_answers(names) == text
+
+
+def test_every_kind_of_answer_names_the_entity_with_its_qid(parser, handler):
+    # The course grades on labels and QIDs together.
+    listed = handler.answer(parser.parse("Which movies did Sofia Coppola direct?"))
+    assert listed == (
+        "The factual answer is: Lost in Translation (Q311) and The Virgin Suicides (Q310)"
+    )
+    yes_no = handler.answer_yes_no(parser.parse_yes_no("Did Sofia Coppola direct Deep Red?"))
+    assert yes_no == (
+        "No, Sofia Coppola (Q300) is not the director of Deep Red (Q703). "
+        "It is Dario Argento (Q701)."
+    )
+    comparison = parser.parse_comparison("Which came out first, Deep Red or Dunkirk?")
+    assert handler.answer_comparison(comparison) == "The factual answer is: Deep Red (Q703)"

@@ -89,9 +89,10 @@ wd:Q311 rdfs:label "Lost in Translation" ;
     wdt:P161 wd:Q312 ;
     wdt:P577 "2003-08-29"^^xsd:date ;
     wdt:P364 wd:Q1860, wd:Q5287 ;
-    wdt:P166 wd:Q320 ;
+    wdt:P166 wd:Q320, wd:Q321 ;
     wdt:P2142 "118685453"^^xsd:decimal ;
     ddis:rating "10.0"^^xsd:decimal .
+# wd:Q321 is an award without a label, as some awards in the course graph.
 wd:Q312 rdfs:label "Bill Murray" .
 # A title close to "the most".
 wd:Q317 rdfs:label "The Mist" ;
@@ -235,6 +236,17 @@ wd:Q1403 rdfs:label "The Prestige" ;
     wdt:P57 wd:Q1400 ;
     wdt:P58 wd:Q1400, wd:Q1401 ;
     wdt:P577 "2006-10-17"^^xsd:date .
+# A film trilogy counts as a movie, as the course defines it; a television series does not.
+wd:Q13593818 rdfs:label "film trilogy" ;
+    wdt:P279 wd:Q24856 .
+wd:Q24856 rdfs:label "film series" .
+wd:Q5398426 rdfs:label "television series" .
+wd:Q1413 rdfs:label "The Dark Knight trilogy" ;
+    wdt:P31 wd:Q13593818 ;
+    wdt:P57 wd:Q1400 .
+wd:Q1414 rdfs:label "Person of Interest" ;
+    wdt:P31 wd:Q5398426 ;
+    wdt:P57 wd:Q1400 .
 wd:Q1404 rdfs:label "Steven Spielberg" ;
     wdt:P31 wd:Q5 .
 wd:Q1405 rdfs:label "Jaws" ;

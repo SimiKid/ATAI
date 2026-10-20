@@ -6,6 +6,7 @@ from rdflib import XSD, Literal, URIRef
 from rdflib.plugins.sparql import prepareQuery
 from rdflib.query import Result
 
+from atai_agent import config
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
 from atai_agent.kg.labels import INSTANCE_OF, LabelIndex, normalize, subclasses
 from atai_agent.nlu.question import (
@@ -23,7 +24,7 @@ from atai_agent.nlu.question import (
 logger = logging.getLogger(__name__)
 
 TIME_LIMIT_SECONDS = 10.0
-MAX_ANSWERS = 100
+MAX_ANSWERS = config.MAX_ANSWERS
 
 ANSWER_TEMPLATE = "The factual answer is: {}"
 NO_ANSWER_TEMPLATE = "I could not find the {relation} of {entity} in my knowledge graph."
@@ -138,7 +139,7 @@ class FactualHandler:
         # The name that has the relation is the one the question is about.
         for first, second in ((a, b), (b, a)):
             for predicate in question.predicates:
-                actual = list(self.graph.objects(first, predicate))
+                actual = self._labelled(self.graph.objects(first, predicate))
                 if actual:
                     return NO_WITH_ACTUAL_TEMPLATE.format(
                         value=self.render(second),
@@ -156,7 +157,7 @@ class FactualHandler:
         """ "Has Interstellar won an award?": whether the entity has any value for the relation."""
         for entity in subject.candidates:
             for predicate in predicates:
-                actual = list(self.graph.objects(entity, predicate))
+                actual = self._labelled(self.graph.objects(entity, predicate))
                 if actual:
                     return HAS_TEMPLATE.format(
                         relation=self._relation_name(predicate),
@@ -202,8 +203,8 @@ class FactualHandler:
         """
         All answers of the triple pattern, before filters and ordering.
 
-        A question for movies is not answered with a trilogy or a series the person
-        is also credited for, as long as it has at least one film to answer with.
+        A question for movies is not answered with a television series or episode the
+        person is also credited for, as long as it has at least one film to answer with.
         """
         if question.entity is None:
             # Selected by the release year alone: every dated work is a candidate.
@@ -212,11 +213,26 @@ class FactualHandler:
             bindings = {"entity": question.entity, "predicate": question.predicate}
             rows = self.graph.query(self._queries[question.target], initBindings=bindings)
             terms = _first_column(rows)
+        terms = self._labelled(terms)
         if _wants_films(question):
             films = [term for term in terms if self.is_film(term)]
             if films:
                 return films
         return terms
+
+    def _labelled(self, terms) -> list[URIRef | Literal]:
+        """
+        The terms that can be named: literal values and entities with a label.
+
+        An entity without a label is left out of every answer, as the course asks, so
+        that no answer is ever a bare identifier.
+        """
+        return [
+            term
+            for term in terms
+            if isinstance(term, Literal)
+            or (isinstance(term, URIRef) and self.labels.label(term) is not None)
+        ]
 
     def _released(
         self, year: YearCondition, terms: list[URIRef | Literal]
@@ -337,10 +353,17 @@ class FactualHandler:
         return max(values) if ordering.descending else min(values)
 
     def render(self, term: URIRef | Literal) -> str:
-        """Entities by their label (or id when unlabelled), literals by their value."""
+        """
+        Entities as "Label (QID)", the form the course grades on; literals by their value.
+
+        The answer paths drop unlabelled entities beforehand (see "_labelled"); the
+        bare identifier is only a last resort for callers that pass one directly.
+        """
         if isinstance(term, Literal):
             return render_literal(term)
-        return self.labels.label(term) or term.rsplit("/", 1)[-1]
+        identifier = term.rsplit("/", 1)[-1]
+        label = self.labels.label(term)
+        return f"{label} ({identifier})" if label else identifier
 
     def _render_all(self, terms: list[URIRef | Literal]) -> list[str]:
         names = sorted({self.render(term) for term in terms}, key=str.casefold)

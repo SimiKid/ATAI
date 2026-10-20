@@ -30,7 +30,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from rdflib import URIRef
+from rdflib import Literal, URIRef
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -196,18 +196,27 @@ def predicate(name: str) -> URIRef:
 
 
 def sample_facts(router: Router, count: int, rng: random.Random) -> list[tuple[str, Fact]]:
-    """Sample up to ``count`` facts per relation, with at most MAX_ANSWERS answers each."""
+    """
+    Sample up to ``count`` facts per relation, with at most MAX_ANSWERS answers each.
+
+    The expected answers are the literal values and the entities that have a label:
+    an entity without one is never part of an answer, as the course asks.
+    """
     graph, labels, factual = router.factual.graph, router.factual.labels, router.factual
     films = sorted(
         film for film in graph.subjects(INSTANCE_OF, FILM) if labels.label(film) is not None
     )
+
+    def expected_of(answers: list) -> frozenset[str]:
+        return frozenset(factual.render(answer) for answer in answers if nameable(labels, answer))
+
     facts = []
     for relation in FILM_TEMPLATES:
         pool = [film for film in films if (film, predicate(relation), None) in graph]
         for film in rng.sample(pool, min(count, len(pool))):
             answers = list(graph.objects(film, predicate(relation)))
-            if 0 < len(answers) <= MAX_ANSWERS:
-                expected = frozenset(factual.render(answer) for answer in answers)
+            expected = expected_of(answers)
+            if expected and len(answers) <= MAX_ANSWERS:
                 facts.append((relation, Fact(film, predicate(relation), Target.TAIL, expected)))
     for relation in PERSON_TEMPLATES:
         people = sorted(
@@ -215,10 +224,15 @@ def sample_facts(router: Router, count: int, rng: random.Random) -> list[tuple[s
         )
         for person in rng.sample(people, min(count, len(people))):
             answers = list(graph.subjects(predicate(relation), person))
-            if 0 < len(answers) <= MAX_ANSWERS:
-                expected = frozenset(factual.render(answer) for answer in answers)
+            expected = expected_of(answers)
+            if expected and len(answers) <= MAX_ANSWERS:
                 facts.append((relation, Fact(person, predicate(relation), Target.HEAD, expected)))
     return facts
+
+
+def nameable(labels, term) -> bool:
+    """Whether a term can appear in an answer: a literal, or an entity with a label."""
+    return isinstance(term, Literal) or labels.label(term) is not None
 
 
 def with_typo(name: str, rng: random.Random) -> str | None:
@@ -279,7 +293,7 @@ def expected_answers(router: Router, case: Case) -> frozenset[str]:
         films = [
             answer
             for answer in graph.subjects(case.fact.predicate, case.fact.entity)
-            if router.factual.is_film(answer)
+            if router.factual.is_film(answer) and nameable(router.factual.labels, answer)
         ]
         if films:
             return frozenset(router.factual.render(answer) for answer in films)
