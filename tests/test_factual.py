@@ -225,6 +225,43 @@ def test_bounds_on_the_rating_select_the_films(parser, handler, question, answer
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
+        # Dunkirk came out on 2017-07-13: "after" leaves it out, "on or after" keeps it.
+        (
+            "Which movies were released after 2017-07-13?",
+            "The factual answer is: The Father (Q100)",
+        ),
+        (
+            "Which movies came out on or after 2017-07-13?",
+            "The factual answer is: Dunkirk (Q1402) and The Father (Q100)",
+        ),
+        (
+            "Which movies were released between 1975-01-01 and 1975-06-20?",
+            "The factual answer is: Deep Red (Q703) and Jaws (Q1405)",
+        ),
+        ("Which movies were released on March 7, 1975?", "The factual answer is: Deep Red (Q703)"),
+        # A dateTime compares by its day.
+        (
+            "Which movies came out before 1971-01-02?",
+            "The factual answer is: Four Flies on Grey Velvet (Q702) and The Cat o' Nine Tails "
+            "(Q700)",
+        ),
+        (
+            "Which Dario Argento movies were not released before 1975-01-01?",
+            "The factual answer is: Deep Red (Q703)",
+        ),
+        (
+            "Which movies were released after 2030-01-01?",
+            NO_SELECTION_TEMPLATE.format(conditions="released after 2030-01-01"),
+        ),
+    ],
+)
+def test_full_dates_are_conditions_on_the_release_day(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
         # None of Dario Argento's films has a rating or a box office: listing them all
         # would read as a tie.
         (

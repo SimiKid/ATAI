@@ -10,6 +10,7 @@ to the factual and embedding handlers, which share this parser.
 import operator
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from enum import Enum
 
 from rdflib import URIRef
@@ -185,6 +186,64 @@ _CONDITION_LEAD = frozenset(
     }
 )
 
+# Full dates, with the meaning of each group: 2027-03-01, 2027/03/01, 01.03.2027,
+# March 1, 2027 and 1st of March 2027. Slashes with the year last are left out, as
+# 03/01/2027 is the 3rd of January in one convention and the 1st of March in another.
+_MONTHS = {
+    name: number
+    for number, names in enumerate(
+        (
+            ("january", "jan"),
+            ("february", "feb"),
+            ("march", "mar"),
+            ("april", "apr"),
+            ("may",),
+            ("june", "jun"),
+            ("july", "jul"),
+            ("august", "aug"),
+            ("september", "sep", "sept"),
+            ("october", "oct"),
+            ("november", "nov"),
+            ("december", "dec"),
+        ),
+        start=1,
+    )
+    for name in names
+}
+_MONTH = "|".join(sorted(_MONTHS, key=len, reverse=True))
+_ORDINAL = r"(?:st|nd|rd|th)?"
+_DATE_FORMATS = (
+    (re.compile(r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b"), ("year", "month", "day")),
+    (re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b"), ("day", "month", "year")),
+    (
+        re.compile(rf"\b({_MONTH})\.?\s+(\d{{1,2}}){_ORDINAL},?\s+(\d{{4}})\b", re.IGNORECASE),
+        ("month", "day", "year"),
+    ),
+    (
+        re.compile(
+            rf"\b(\d{{1,2}}){_ORDINAL}\s+(?:of\s+)?({_MONTH})\.?,?\s+(\d{{4}})\b", re.IGNORECASE
+        ),
+        ("day", "month", "year"),
+    ),
+)
+# The words before a date and the comparison they set, longest first.
+_DATE_COMPARISONS = (
+    (("on", "or", "after"), ">="),
+    (("on", "or", "before"), "<="),
+    (("prior", "to"), "<"),
+    (("earlier", "than"), "<"),
+    (("later", "than"), ">"),
+    (("after",), ">"),
+    (("following",), ">"),
+    (("since",), ">="),
+    (("from",), ">="),
+    (("before",), "<"),
+    (("until",), "<="),
+    (("till",), "<="),
+    (("on",), "="),
+    (("in",), "="),
+)
+
 
 class Approach(Enum):
     """Answering approach requested by the question."""
@@ -262,7 +321,7 @@ _NEGATED = {"<": ">=", "<=": ">", ">": "<=", ">=": "<", "=": "!=", "!=": "="}
 class ValueCondition:
     """
     A bound the answers' value of a predicate must respect: "a rating above 8", "not
-    rated below 9.9".
+    rated below 9.9", "released after 2027-03-01".
 
     A numeric bound compares numbers. A date bound is written "YYYY-MM-DD" and compares
     the day of each date, as these strings sort in the order of the dates they write.
@@ -554,38 +613,120 @@ def find_thresholds(
     The bounds a question sets on values, the positions of the words expressing them,
     and the positions of the negations that reverse them.
 
-    The bounds are read from the text, since the tokenizer splits "9.9" into two words;
-    those words are the number and never a name, such as the film "9". A negation right
-    before a bound, with only articles and verbs in between, reverses it: "did not have
-    a user rating below 9.9" asks for a rating of 9.9 or more. Positions in "exclude"
-    belong to a quoted title and are left alone.
+    The bounds are read from the text, since the tokenizer splits "9.9" and "2027-03-01"
+    into several words; those words are the number or the date, and never a name, such
+    as the film "9". A negation right before a bound, with only articles and verbs in
+    between, reverses it: "did not have a user rating below 9.9" asks for a rating of
+    9.9 or more. A range of dates is left as it is, as its reverse is not one bound.
+    Positions in "exclude" belong to a quoted title and are left alone.
     """
     words = [token.text for token in tokens]
     conditions: list[ValueCondition] = []
     positions: set[int] = set()
     used: set[int] = set()
+    for span, found in [*_rating_bounds(text, tokens), *_date_bounds(text, tokens, words)]:
+        if not span or span & (positions | exclude):
+            continue
+        reversing = span & negations
+        before = _negation_before(min(span), words, negations)
+        if before is not None:
+            reversing.add(before)
+        if len(found) > 1:
+            reversing = set()
+        elif len(reversing) % 2:
+            found = [found[0].negated()]
+        conditions.extend(found)
+        positions |= span
+        used |= reversing
+    return conditions, positions, used
+
+
+def _rating_bounds(text: str, tokens: list[Token]) -> list[tuple[set[int], list[ValueCondition]]]:
+    """The bounds on a rating, each with the positions of the words that express it."""
+    bounds = []
     for pattern in _RATING_THRESHOLDS:
         for found in pattern.finditer(text):
-            span = {
-                i
-                for i, token in enumerate(tokens)
-                if found.start() <= token.start and token.end <= found.end()
-            }
-            if not span or span & (positions | exclude):
+            bound = float(found.group("bound").replace(",", "."))
+            condition = ValueCondition(RATING, _rating_comparison(found), bound)
+            bounds.append((_span(tokens, found.start(), found.end()), [condition]))
+    return bounds
+
+
+def _date_bounds(
+    text: str, tokens: list[Token], words: list[str]
+) -> list[tuple[set[int], list[ValueCondition]]]:
+    """
+    The bounds on the release date, each with the positions of the words expressing it.
+
+    The words before a date set the comparison, as for a year: "after 2027-03-01",
+    "on or before March 1, 2027"; a date alone means that day. Two dates joined by
+    "between ... and" or "from ... to" bound a range, both days included.
+    """
+    dates = [(_span(tokens, start, end), day) for start, end, day in _dates(text)]
+    dates = [(span, day) for span, day in dates if span]
+    bounds = []
+    k = 0
+    while k < len(dates):
+        span, day = dates[k]
+        if k + 1 < len(dates) and _joins_range(words, span, dates[k + 1][0]):
+            later, last_day = dates[k + 1]
+            conditions = [
+                ValueCondition(PUBLICATION_DATE, ">=", day),
+                ValueCondition(PUBLICATION_DATE, "<=", last_day),
+            ]
+            bounds.append(({min(span) - 1, *range(min(span), max(later) + 1)}, conditions))
+            k += 2
+            continue
+        comparison, lead = _date_comparison(words, min(span))
+        bounds.append((span | lead, [ValueCondition(PUBLICATION_DATE, comparison, day)]))
+        k += 1
+    return bounds
+
+
+def _joins_range(words: list[str], first: set[int], second: set[int]) -> bool:
+    """Whether "between ... and" or "from ... to" make a range of two dates."""
+    start = min(first)
+    opener = words[start - 1] if start else ""
+    between = words[max(first) + 1 : min(second)]
+    if opener == "between":
+        return between == ["and"]
+    return opener == "from" and len(between) == 1 and between[0] in _RANGE_WORDS
+
+
+def _date_comparison(words: list[str], first: int) -> tuple[str, set[int]]:
+    """The comparison set by the words before a date at "first", with their positions."""
+    # "before the 1st of March 2027": an article may stand before the date.
+    start = first - 1 if first and words[first - 1] == "the" else first
+    for before, comparison in _DATE_COMPARISONS:
+        length = len(before)
+        if start >= length and tuple(words[start - length : start]) == before:
+            return comparison, set(range(start - length, first))
+    return "=", set()
+
+
+def _dates(text: str) -> list[tuple[int, int, str]]:
+    """The valid dates written in the text: their character range and the day as YYYY-MM-DD."""
+    found = []
+    for pattern, order in _DATE_FORMATS:
+        for match in pattern.finditer(text):
+            parts = dict(zip(order, match.groups(), strict=True))
+            month = parts["month"].lower().rstrip(".")
+            try:
+                day = date(
+                    int(parts["year"]),
+                    _MONTHS[month] if month in _MONTHS else int(month),
+                    int(parts["day"]),
+                )
+            except ValueError:
                 continue
-            condition = ValueCondition(
-                RATING, _rating_comparison(found), float(found.group("bound").replace(",", "."))
-            )
-            reversing = span & negations
-            before = _negation_before(min(span), words, negations)
-            if before is not None:
-                reversing.add(before)
-            if len(reversing) % 2:
-                condition = condition.negated()
-            conditions.append(condition)
-            positions |= span
-            used |= reversing
-    return conditions, positions, used
+            if not any(start < match.end() and match.start() < end for start, end, _ in found):
+                found.append((match.start(), match.end(), day.isoformat()))
+    return sorted(found)
+
+
+def _span(tokens: list[Token], start: int, end: int) -> set[int]:
+    """Positions of the tokens that lie within the character range [start, end)."""
+    return {i for i, token in enumerate(tokens) if start <= token.start and token.end <= end}
 
 
 def _rating_comparison(found: re.Match) -> str:

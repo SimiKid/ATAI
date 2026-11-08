@@ -465,6 +465,46 @@ def test_find_thresholds(text, condition):
     assert conditions == [condition]
 
 
+def released(comparison: str, day: str) -> ValueCondition:
+    return ValueCondition(PUBLICATION_DATE, comparison, day)
+
+
+@pytest.mark.parametrize(
+    ("text", "conditions"),
+    [
+        # Evaluation 2, question 14: the day counts, not only the year.
+        ("which movies were released after 2027-03-01", [released(">", "2027-03-01")]),
+        ("movies released on or after March 1, 2027", [released(">=", "2027-03-01")]),
+        ("movies released before the 1st of March 2027", [released("<", "2027-03-01")]),
+        ("movies released prior to mar. 1st, 2027", [released("<", "2027-03-01")]),
+        ("movies released on 01.03.2027", [released("=", "2027-03-01")]),
+        ("movies that came out 2027/3/1", [released("=", "2027-03-01")]),
+        (
+            "movies released between 2027-03-01 and 2027-12-31",
+            [released(">=", "2027-03-01"), released("<=", "2027-12-31")],
+        ),
+        (
+            "movies released from 1 March 2027 until 2 April 2027",
+            [released(">=", "2027-03-01"), released("<=", "2027-04-02")],
+        ),
+        ("movies not released before 2027-03-01", [released(">=", "2027-03-01")]),
+        # Not a date: the year alone is left to the year condition.
+        ("movies released after 2027-02-30", []),
+    ],
+)
+def test_find_thresholds_on_dates(text, conditions):
+    tokens = tokenize(text)
+    words = [token.text for token in tokens]
+    found, _, _ = find_thresholds(text, tokens, negation_positions(words), set())
+    assert found == conditions
+
+
+def test_a_full_date_is_not_read_as_a_year(parser):
+    parsed = parser.parse("Which movies were released after 2027-03-01?")
+    assert (parsed.entity, parsed.predicate, parsed.year) == (None, PUBLICATION_DATE, None)
+    assert parsed.thresholds == (released(">", "2027-03-01"),)
+
+
 @pytest.mark.parametrize(
     "text", ["who directed the film 9", "what is the rating of 9", "which films did not win"]
 )
