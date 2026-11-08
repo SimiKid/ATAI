@@ -8,6 +8,7 @@ import certifi
 
 from atai_agent import config
 from atai_agent.bot import Bot
+from atai_agent.llm import load_language_model
 from atai_agent.router import Router
 
 logger = logging.getLogger("atai_agent")
@@ -68,10 +69,12 @@ def main() -> None:
     logger.info("Data directory: %s", config.DATA_DIR)
     try:
         # Loaded before logging in, so the bot is only visible once it can answer.
-        router = Router()
+        # Without a language model the bot still starts, with rule-based guardrails.
+        router = Router(language_model=load_language_model())
     except FileNotFoundError as error:
         logger.error("%s", error)
         sys.exit(1)
+    router.guardrail.warm_up()
     Bot(router).run()
 
 

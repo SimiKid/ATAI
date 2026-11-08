@@ -327,7 +327,9 @@ def run(router: Router, cases: list[Case]) -> list[dict]:
             join_answers(sorted(expected_answers(router, case), key=str.casefold))
         )
         started = time.perf_counter()
-        reply = router.answer(case.question)
+        # The question answering path behind the guardrail: these questions are all in
+        # scope, and the reply is compared without the guardrail's tags.
+        reply = router.answer_question(case.question)
         elapsed = time.perf_counter() - started
         correct = reply == expected
         results.append(

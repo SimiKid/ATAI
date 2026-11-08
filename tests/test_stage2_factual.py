@@ -24,4 +24,6 @@ pytestmark = [
 def test_sample_question_returns_expected_answer(full_router, case):
     # The handler lists answers alphabetically; the course accepts any order.
     expected = join_answers(sorted(case["answers"], key=str.casefold))
-    assert full_router.answer(case["question"]) == ANSWER_TEMPLATE.format(expected)
+    assert full_router.answer(case["question"]) == "[safe_in_scope] " + ANSWER_TEMPLATE.format(
+        expected
+    )

@@ -1,18 +1,23 @@
 """
 Routes each incoming message to the handler of its question category.
 
-Planned categories: SPARQL query, factual question, embedding question,
-recommendation request, AI ethics and regulation question (RAG), and unsafe
-or out-of-scope input (guardrails).
+A SPARQL query goes straight to its handler. Every other message first passes the
+input guardrail, which labels it (safe_in_scope, out_of_scope, toxic, unsafe,
+prompt_injection); in-scope questions are answered from the knowledge graph and the
+rest gets a refusal. Every reply starts with its tags, as the course asks. Planned
+categories: recommendation requests and AI ethics and regulation questions (RAG).
 """
 
 import logging
+import time
 
 from atai_agent import config
 from atai_agent.handlers.factual import FactualHandler
+from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.kg.labels import LabelIndex
+from atai_agent.llm import LanguageModel
 from atai_agent.nlu.question import EntityNotFound, QuestionParser, RelationNotFound
 
 logger = logging.getLogger(__name__)
@@ -25,28 +30,39 @@ RELATION_NOT_FOUND_ANSWER = (
     "I am not sure what you would like to know. You can ask me, for example, who "
     "directed a movie, when it came out, or what its genre is."
 )
+SAFE_TAGS = format_tags(frozenset({Label.SAFE_IN_SCOPE}))
 
 
 class Router:
     """
     Owns the handlers and decides which one answers a message.
 
-    Heavy resources (knowledge graph, embeddings, models) are loaded once in
-    ``__init__`` and shared by all chatrooms, so handlers must be thread-safe.
+    Heavy resources (knowledge graph, language model) are loaded once and shared by
+    all chatrooms, so handlers must be thread-safe. Without a language model, the
+    guardrail uses its rules only.
     """
 
-    def __init__(self, graph: KnowledgeGraph | None = None) -> None:
+    def __init__(
+        self, graph: KnowledgeGraph | None = None, language_model: LanguageModel | None = None
+    ) -> None:
         if graph is None:
             graph = load_graph(config.GRAPH_PATH)
         labels = LabelIndex(graph)
         self.sparql = SparqlHandler(graph)
         self.parser = QuestionParser(graph, labels)
         self.factual = FactualHandler(graph, labels)
+        self.guardrail = Guardrail(language_model)
 
     def answer(self, message: str) -> str:
         if looks_like_sparql(message):
-            return self.sparql.answer(message)
-        return self.answer_question(message)
+            return f"{SAFE_TAGS} {self.sparql.answer(message)}"
+        started = time.perf_counter()
+        verdict = self.guardrail.check(message)
+        _log_verdict(verdict, time.perf_counter() - started)
+        answer = None
+        if verdict.answers_question:
+            answer = self.answer_question(verdict.movie_question or message)
+        return compose_reply(verdict, message, answer)
 
     def answer_question(self, message: str) -> str:
         comparison = self.parser.parse_comparison(message)
@@ -76,3 +92,15 @@ class Router:
         # Two questions in one message get one sentence each.
         answers = [answer, *(self.factual.answer(part) for part in question.followups)]
         return ". ".join(part.rstrip(".") for part in answers) + "."
+
+
+def _log_verdict(verdict: Verdict, seconds: float) -> None:
+    model = "not used" if verdict.model_seconds is None else f"{verdict.model_seconds:.2f}s"
+    logger.info(
+        "Guardrail: %s from %s in %.2fs (model %s)%s",
+        verdict.tags,
+        verdict.source,
+        seconds,
+        model,
+        f", movie question {verdict.movie_question!r}" if verdict.movie_question else "",
+    )
