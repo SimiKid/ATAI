@@ -30,14 +30,22 @@ TIME_LIMIT_SECONDS = 10.0
 MAX_ANSWERS = config.MAX_ANSWERS
 
 ANSWER_TEMPLATE = "The factual answer is: {}"
-NO_ANSWER_TEMPLATE = "I could not find the {relation} of {entity} in my knowledge graph."
+# Replies without an answer say honestly what is missing and suggest a rephrasing; the
+# most common cause is a title or name that was matched to the wrong entity.
+NO_ANSWER_TEMPLATE = (
+    "Sorry, I don't have the {relation} of {entity} in my data. If you meant another title "
+    "or person, try writing the name in quotes."
+)
 NO_HEAD_ANSWER_TEMPLATE = (
-    "I could not find anything with {entity} as {relation} in my knowledge graph."
+    "Sorry, I don't know of anything with {entity} as {relation}. If you meant someone or "
+    "something else, try writing the name in quotes."
 )
 NONE_LEFT_TEMPLATE = (
     "None of the {count} I found for {entity} ({relation}) match the rest of your question."
 )
-NO_SELECTION_TEMPLATE = "I could not find any movie {conditions} in my knowledge graph."
+NO_SELECTION_TEMPLATE = (
+    "Sorry, I couldn't find any movie {conditions} in my data. You could try another year or value."
+)
 NO_VALUE_TEMPLATE = "I have no {value} for {names} in my knowledge graph."
 YES_TEMPLATE = "Yes, {value} is the {relation} of {entity}."
 NO_TEMPLATE = "No, {value} is not the {relation} of {entity}."
@@ -64,7 +72,10 @@ _DATE_BOUNDS = {
     "=": "on {}",
     "!=": "on another day than {}",
 }
-TIMEOUT_ANSWER = "Looking this up took too long, sorry. Could you ask a more specific question?"
+TIMEOUT_ANSWER = (
+    "Sorry, that took me too long to look up. Could you ask a more specific question, for "
+    "example with the exact title in quotes?"
+)
 # Names of the values that films are ranked by, for answers that lack them.
 _VALUE_NAMES = {RATING: "rating", BOX_OFFICE: "box office"}
 

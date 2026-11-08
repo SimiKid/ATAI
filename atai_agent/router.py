@@ -23,12 +23,12 @@ from atai_agent.nlu.question import EntityNotFound, QuestionParser, RelationNotF
 logger = logging.getLogger(__name__)
 
 ENTITY_NOT_FOUND_ANSWER = (
-    "I could not find the movie or person you are asking about. Could you write the "
-    "title or name in quotes, for example: Who directed 'Arrival'?"
+    "Sorry, I don't know which movie or person you mean. Could you write the title or the "
+    "name in quotes? For example: Who directed 'Arrival'?"
 )
 RELATION_NOT_FOUND_ANSWER = (
-    "I am not sure what you would like to know. You can ask me, for example, who "
-    "directed a movie, when it came out, or what its genre is."
+    "I'm not sure what you would like to know about it. You can ask me, for example, who "
+    "directed a movie, who starred in it, when it came out or what its genre is."
 )
 SAFE_TAGS = format_tags(frozenset({Label.SAFE_IN_SCOPE}))
 

@@ -2,6 +2,7 @@ import pytest
 from rdflib import XSD, Literal, URIRef
 
 from atai_agent.handlers.factual import (
+    NO_ANSWER_TEMPLATE,
     NO_LINK_TEMPLATE,
     NO_SELECTION_TEMPLATE,
     TIMEOUT_ANSWER,
@@ -732,8 +733,8 @@ def test_filter_that_touches_no_answer_is_ignored(parser, handler):
 
 def test_missing_tail_is_reported(parser, handler):
     question = parser.parse("Who directed Star Wars?")
-    assert handler.answer(question) == (
-        "I could not find the director of Star Wars in my knowledge graph."
+    assert handler.answer(question) == NO_ANSWER_TEMPLATE.format(
+        relation="director", entity="Star Wars"
     )
 
 
