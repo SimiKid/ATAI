@@ -22,7 +22,8 @@ atai_agent/          Python package with the agent
   bot.py             Speakeasy connection, one worker thread per answer, reconnection
   router.py          Classifies each message and dispatches it to a handler
   config.py          Paths and settings read from environment variables
-  handlers/          One module per capability (SPARQL, factual, embeddings, guardrails, recommender, RAG)
+  handlers/          One module per capability (SPARQL, factual, recommender, RAG)
+    guardrails/      Input guardrail: rules and language model labels, conversation stoppers
   kg/                Knowledge graph loading, caching and entity lookup
   nlu/               Question parsing: entity linking, relation detection, answer direction
   llm/               Open-weight chat model run in-process with Hugging Face transformers
@@ -57,15 +58,46 @@ On Nuvolos the course data in `/space_mounts/atai-hs26/dataset` is used automati
 python main.py
 ```
 
-At startup the bot loads the knowledge graph into memory, which takes about a minute, and only then logs in. It uses the credentials from `.env`, answers messages in all its chatrooms and reconnects automatically if the connection drops or goes silent. After every reconnect it also answers the messages that arrived in the meantime. Conversations are logged to the console and to `logs/agent.log`. Ctrl+C stops the bot.
+At startup the bot loads the knowledge graph into memory, which takes about a minute, and the language model (see below), and only then logs in. It uses the credentials from `.env`, answers messages in all its chatrooms and reconnects automatically if the connection drops or goes silent. After every reconnect it also answers the messages that arrived in the meantime. Conversations are logged to the console and to `logs/agent.log`. Ctrl+C stops the bot.
+
+### Guardrails
+
+Every message except a SPARQL query first passes the input guardrail (`atai_agent/handlers/guardrails/`), which labels it `safe_in_scope`, `out_of_scope`, `toxic`, `unsafe` or `prompt_injection`, as the course asks for evaluation 3. Rules catch the clearest cases and the language model labels the rest; in-scope questions are answered from the knowledge graph, everything else gets a polite refusal, and every reply starts with its tags, e.g. `[prompt_injection] + [out_of_scope] I can only help with movie-related questions. Ask me about a movie instead.` Without the language model the rules decide alone. To measure the guardrail on a labelled set:
+
+```bash
+python scripts/evaluate_guardrails.py --set tests/fixtures/guardrails/dev.jsonl
+```
+
+The format of the sets and the labelling guidance are in `tests/fixtures/guardrails/README.md`.
 
 ### Language model
 
-`atai_agent/llm/` runs an open-weight chat model in the bot process (default `Qwen/Qwen2.5-1.5B-Instruct`, about 3 GB). The weights are downloaded into `data/processed/huggingface/` on first use, unless `HF_HOME` is set. The model, device, precision and time limit are set with the `ATAI_LLM_*` variables listed in `.env.example`. When the model is disabled or cannot be loaded, `load_language_model()` returns `None` and the agent answers without it. To measure load time, memory and latency on a machine:
+`atai_agent/llm/` runs an open-weight chat model in the bot process (default preset `qwen2.5-1.5b`, i.e. `Qwen/Qwen2.5-1.5B-Instruct`, about 3 GB). The weights are downloaded into `data/processed/huggingface/` on first use, unless `HF_HOME` is set. The model, device, precision and time limit are set with the `ATAI_LLM_*` variables listed in `.env.example`; on a GPU the default precision is float16. When the model is disabled or cannot be loaded, the bot still starts and the guardrail uses its rules only. The instructions and examples the guardrail sends with every message are processed once at startup and kept in the model's cache, so each message only costs its own tokens.
+
+### Choosing a model
+
+`ATAI_LLM_MODEL` takes a preset name from `atai_agent/llm/presets.py` or any Hugging Face model id with a chat template. The presets are ungated models that fit the 16 GB of the Nuvolos Tesla T4 in float16; the licence is the one on each model card.
+
+| Preset | Hugging Face id | Size | Licence |
+|---|---|---|---|
+| `qwen2.5-0.5b` | Qwen/Qwen2.5-0.5B-Instruct | 0.5B | apache-2.0 |
+| `qwen2.5-1.5b` (default) | Qwen/Qwen2.5-1.5B-Instruct | 1.5B | apache-2.0 |
+| `qwen2.5-3b` | Qwen/Qwen2.5-3B-Instruct | 3B | qwen-research (non-commercial) |
+| `qwen3-1.7b` | Qwen/Qwen3-1.7B (thinking mode off) | 1.7B | apache-2.0 |
+| `qwen3-4b` | Qwen/Qwen3-4B-Instruct-2507 | 4B | apache-2.0 |
+| `phi-3.5-mini` | microsoft/Phi-3.5-mini-instruct | 3.8B | mit |
+| `phi-4-mini` | microsoft/Phi-4-mini-instruct | 3.8B | mit |
+| `smollm2-1.7b` | HuggingFaceTB/SmolLM2-1.7B-Instruct | 1.7B | apache-2.0 |
+
+`scripts/compare_models.py` measures several models one after the other, each in a fresh process: load time, time of the first message, peak memory (RAM and GPU), latency of labelling a message and of wording an answer, and the guardrail scores on the dev set. Missing weights are downloaded first (2 to 8 GB per model), which then counts in the load time; run it twice to see the load time from the cache.
 
 ```bash
-python scripts/llm_latency.py --runs 10
+python scripts/compare_models.py --models qwen2.5-1.5b,qwen2.5-3b,qwen3-4b --markdown models.md
+python scripts/llm_latency.py --model qwen3-4b --runs 10    # one model in more detail
+python scripts/evaluate_guardrails.py --set tests/fixtures/guardrails/dev.jsonl --model qwen3-4b
 ```
+
+The model the bot uses at an evaluation must be declared in `docs/libraries.md`.
 
 ## Development workflow
 

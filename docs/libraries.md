@@ -16,6 +16,8 @@ Every external library and pre-trained model used by the agent is listed below w
 | transformers (with its dependencies huggingface_hub, tokenizers and safetensors) | Downloading and loading the chat model, applying its chat template and generating replies | 3 |
 | Qwen/Qwen2.5-1.5B-Instruct (Qwen team, Alibaba Cloud; Apache-2.0 licence) | Open-weight instruction-tuned chat model (1.5 billion parameters) for the guardrail labels and for wording answers | 3 |
 
+The other model presets of `atai_agent/llm/presets.py` are only loaded when `ATAI_LLM_MODEL` selects one; whichever model is used at an evaluation replaces the Qwen2.5-1.5B row above in the report.
+
 ## Development tools
 
 Not part of the running agent; listed for completeness.
