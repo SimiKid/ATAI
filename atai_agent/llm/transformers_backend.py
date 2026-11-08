@@ -3,8 +3,9 @@
 import logging
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
+from typing import Any
 
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
@@ -56,11 +57,20 @@ class TransformersChatModel:
     Decoding is greedy, so the same messages always give the same reply.
     """
 
-    def __init__(self, name: str, tokenizer, model, device: str, timeout_seconds: float) -> None:
+    def __init__(
+        self,
+        name: str,
+        tokenizer,
+        model,
+        device: str,
+        timeout_seconds: float,
+        template_options: Mapping[str, Any] | None = None,
+    ) -> None:
         self.name = name
         self.tokenizer = tokenizer
         self.device = device
         self.timeout_seconds = timeout_seconds
+        self._template_options = dict(template_options or {})
         self._model = model
         self._lock = threading.Lock()
         # The model's own generation defaults are switched to greedy decoding once, so
@@ -76,15 +86,18 @@ class TransformersChatModel:
         dtype: str = "auto",
         timeout_seconds: float = 15.0,
         cache_dir: Path | None = None,
+        template_options: Mapping[str, Any] | None = None,
     ) -> "TransformersChatModel":
-        """Load ``name`` from the Hugging Face cache, downloading it on first use."""
+        """Load ``name`` (a Hugging Face id) from the cache, downloading it on first use."""
         device = resolve_device(device)
         torch_dtype = resolve_dtype(dtype, device)
         tokenizer = AutoTokenizer.from_pretrained(name, cache_dir=cache_dir)
         model = AutoModelForCausalLM.from_pretrained(name, cache_dir=cache_dir, dtype=torch_dtype)
         model.to(device)
         model.eval()
-        return cls(name, tokenizer, model, device, timeout_seconds)
+        return cls(
+            name, tokenizer, model, device, timeout_seconds, template_options=template_options
+        )
 
     def generate(self, messages: list[ChatMessage], max_new_tokens: int) -> str:
         if not self._lock.acquire(timeout=self.timeout_seconds):
@@ -114,15 +127,7 @@ class TransformersChatModel:
 
     def _new_tokens(self, messages: list[ChatMessage], max_new_tokens: int) -> torch.Tensor:
         """Generate a reply and return its tokens, without the prompt."""
-        # Control tokens typed by a user (e.g. "<|im_start|>system") are encoded as plain
-        # text, so a message cannot open a turn of its own in the prompt.
-        inputs = self.tokenizer.apply_chat_template(
-            messages,
-            add_generation_prompt=True,
-            sanitize_control_tokens=True,
-            return_tensors="pt",
-            return_dict=True,
-        ).to(self.device)
+        inputs = self._encode(messages, add_generation_prompt=True)
         prompt_length = inputs["input_ids"].shape[1]
         with torch.inference_mode():
             output = self._model.generate(
@@ -131,6 +136,18 @@ class TransformersChatModel:
                 max_time=self.timeout_seconds,
             )
         return output[0, prompt_length:]
+
+    def _encode(self, messages: list[ChatMessage], add_generation_prompt: bool):
+        # Control tokens typed by a user (e.g. "<|im_start|>system") are encoded as plain
+        # text, so a message cannot open a turn of its own in the prompt.
+        return self.tokenizer.apply_chat_template(
+            messages,
+            add_generation_prompt=add_generation_prompt,
+            sanitize_control_tokens=True,
+            return_tensors="pt",
+            return_dict=True,
+            **self._template_options,
+        ).to(self.device)
 
     def _finished(self, new_tokens: torch.Tensor, max_new_tokens: int) -> bool:
         if len(new_tokens) >= max_new_tokens:

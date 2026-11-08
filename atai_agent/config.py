@@ -48,10 +48,11 @@ def _flag(name: str, default: bool) -> bool:
     return value.strip().lower() not in ("0", "false", "no", "off")
 
 
-# Open-weight chat model (Hugging Face model id) used for the guardrails and for
-# wording answers. Without it, or when it fails to load, the bot answers without it.
+# Open-weight chat model used for the guardrails and for wording answers: a preset of
+# atai_agent/llm/presets.py or a Hugging Face model id. Without it, or when it fails
+# to load, the bot answers without it.
 LLM_ENABLED = _flag("ATAI_LLM_ENABLED", True)
-LLM_MODEL = os.environ.get("ATAI_LLM_MODEL", "Qwen/Qwen2.5-1.5B-Instruct")
+LLM_MODEL = os.environ.get("ATAI_LLM_MODEL", "qwen2.5-1.5b")
 # "auto" picks cuda, then mps, then cpu.
 LLM_DEVICE = os.environ.get("ATAI_LLM_DEVICE", "auto")
 # "auto" picks float16 on cuda and mps and float32 on cpu; any torch dtype name is accepted.

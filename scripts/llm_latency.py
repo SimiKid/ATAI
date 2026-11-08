@@ -166,17 +166,12 @@ def main() -> None:
         elapsed = time.perf_counter() - started
         print(f"Graph loaded in {elapsed:.1f}s, RSS {current_rss_mb():.0f} MB")
 
-    from atai_agent.llm.transformers_backend import TransformersChatModel, resolve_dtype
+    from atai_agent.llm import open_model
+    from atai_agent.llm.transformers_backend import resolve_dtype
 
     started = time.perf_counter()
     # A generous time limit, so that slow configurations are measured, not cut off.
-    model = TransformersChatModel.load(
-        args.model,
-        device=args.device,
-        dtype=args.dtype,
-        timeout_seconds=300,
-        cache_dir=config.LLM_CACHE_DIR,
-    )
+    model = open_model(args.model, args.device, args.dtype, timeout_seconds=300)
     dtype = resolve_dtype(args.dtype, model.device)
     # No memory figure here: the weights are memory-mapped and only counted in the RSS
     # once they are read, so the peak RSS printed at the end is the one to use.

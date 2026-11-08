@@ -5,6 +5,7 @@ import time
 
 from atai_agent import config
 from atai_agent.llm.base import LanguageModel
+from atai_agent.llm.presets import resolve_model
 
 logger = logging.getLogger(__name__)
 
@@ -39,14 +40,27 @@ def load_language_model() -> LanguageModel | None:
     return model
 
 
-def _load_backend() -> LanguageModel:
+def open_model(name: str, device: str, dtype: str, timeout_seconds: float):
+    """
+    Load the model called ``name`` (a preset or a Hugging Face id); errors are raised.
+
+    Used by the scripts that measure models; the bot uses ``load_language_model``.
+    """
+    preset = resolve_model(name)
     # Imported here so that torch is only loaded when a model is actually used.
     from atai_agent.llm.transformers_backend import TransformersChatModel
 
     return TransformersChatModel.load(
-        config.LLM_MODEL,
-        device=config.LLM_DEVICE,
-        dtype=config.LLM_DTYPE,
-        timeout_seconds=config.LLM_TIMEOUT_SECONDS,
+        preset.model_id,
+        device=device,
+        dtype=dtype,
+        timeout_seconds=timeout_seconds,
         cache_dir=config.LLM_CACHE_DIR,
+        template_options=preset.template_options,
+    )
+
+
+def _load_backend() -> LanguageModel:
+    return open_model(
+        config.LLM_MODEL, config.LLM_DEVICE, config.LLM_DTYPE, config.LLM_TIMEOUT_SECONDS
     )

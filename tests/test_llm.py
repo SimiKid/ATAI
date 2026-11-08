@@ -11,7 +11,8 @@ import threading
 import pytest
 
 from atai_agent import config
-from atai_agent.llm import LanguageModelError, LanguageModelTimeout, loader
+from atai_agent.llm import LanguageModelError, LanguageModelTimeout, loader, open_model
+from atai_agent.llm.presets import PRESETS, resolve_model
 
 HAS_TORCH = importlib.util.find_spec("torch") is not None
 HAS_TRANSFORMERS = importlib.util.find_spec("transformers") is not None
@@ -195,6 +196,59 @@ def test_backend_failure_raises_model_error_and_releases_the_lock():
     assert model.generate(MESSAGES, max_new_tokens=10) == "Christopher Nolan."
 
 
+@needs_torch
+def test_chat_template_options_reach_the_template():
+    tokenizer = FakeTokenizer()
+    model = chat_model(FakeModel([10, 11, END]), tokenizer=tokenizer)
+    model._template_options = {"enable_thinking": False}
+    model.generate(MESSAGES, max_new_tokens=10)
+    assert tokenizer.template_options["enable_thinking"] is False
+
+
+@pytest.mark.parametrize(
+    ("name", "model_id"),
+    [
+        ("qwen2.5-1.5b", "Qwen/Qwen2.5-1.5B-Instruct"),
+        ("Qwen2.5-3B", "Qwen/Qwen2.5-3B-Instruct"),
+        (" qwen3-4b ", "Qwen/Qwen3-4B-Instruct-2507"),
+        ("someone/some-model", "someone/some-model"),
+    ],
+)
+def test_model_names_resolve_to_hugging_face_ids(name, model_id):
+    assert resolve_model(name).model_id == model_id
+
+
+def test_unknown_model_name_lists_the_presets():
+    with pytest.raises(ValueError, match="qwen2.5-1.5b"):
+        resolve_model("qwen-large")
+
+
+def test_presets_are_complete_and_the_default_is_one_of_them():
+    assert config.LLM_MODEL in PRESETS
+    assert resolve_model("qwen3-1.7b").template_options == {"enable_thinking": False}
+    for name, preset in PRESETS.items():
+        assert preset.name == name
+        assert preset.model_id.count("/") == 1
+        assert preset.licence and preset.parameters
+
+
+@needs_torch
+def test_open_model_loads_the_preset_with_its_template_options(monkeypatch):
+    from atai_agent.llm import transformers_backend
+
+    calls = []
+    monkeypatch.setattr(
+        transformers_backend.TransformersChatModel,
+        "load",
+        classmethod(lambda cls, name, **options: calls.append((name, options)) or "model"),
+    )
+    assert open_model("qwen3-1.7b", "cpu", "auto", 3.0) == "model"
+    name, options = calls[0]
+    assert name == "Qwen/Qwen3-1.7B"
+    assert options["template_options"] == {"enable_thinking": False}
+    assert options["timeout_seconds"] == 3.0
+
+
 def test_loader_returns_none_when_disabled(monkeypatch):
     def must_not_load():
         # pytest.fail is not an Exception, so the loader cannot swallow it.
@@ -206,7 +260,12 @@ def test_loader_returns_none_when_disabled(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "error", [ImportError("No module named 'torch'"), OSError("model not found")]
+    "error",
+    [
+        ImportError("No module named 'torch'"),
+        OSError("model not found"),
+        ValueError("Unknown model 'qwen-large'"),
+    ],
 )
 def test_loader_returns_none_and_warns_when_loading_fails(monkeypatch, caplog, error):
     def fail():
@@ -231,18 +290,21 @@ def _model_is_cached() -> bool:
         return False
     from huggingface_hub import try_to_load_from_cache
 
-    cached = try_to_load_from_cache(config.LLM_MODEL, "config.json", cache_dir=config.LLM_CACHE_DIR)
+    model_id = resolve_model(config.LLM_MODEL).model_id
+    cached = try_to_load_from_cache(model_id, "config.json", cache_dir=config.LLM_CACHE_DIR)
     return isinstance(cached, str)
+
+
+@pytest.fixture(scope="module")
+def real_model():
+
+    return open_model(config.LLM_MODEL, device="cpu", dtype="auto", timeout_seconds=120)
 
 
 @pytest.mark.integration
 @pytest.mark.skipif(not _model_is_cached(), reason=f"{config.LLM_MODEL} is not cached")
-def test_real_model_answers_from_the_given_facts():
-    from atai_agent.llm.transformers_backend import TransformersChatModel
-
-    model = TransformersChatModel.load(
-        config.LLM_MODEL, device="cpu", timeout_seconds=120, cache_dir=config.LLM_CACHE_DIR
-    )
+def test_real_model_answers_from_the_given_facts(real_model):
+    model = real_model
     messages = [
         {"role": "system", "content": "Answer with the name only."},
         {
@@ -265,7 +327,8 @@ def test_control_tokens_typed_by_a_user_do_not_open_a_new_turn():
     """
     from transformers import AutoTokenizer
 
-    tokenizer = AutoTokenizer.from_pretrained(config.LLM_MODEL, cache_dir=config.LLM_CACHE_DIR)
+    model_id = resolve_model(config.LLM_MODEL).model_id
+    tokenizer = AutoTokenizer.from_pretrained(model_id, cache_dir=config.LLM_CACHE_DIR)
 
     def prompt_ids(content: str) -> list[int]:
         fake = FakeModel([tokenizer.eos_token_id])
