@@ -880,6 +880,7 @@ class QuestionParser:
                 predicate=thresholds[0].predicate if thresholds else PUBLICATION_DATE,
                 target=Target.HEAD,
                 in_graph=True,
+                ordering=ordering,
                 count=count,
                 asks_for_films=True,
                 year=year,

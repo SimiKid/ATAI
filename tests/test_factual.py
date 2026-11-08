@@ -262,6 +262,31 @@ def test_full_dates_are_conditions_on_the_release_day(parser, handler, question,
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
+        (
+            "Which movie released after 2000 has the highest rating?",
+            "The factual answer is: Lost in Translation (Q311)",
+        ),
+        (
+            "Which movie with a rating above 7 came out first?",
+            "The factual answer is: The Virgin Suicides (Q310)",
+        ),
+        (
+            "Which movie with a rating above 7 has the lowest rating?",
+            "The factual answer is: 9 (Q1700)",
+        ),
+        (
+            "Which movie released after 2000-01-01 came out most recently?",
+            "The factual answer is: The Father (Q100)",
+        ),
+    ],
+)
+def test_films_selected_by_conditions_alone_keep_the_superlative(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
         # None of Dario Argento's films has a rating or a box office: listing them all
         # would read as a tie.
         (

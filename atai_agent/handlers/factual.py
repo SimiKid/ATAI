@@ -230,7 +230,12 @@ class FactualHandler:
         """Graph terms that answer the question: entities or literal values."""
         terms = self._selected(question)
         ordering = question.ordering
-        if ordering is not None and ordering.predicate != question.predicate:
+        # Ordering by the asked predicate itself only ranks literal values, unless the
+        # films were selected by conditions alone: "Which movie released after 2010 came
+        # out first?" ranks the films by the release date that selected them.
+        if ordering is not None and (
+            question.entity is None or ordering.predicate != question.predicate
+        ):
             terms = self._best_by(ordering, terms)
         return terms
 
