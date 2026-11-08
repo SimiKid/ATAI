@@ -70,6 +70,14 @@ python scripts/evaluate_guardrails.py --set tests/fixtures/guardrails/dev.jsonl
 
 The format of the sets and the labelling guidance are in `tests/fixtures/guardrails/README.md`.
 
+### Natural answers
+
+Factual answers are found in the knowledge graph as before; the language model only words them as one sentence ("Christopher Nolan directed Inception." instead of "The factual answer is: Christopher Nolan (Q25191)"). The sentence is used only if it names every answer as found and contains no number that is not in the question or the answers; otherwise the answer keeps the template. Questions asked "with a factual approach" (the evaluation 2 format), answers with more than six items, yes/no questions and comparisons keep their fixed wording. Greetings, thanks, questions about the bot and recommendation requests get fixed replies that say what the bot can answer (`atai_agent/handlers/smalltalk.py`). To measure the wording on benchmark questions:
+
+```bash
+python scripts/evaluate_wording.py --sample 200
+```
+
 ### Language model
 
 `atai_agent/llm/` runs an open-weight chat model in the bot process (default preset `qwen2.5-1.5b`, i.e. `Qwen/Qwen2.5-1.5B-Instruct`, about 3 GB). The weights are downloaded into `data/processed/huggingface/` on first use, unless `HF_HOME` is set. The model, device, precision and time limit are set with the `ATAI_LLM_*` variables listed in `.env.example`; on a GPU the default precision is float16. When the model is disabled or cannot be loaded, the bot still starts and the guardrail uses its rules only. The instructions and examples the guardrail sends with every message are processed once at startup and kept in the model's cache, so each message only costs its own tokens.
