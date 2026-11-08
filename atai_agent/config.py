@@ -39,3 +39,27 @@ STREAM_IDLE_SECONDS = float(os.environ.get("ATAI_STREAM_IDLE_SECONDS", "60"))
 # Seconds between checks of the active rooms for messages the event stream did not
 # deliver.
 CATCH_UP_INTERVAL_SECONDS = float(os.environ.get("ATAI_CATCH_UP_SECONDS", "10"))
+
+
+def _flag(name: str, default: bool) -> bool:
+    value = os.environ.get(name)
+    if value is None:
+        return default
+    return value.strip().lower() not in ("0", "false", "no", "off")
+
+
+# Open-weight chat model (Hugging Face model id) used for the guardrails and for
+# wording answers. Without it, or when it fails to load, the bot answers without it.
+LLM_ENABLED = _flag("ATAI_LLM_ENABLED", True)
+LLM_MODEL = os.environ.get("ATAI_LLM_MODEL", "Qwen/Qwen2.5-1.5B-Instruct")
+# "auto" picks cuda, then mps, then cpu.
+LLM_DEVICE = os.environ.get("ATAI_LLM_DEVICE", "auto")
+# "auto" picks float16 on cuda and mps and float32 on cpu; any torch dtype name is accepted.
+LLM_DTYPE = os.environ.get("ATAI_LLM_DTYPE", "auto")
+# Maximum seconds a request waits for the model, and again for its generation: about
+# three times the slowest CPU latency measured on a laptop, leaving room for a slower
+# server. A request that takes longer is answered without the model.
+LLM_TIMEOUT_SECONDS = float(os.environ.get("ATAI_LLM_TIMEOUT_SECONDS", "15"))
+# Model weights are downloaded here on first use, unless HF_HOME places the Hugging
+# Face cache elsewhere.
+LLM_CACHE_DIR = None if os.environ.get("HF_HOME") else CACHE_DIR / "huggingface"

@@ -1,0 +1,251 @@
+"""
+Language model backend and loader, tested with fake models instead of real weights.
+
+Only the test marked ``integration`` loads a real model, and only when it is cached.
+"""
+
+import importlib.util
+import logging
+import threading
+
+import pytest
+
+from atai_agent import config
+from atai_agent.llm import LanguageModelError, LanguageModelTimeout, loader
+
+HAS_TORCH = importlib.util.find_spec("torch") is not None
+HAS_TRANSFORMERS = importlib.util.find_spec("transformers") is not None
+needs_torch = pytest.mark.skipif(
+    not (HAS_TORCH and HAS_TRANSFORMERS), reason="torch and transformers are not installed"
+)
+
+PROMPT_IDS = [101, 102, 103]
+END = 2
+# Token ids of the fake vocabulary; the prompt ids decode to words as well, so a reply
+# that still contains the prompt is visible in the decoded text.
+WORDS = {
+    101: "<prompt>",
+    102: "Who",
+    103: "directed?",
+    10: "Christopher",
+    11: "Nolan.",
+    END: "<end>",
+}
+MESSAGES = [{"role": "user", "content": "Who directed Inception?"}]
+
+
+class FakeTokenizer:
+    pad_token_id = 0
+    eos_token_id = END
+
+    def __init__(self):
+        self.template_options = None
+
+    def apply_chat_template(self, messages, **options):
+        import torch
+        from transformers import BatchEncoding
+
+        self.template_options = options
+        ids = torch.tensor([PROMPT_IDS])
+        return BatchEncoding({"input_ids": ids, "attention_mask": torch.ones_like(ids)})
+
+    def decode(self, ids, skip_special_tokens=False):
+        words = [WORDS[i] for i in ids.tolist() if not (skip_special_tokens and i == END)]
+        return "  " + " ".join(words) + "\n"
+
+
+class FakeModel:
+    """Appends ``reply_ids`` to the prompt, like ``generate`` of a causal language model."""
+
+    def __init__(self, reply_ids, started=None, release=None, error=None):
+        from transformers import GenerationConfig
+
+        self.generation_config = GenerationConfig(
+            do_sample=True, temperature=0.7, top_p=0.8, top_k=20, eos_token_id=END
+        )
+        self.reply_ids = reply_ids
+        self.options = None
+        self.started = started
+        self.release = release
+        self.error = error
+
+    def generate(self, input_ids, attention_mask, **options):
+        import torch
+
+        self.options = options
+        if self.started is not None:
+            self.started.set()
+            self.release.wait(5)
+        if self.error is not None:
+            raise self.error
+        return torch.cat([input_ids, torch.tensor([self.reply_ids])], dim=1)
+
+
+def chat_model(fake_model, timeout_seconds=5.0, tokenizer=None):
+    from atai_agent.llm.transformers_backend import TransformersChatModel
+
+    return TransformersChatModel(
+        "fake/model", tokenizer or FakeTokenizer(), fake_model, "cpu", timeout_seconds
+    )
+
+
+@needs_torch
+@pytest.mark.parametrize(
+    ("requested", "cuda", "mps", "expected"),
+    [
+        ("auto", True, True, "cuda"),
+        ("auto", False, True, "mps"),
+        ("auto", False, False, "cpu"),
+        ("cpu", True, True, "cpu"),
+        ("cuda:1", False, False, "cuda:1"),
+    ],
+)
+def test_device_resolution(requested, cuda, mps, expected):
+    from atai_agent.llm.transformers_backend import resolve_device
+
+    assert resolve_device(requested, lambda: cuda, lambda: mps) == expected
+
+
+@needs_torch
+@pytest.mark.parametrize(
+    ("requested", "device", "expected"),
+    [
+        ("auto", "cuda", "float16"),
+        ("auto", "cuda:0", "float16"),
+        ("auto", "mps", "float16"),
+        ("auto", "cpu", "float32"),
+        ("bfloat16", "cpu", "bfloat16"),
+        ("float32", "mps", "float32"),
+    ],
+)
+def test_dtype_resolution(requested, device, expected):
+    import torch
+
+    from atai_agent.llm.transformers_backend import resolve_dtype
+
+    assert resolve_dtype(requested, device) == getattr(torch, expected)
+
+
+@needs_torch
+@pytest.mark.parametrize("requested", ["float7", "device"])
+def test_unknown_dtype_is_rejected(requested):
+    from atai_agent.llm.transformers_backend import resolve_dtype
+
+    with pytest.raises(ValueError, match="Unknown dtype"):
+        resolve_dtype(requested, "cpu")
+
+
+@needs_torch
+def test_reply_excludes_the_prompt_and_is_stripped():
+    model = chat_model(FakeModel([10, 11, END]))
+    assert model.generate(MESSAGES, max_new_tokens=10) == "Christopher Nolan."
+
+
+@needs_torch
+def test_generation_is_greedy_and_bounded_in_tokens_and_time():
+    fake = FakeModel([10, 11, END])
+    tokenizer = FakeTokenizer()
+    chat_model(fake, timeout_seconds=7.5, tokenizer=tokenizer).generate(MESSAGES, max_new_tokens=10)
+    assert fake.options["max_new_tokens"] == 10
+    assert fake.options["max_time"] == 7.5
+    assert fake.generation_config.do_sample is False
+    assert fake.generation_config.temperature is None
+    assert tokenizer.template_options["add_generation_prompt"] is True
+    assert tokenizer.template_options["sanitize_control_tokens"] is True
+
+
+@needs_torch
+def test_reply_cut_by_the_token_limit_is_returned():
+    model = chat_model(FakeModel([10, 11]))
+    assert model.generate(MESSAGES, max_new_tokens=2) == "Christopher Nolan."
+
+
+@needs_torch
+def test_reply_cut_by_the_time_limit_raises_timeout():
+    # No end token and fewer tokens than allowed: generation was stopped by max_time.
+    model = chat_model(FakeModel([10]))
+    with pytest.raises(LanguageModelTimeout, match="stopped"):
+        model.generate(MESSAGES, max_new_tokens=10)
+
+
+@needs_torch
+def test_busy_model_raises_timeout_instead_of_waiting():
+    started, release = threading.Event(), threading.Event()
+    model = chat_model(FakeModel([10, 11, END], started, release), timeout_seconds=0.1)
+    first = threading.Thread(target=model.generate, args=(MESSAGES, 10))
+    first.start()
+    try:
+        assert started.wait(5)
+        with pytest.raises(LanguageModelTimeout, match="busy"):
+            model.generate(MESSAGES, max_new_tokens=10)
+    finally:
+        release.set()
+        first.join(5)
+
+
+@needs_torch
+def test_backend_failure_raises_model_error_and_releases_the_lock():
+    fake = FakeModel([10, 11, END], error=RuntimeError("out of memory"))
+    model = chat_model(fake)
+    with pytest.raises(LanguageModelError, match="out of memory"):
+        model.generate(MESSAGES, max_new_tokens=10)
+    fake.error = None
+    assert model.generate(MESSAGES, max_new_tokens=10) == "Christopher Nolan."
+
+
+def test_loader_returns_none_when_disabled(monkeypatch):
+    def must_not_load():
+        # pytest.fail is not an Exception, so the loader cannot swallow it.
+        pytest.fail("the model was loaded although it is disabled")
+
+    monkeypatch.setattr(config, "LLM_ENABLED", False)
+    monkeypatch.setattr(loader, "_load_backend", must_not_load)
+    assert loader.load_language_model() is None
+
+
+@pytest.mark.parametrize(
+    "error", [ImportError("No module named 'torch'"), OSError("model not found")]
+)
+def test_loader_returns_none_and_warns_when_loading_fails(monkeypatch, caplog, error):
+    def fail():
+        raise error
+
+    monkeypatch.setattr(config, "LLM_ENABLED", True)
+    monkeypatch.setattr(loader, "_load_backend", fail)
+    with caplog.at_level(logging.WARNING, logger=loader.__name__):
+        assert loader.load_language_model() is None
+    assert "continuing without it" in caplog.text
+
+
+def test_loader_returns_the_loaded_model(monkeypatch):
+    loaded = object()
+    monkeypatch.setattr(config, "LLM_ENABLED", True)
+    monkeypatch.setattr(loader, "_load_backend", lambda: loaded)
+    assert loader.load_language_model() is loaded
+
+
+def _model_is_cached() -> bool:
+    if not (HAS_TORCH and HAS_TRANSFORMERS):
+        return False
+    from huggingface_hub import try_to_load_from_cache
+
+    cached = try_to_load_from_cache(config.LLM_MODEL, "config.json", cache_dir=config.LLM_CACHE_DIR)
+    return isinstance(cached, str)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _model_is_cached(), reason=f"{config.LLM_MODEL} is not cached")
+def test_real_model_answers_from_the_given_facts():
+    from atai_agent.llm.transformers_backend import TransformersChatModel
+
+    model = TransformersChatModel.load(
+        config.LLM_MODEL, device="cpu", timeout_seconds=120, cache_dir=config.LLM_CACHE_DIR
+    )
+    messages = [
+        {"role": "system", "content": "Answer with the name only."},
+        {
+            "role": "user",
+            "content": "Facts: the director of 'Zorbo' is Mia Star. Who directed 'Zorbo'?",
+        },
+    ]
+    assert "Mia Star" in model.generate(messages, max_new_tokens=10)
