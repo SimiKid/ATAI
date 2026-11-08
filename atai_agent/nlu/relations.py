@@ -120,7 +120,7 @@ _RULES = (
     _rule(r"box office|gross(?:ed)?|earn(?:ed)?", "P2142"),
     _rule(r"money|make|made", "P2142", context="how much"),
     _rule(r"mpaa?(?: film)? rating|age rating|rated", "P1657", "ddis:rating"),
-    _rule(r"ratings?", "ddis:rating"),
+    _rule(r"(?:user )?ratings?", "ddis:rating"),
     _rule(r"(?:user )?tags?|keywords?", "ddis:tag"),
     _rule(r"sequels?", "P156", subject_before=False),
     _rule(r"followed by", "P156", subject_before=True),

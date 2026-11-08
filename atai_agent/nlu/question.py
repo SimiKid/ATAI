@@ -90,21 +90,22 @@ _DATE_CONTEXT = frozenset(
     {"release", "released", "date", "came", "come", "year", "movie", "film", "older", "newer"}
 )
 # Superlatives and comparatives over a numeric value, matched on the normalized text.
+# The course calls the rating a "user rating", so "user" may stand before it.
 _VALUE_ORDERINGS = (
     (
         re.compile(
-            r"\b(?:highest|best|top|most|higher|better) ?rated\b"
+            r"\b(?:highest|best|top|most|higher|better)(?: user)? ?rated\b"
             r"|\brated (?:the )?(?:highest|best|higher|better)\b"
-            r"|\b(?:highest|best|top|higher|better) ratings?\b"
+            r"|\b(?:highest|best|top|higher|better)(?: user)? ratings?\b"
         ),
         RATING,
         True,
     ),
     (
         re.compile(
-            r"\b(?:lowest|worst|lower|worse) ?rated\b"
+            r"\b(?:lowest|worst|lower|worse)(?: user)? ?rated\b"
             r"|\brated (?:the )?(?:lowest|worst|lower|worse)\b"
-            r"|\b(?:lowest|worst|lower|worse) ratings?\b"
+            r"|\b(?:lowest|worst|lower|worse)(?: user)? ratings?\b"
         ),
         RATING,
         False,

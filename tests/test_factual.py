@@ -153,6 +153,29 @@ def test_superlatives_after_the_verb(parser, handler, question, answer):
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
+        # Evaluation 2, question 13, typo included.
+        (
+            "W4hich movie directed by 'Sofia Coppola' has the highest user rating?",
+            "The factual answer is: Lost in Translation (Q311)",
+        ),
+        (
+            "Which Sofia Coppola film has the lowest user rating?",
+            "The factual answer is: The Virgin Suicides (Q310)",
+        ),
+        (
+            "Which is the highest user rated movie by Sofia Coppola?",
+            "The factual answer is: Lost in Translation (Q311)",
+        ),
+        ("What is the user rating of The Virgin Suicides?", "The factual answer is: 7.2"),
+    ],
+)
+def test_the_rating_may_be_called_a_user_rating(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
         # None of Dario Argento's films has a rating or a box office: listing them all
         # would read as a tie.
         (

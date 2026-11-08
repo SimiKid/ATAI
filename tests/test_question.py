@@ -124,6 +124,8 @@ def test_name_before_a_colon_is_the_subject(parser):
         ("which film made the least money", Ordering(BOX_OFFICE, False, True)),
         ("which sofia coppola film is rated the highest", Ordering(RATING, True, True)),
         ("which is the highest grossing film by sofia coppola", Ordering(BOX_OFFICE, True, True)),
+        ("which film has the highest user rating", Ordering(RATING, True, True)),
+        ("which is the lowest user rated film", Ordering(RATING, False, True)),
         ("who was the first actor", None),
         ("who directed arrival", None),
     ],
