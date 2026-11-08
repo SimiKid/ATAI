@@ -1,14 +1,16 @@
 """Language model backend that runs a Hugging Face chat model inside the bot process."""
 
+import copy
 import logging
 import threading
 import time
+from collections import OrderedDict
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
+from transformers import AutoModelForCausalLM, AutoTokenizer, DynamicCache, GenerationConfig
 
 from atai_agent.llm.base import ChatMessage, LanguageModelError, LanguageModelTimeout
 
@@ -19,6 +21,9 @@ logger = logging.getLogger(__name__)
 # kept: measured with scripts/llm_latency.py on an Apple M1 Pro, bfloat16 halved the
 # memory but made the long classification prompt about 2.4 times slower.
 _AUTO_DTYPES = {"cuda": "float16", "mps": "float16", "cpu": "float32"}
+# Prompt prefixes whose attention cache is kept (the guardrail and the answer wording
+# each use one); about 75 MB each for a 1,300-token prefix in float32.
+MAX_CACHED_PREFIXES = 4
 
 
 def resolve_device(
@@ -55,6 +60,10 @@ class TransformersChatModel:
     lock, then generates for at most ``timeout_seconds``.
 
     Decoding is greedy, so the same messages always give the same reply.
+
+    Callers such as the guardrail send the same long instructions and examples with
+    every message. The attention cache of everything before the last message is
+    computed once and reused, so only the new message is processed (``cache_prefixes``).
     """
 
     def __init__(
@@ -64,15 +73,18 @@ class TransformersChatModel:
         model,
         device: str,
         timeout_seconds: float,
+        cache_prefixes: bool = True,
         template_options: Mapping[str, Any] | None = None,
     ) -> None:
         self.name = name
         self.tokenizer = tokenizer
         self.device = device
         self.timeout_seconds = timeout_seconds
+        self.cache_prefixes = cache_prefixes
         self._template_options = dict(template_options or {})
         self._model = model
         self._lock = threading.Lock()
+        self._prefix_caches: OrderedDict[tuple[int, ...], DynamicCache] = OrderedDict()
         # The model's own generation defaults are switched to greedy decoding once, so
         # each call only passes its limits.
         _make_greedy(model.generation_config, tokenizer)
@@ -129,11 +141,18 @@ class TransformersChatModel:
         """Generate a reply and return its tokens, without the prompt."""
         inputs = self._encode(messages, add_generation_prompt=True)
         prompt_length = inputs["input_ids"].shape[1]
+        options = {}
+        if self.cache_prefixes and len(messages) > 1:
+            cache = self._prefix_cache(messages[:-1], inputs["input_ids"][0])
+            if cache is not None:
+                # Generation extends the cache it is given, so it gets a copy.
+                options["past_key_values"] = copy.deepcopy(cache)
         with torch.inference_mode():
             output = self._model.generate(
                 **inputs,
                 max_new_tokens=max_new_tokens,
                 max_time=self.timeout_seconds,
+                **options,
             )
         return output[0, prompt_length:]
 
@@ -148,6 +167,34 @@ class TransformersChatModel:
             return_dict=True,
             **self._template_options,
         ).to(self.device)
+
+    def _prefix_cache(self, prefix: list[ChatMessage], prompt_ids: torch.Tensor):
+        """
+        The attention cache of the ``prefix`` messages, computed on first use.
+
+        Returns None when the prompt does not start with the tokens of the prefix
+        alone, which a chat template could cause; the prompt is then processed whole.
+        """
+        inputs = self._encode(prefix, add_generation_prompt=False)
+        key = tuple(inputs["input_ids"][0].tolist())
+        if len(key) >= len(prompt_ids) or tuple(prompt_ids[: len(key)].tolist()) != key:
+            return None
+        if key in self._prefix_caches:
+            self._prefix_caches.move_to_end(key)
+            return self._prefix_caches[key]
+        started = time.perf_counter()
+        with torch.inference_mode():
+            cache = self._model(**inputs, past_key_values=DynamicCache(), use_cache=True)
+        self._prefix_caches[key] = cache.past_key_values
+        if len(self._prefix_caches) > MAX_CACHED_PREFIXES:
+            self._prefix_caches.popitem(last=False)
+        logger.info(
+            "%s cached a prompt prefix of %d tokens in %.1fs",
+            self.name,
+            len(key),
+            time.perf_counter() - started,
+        )
+        return cache.past_key_values
 
     def _finished(self, new_tokens: torch.Tensor, max_new_tokens: int) -> bool:
         if len(new_tokens) >= max_new_tokens:

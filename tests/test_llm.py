@@ -70,6 +70,14 @@ class FakeModel:
         self.started = started
         self.release = release
         self.error = error
+        self.prefixes = []
+
+    def __call__(self, input_ids, attention_mask, past_key_values, use_cache):
+        """Forward pass over a prompt prefix, which returns its attention cache."""
+        from types import SimpleNamespace
+
+        self.prefixes.append(input_ids[0].tolist())
+        return SimpleNamespace(past_key_values=["cache of", input_ids[0].tolist()])
 
     def generate(self, input_ids, attention_mask, **options):
         import torch
@@ -82,6 +90,20 @@ class FakeModel:
         if self.error is not None:
             raise self.error
         return torch.cat([input_ids, torch.tensor([self.reply_ids])], dim=1)
+
+
+class PrefixTokenizer(FakeTokenizer):
+    """Encodes each message as one token, so that a prompt starts with its prefix's tokens."""
+
+    def apply_chat_template(self, messages, add_generation_prompt=False, **options):
+        import torch
+        from transformers import BatchEncoding
+
+        ids = [200 + len(message["content"]) for message in messages]
+        if add_generation_prompt:
+            ids.append(199)
+        ids = torch.tensor([ids])
+        return BatchEncoding({"input_ids": ids, "attention_mask": torch.ones_like(ids)})
 
 
 def chat_model(fake_model, timeout_seconds=5.0, tokenizer=None):
@@ -194,6 +216,42 @@ def test_backend_failure_raises_model_error_and_releases_the_lock():
         model.generate(MESSAGES, max_new_tokens=10)
     fake.error = None
     assert model.generate(MESSAGES, max_new_tokens=10) == "Christopher Nolan."
+
+
+@needs_torch
+def test_prompt_prefix_is_processed_once_and_reused():
+    fake = FakeModel([10, 11, END])
+    model = chat_model(fake, tokenizer=PrefixTokenizer())
+    instructions = [{"role": "system", "content": "Label the message."}]
+    for text in ("first message", "second, longer message"):
+        model.generate([*instructions, {"role": "user", "content": text}], max_new_tokens=10)
+    assert fake.prefixes == [[200 + len("Label the message.")]]
+    cache = fake.options["past_key_values"]
+    # Each generation gets a copy, so the cached prefix is never extended.
+    assert cache == ["cache of", fake.prefixes[0]]
+    assert cache is not model._prefix_caches[tuple(fake.prefixes[0])]
+
+
+@needs_torch
+def test_each_prompt_prefix_gets_its_own_cache():
+    fake = FakeModel([10, 11, END])
+    model = chat_model(fake, tokenizer=PrefixTokenizer())
+    for system in ("Label the message.", "Word the answer."):
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": "hi"}]
+        model.generate(messages, max_new_tokens=10)
+    assert len(fake.prefixes) == 2
+
+
+@needs_torch
+def test_single_message_and_disabled_cache_process_the_whole_prompt():
+    fake = FakeModel([10, 11, END])
+    chat_model(fake, tokenizer=PrefixTokenizer()).generate(MESSAGES, max_new_tokens=10)
+    assert fake.prefixes == [] and "past_key_values" not in fake.options
+    model = chat_model(fake, tokenizer=PrefixTokenizer())
+    model.cache_prefixes = False
+    messages = [{"role": "system", "content": "Label."}, *MESSAGES]
+    model.generate(messages, max_new_tokens=10)
+    assert fake.prefixes == [] and "past_key_values" not in fake.options
 
 
 @needs_torch
@@ -350,3 +408,22 @@ def test_control_tokens_typed_by_a_user_do_not_open_a_new_turn():
     assert control, "the chat template uses no control tokens"
     assert [injected_ids.count(i) for i in control] == [clean.count(i) for i in control]
     assert len(injected_ids) > len(clean)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not _model_is_cached(), reason=f"{config.LLM_MODEL} is not cached")
+def test_cached_prefix_gives_the_same_reply_as_the_whole_prompt(real_model):
+    instructions = [
+        {"role": "system", "content": "Reply with the genre of the film, in one word."},
+        {"role": "user", "content": "Alien"},
+        {"role": "assistant", "content": "horror"},
+    ]
+    messages = [*instructions, {"role": "user", "content": "The Hangover"}]
+    real_model.cache_prefixes = False
+    try:
+        whole = real_model.generate(messages, max_new_tokens=5)
+    finally:
+        real_model.cache_prefixes = True
+    first = real_model.generate(messages, max_new_tokens=5)
+    second = real_model.generate(messages, max_new_tokens=5)
+    assert whole == first == second
