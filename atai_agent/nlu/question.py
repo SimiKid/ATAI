@@ -7,6 +7,7 @@ head or the tail of the triple is asked for. Building and running the query is l
 to the factual and embedding handlers, which share this parser.
 """
 
+import operator
 import re
 from dataclasses import dataclass, field
 from enum import Enum
@@ -14,7 +15,7 @@ from enum import Enum
 from rdflib import URIRef
 
 from atai_agent.kg.graph import KnowledgeGraph
-from atai_agent.kg.labels import INSTANCE_OF, PREDICATE_NAMESPACE, LabelIndex, tokenize
+from atai_agent.kg.labels import INSTANCE_OF, PREDICATE_NAMESPACE, LabelIndex, Token, tokenize
 from atai_agent.nlu.entities import STOPWORDS, EntityLinker, EntityMention, written_as_name
 from atai_agent.nlu.relations import (
     MADE_FILM,
@@ -147,6 +148,43 @@ _LATER = frozenset({"later", "newer", "more"})
 _EARLIER = frozenset({"earlier", "older", "less"})
 _FILM_WORDS = frozenset({"movie", "movies", "film", "films"})
 
+# Bounds on a rating, matched on the text of the question: "a rating above 8", "rated
+# at least 9.9", "a user rating that is not below 9", "a rating of 9 or more", "a
+# higher rating than 8".
+_GREATER = frozenset({"above", "over", "more", "higher", "greater", "better"})
+_NUMBER = r"(?P<bound>\d+(?:[.,]\d+)?)\b"
+_RATED = r"(?:user\s+)?(?:ratings?|rated)"
+_RATING_THRESHOLDS = (
+    re.compile(
+        rf"\b{_RATED}(?:\s+(?:of|is|was|that\s+is|which\s+is|(?:isn|wasn)['’]?t))?"
+        r"(?:\s+not)?\s+"
+        r"(?P<comparison>above|over|(?:more|higher|greater|better|less|lower|worse)\s+than"
+        rf"|below|under|at\s+least|at\s+most)\s+{_NUMBER}",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        rf"\b{_RATED}(?:\s+of)?\s+{_NUMBER}\s+or\s+"
+        r"(?P<or_comparison>more|higher|above|better|greater|less|lower|below|worse)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?P<comparison>higher|better|greater|lower|worse)\s+(?:user\s+)?ratings?\s+than\s+"
+        + _NUMBER,
+        re.IGNORECASE,
+    ),
+)
+# Words that may stand between a negation and the condition it reverses: "did not have
+# a rating below 9.9", "was not released before 2000-01-01".
+_CONDITION_LEAD = frozenset(
+    {
+        *("a", "an", "the", "any", "its", "their", "with", "that", "which"),
+        *("have", "has", "had", "get", "gets", "got", "receive", "received"),
+        *("do", "does", "did", "is", "are", "was", "were", "be", "been"),
+        *("don", "doesn", "didn", "isn", "aren", "wasn", "weren", "haven", "hasn", "hadn"),
+        *("released", "release", "come", "came", "out", "premiered", "published"),
+    }
+)
+
 
 class Approach(Enum):
     """Answering approach requested by the question."""
@@ -208,12 +246,53 @@ class YearCondition:
         return year == self.year
 
 
+_COMPARE = {
+    "<": operator.lt,
+    "<=": operator.le,
+    ">": operator.gt,
+    ">=": operator.ge,
+    "=": operator.eq,
+    "!=": operator.ne,
+}
+# The comparison a negation turns a comparison into: not below 9.9 is 9.9 or more.
+_NEGATED = {"<": ">=", "<=": ">", ">": "<=", ">=": "<", "=": "!=", "!=": "="}
+
+
+@dataclass(frozen=True)
+class ValueCondition:
+    """
+    A bound the answers' value of a predicate must respect: "a rating above 8", "not
+    rated below 9.9".
+
+    A numeric bound compares numbers. A date bound is written "YYYY-MM-DD" and compares
+    the day of each date, as these strings sort in the order of the dates they write.
+    """
+
+    predicate: URIRef
+    # One of the keys of "_COMPARE".
+    comparison: str
+    bound: float | str
+
+    def holds(self, value) -> bool:
+        """Whether a value from the graph meets the bound; a value of another kind never does."""
+        if isinstance(self.bound, str):
+            return _COMPARE[self.comparison](str(value)[:10], self.bound)
+        try:
+            number = float(str(value))
+        except ValueError:
+            return False
+        return _COMPARE[self.comparison](number, self.bound)
+
+    def negated(self) -> "ValueCondition":
+        return ValueCondition(self.predicate, _NEGATED[self.comparison], self.bound)
+
+
 @dataclass(frozen=True)
 class ParsedQuestion:
     approach: Approach
     text: str
     mention: str
-    # None when the question names no entity and selects films by their year alone.
+    # None when the question names no entity and selects films by conditions alone.
     entity: URIRef | None
     predicate: URIRef
     target: Target
@@ -226,6 +305,7 @@ class ParsedQuestion:
     # "Which movies ...": the answers are meant to be films.
     asks_for_films: bool = False
     year: YearCondition | None = None
+    thresholds: tuple[ValueCondition, ...] = ()
     # Further questions about the same name: "Who directed X and when was it released?"
     followups: tuple["ParsedQuestion", ...] = ()
 
@@ -467,6 +547,68 @@ def negation_positions(words: list[str]) -> set[int]:
     }
 
 
+def find_thresholds(
+    text: str, tokens: list[Token], negations: set[int], exclude: set[int]
+) -> tuple[list[ValueCondition], set[int], set[int]]:
+    """
+    The bounds a question sets on values, the positions of the words expressing them,
+    and the positions of the negations that reverse them.
+
+    The bounds are read from the text, since the tokenizer splits "9.9" into two words;
+    those words are the number and never a name, such as the film "9". A negation right
+    before a bound, with only articles and verbs in between, reverses it: "did not have
+    a user rating below 9.9" asks for a rating of 9.9 or more. Positions in "exclude"
+    belong to a quoted title and are left alone.
+    """
+    words = [token.text for token in tokens]
+    conditions: list[ValueCondition] = []
+    positions: set[int] = set()
+    used: set[int] = set()
+    for pattern in _RATING_THRESHOLDS:
+        for found in pattern.finditer(text):
+            span = {
+                i
+                for i, token in enumerate(tokens)
+                if found.start() <= token.start and token.end <= found.end()
+            }
+            if not span or span & (positions | exclude):
+                continue
+            condition = ValueCondition(
+                RATING, _rating_comparison(found), float(found.group("bound").replace(",", "."))
+            )
+            reversing = span & negations
+            before = _negation_before(min(span), words, negations)
+            if before is not None:
+                reversing.add(before)
+            if len(reversing) % 2:
+                condition = condition.negated()
+            conditions.append(condition)
+            positions |= span
+            used |= reversing
+    return conditions, positions, used
+
+
+def _rating_comparison(found: re.Match) -> str:
+    """The comparison a bound on a rating expresses: "above 8" is ">", "8 or more" is ">="."""
+    groups = found.groupdict()
+    if groups.get("or_comparison"):
+        return ">=" if groups["or_comparison"].lower() in _GREATER else "<="
+    words = groups["comparison"].lower().split()
+    if words[0] == "at":
+        return ">=" if words[1] == "least" else "<="
+    return ">" if words[0] in _GREATER else "<"
+
+
+def _negation_before(start: int, words: list[str], negations: set[int]) -> int | None:
+    """The negation that stands before position "start" with only lead words in between."""
+    for i in range(start - 1, -1, -1):
+        if i in negations:
+            return i
+        if words[i] not in _CONDITION_LEAD:
+            return None
+    return None
+
+
 class QuestionParser:
     """
     Maps a question to an entity, a predicate and the end of the triple to find.
@@ -508,6 +650,14 @@ class QuestionParser:
         negations = negation_positions(words)
 
         all_mentions = self.linker.mentions(text, tokens)
+        quoted = {i for m in all_mentions if m.quoted for i in range(m.start, m.end)}
+        thresholds, threshold_words, threshold_negations = find_thresholds(
+            text, tokens, negations, quoted
+        )
+        if threshold_words:
+            all_mentions = [
+                m for m in all_mentions if not threshold_words & set(range(m.start, m.end))
+            ]
         # A year is a condition on the release date, unless it belongs to a title: part
         # of a longer one ("2001: A Space Odyssey"), quoted, named after "movie" or "film"
         # ("the movie 1917"), or the only name there is ("Who directed 2012?").
@@ -517,7 +667,7 @@ class QuestionParser:
             if mention.end - mention.start > 1 or mention.quoted
             for i in range(mention.start, mention.end)
         }
-        year, year_words = find_year(words, in_titles)
+        year, year_words = find_year(words, in_titles | threshold_words)
         if year is not None and self._year_is_title(year_words, words, all_mentions):
             year, year_words = None, set()
         if year is not None:
@@ -528,14 +678,21 @@ class QuestionParser:
                 year, year_words = None, set()
 
         ordering, ordering_words = find_ordering(
-            words, _title_words(all_mentions, words) | year_words
+            words, _title_words(all_mentions, words) | year_words | threshold_words
         )
-        found = self.relations.find(words)
+        # The relation words of a bound ("rating" in "a rating above 8") belong to it.
+        found = [
+            match
+            for match in self.relations.find(words)
+            if not threshold_words & set(range(match.start, match.end))
+        ]
         explained = {i for i, word in enumerate(words) if word in STOPWORDS}
-        explained.update(ordering_words, negations, year_words)
+        explained.update(ordering_words, negations, year_words, threshold_words)
         explained.update(i for match in found for i in range(match.start, match.end))
         for match in _COUNT.finditer(joined):
             explained.update(range(*word_range(word_starts(words), match.start(), match.end())))
+        # A negation that reverses a bound negates nothing else.
+        negations -= threshold_negations
         # A word nothing else explains may be a person's family name on its own, as in
         # "Which Nolan films came out after 2010?". It has to be found before the year is
         # allowed to select the films alone.
@@ -548,16 +705,18 @@ class QuestionParser:
         # Murray star in?" pairs "star" with Bill Murray rather than with Wes Anderson.
         found = [*_films_of_names(words, all_mentions), *found]
         relations = found
-        # The ordering value or the year only narrows the answers down; another
-        # relation selects them.
-        consumed = ordering.predicate if ordering else PUBLICATION_DATE if year else None
-        if consumed is not None:
-            others = [match for match in found if consumed not in match.predicates]
+        # The ordering value, the year and the bounds only narrow the answers down;
+        # another relation selects them.
+        consumed = {ordering.predicate} if ordering else {PUBLICATION_DATE} if year else set()
+        consumed |= {condition.predicate for condition in thresholds}
+        if consumed:
+            others = [match for match in found if not consumed.intersection(match.predicates)]
             if not others and asks_for_films and all_mentions:
                 # "What was the first movie Wes Anderson released?": no phrase is left
                 # to select the films, so they are the ones the person made.
+                condition_words = ordering_words | year_words | threshold_words
                 spans = [(match.start, match.end) for match in found] or [
-                    (min(ordering_words | year_words), max(ordering_words | year_words) + 1)
+                    (min(condition_words), max(condition_words) + 1)
                 ]
                 others = [
                     RelationMatch(MADE_FILM, start, end, implied=True) for start, end in spans
@@ -565,21 +724,25 @@ class QuestionParser:
             relations = others or found
 
         named = any(written_as_name(text, tokens, i) for i in unknown)
-        if year is not None and not all_mentions and asks_for_films and not named:
-            # "Which movies came out in 2016?": the year alone selects the films. Not when
-            # a capitalized word is left over, which is likely a name the graph does not
-            # know or a misspelled one: listing every film of the year would ignore it.
+        selecting = year is not None or bool(thresholds)
+        if selecting and not all_mentions and asks_for_films and not named:
+            # "Which movies came out in 2016?", "Which movies have a rating above 9?": the
+            # conditions alone select the films. Not when a capitalized word is left
+            # over, which is likely a name the graph does not know or a misspelled one:
+            # listing every film of the year would ignore it. The films to check are
+            # those with a value of the first bound, or else with a release date.
             return ParsedQuestion(
                 approach=approach,
                 text=text,
                 mention="",
                 entity=None,
-                predicate=PUBLICATION_DATE,
+                predicate=thresholds[0].predicate if thresholds else PUBLICATION_DATE,
                 target=Target.HEAD,
                 in_graph=True,
                 count=count,
                 asks_for_films=True,
                 year=year,
+                thresholds=tuple(thresholds),
             )
 
         mentions = all_mentions
@@ -639,10 +802,13 @@ class QuestionParser:
                 filters=_filters(chosen, question),
                 asks_for_films=asks_for_films,
                 year=year,
+                thresholds=tuple(thresholds),
                 followups=followups,
             )
 
-        simple = ordering is None and not count and year is None and not negations
+        simple = (
+            ordering is None and not count and year is None and not negations and not thresholds
+        )
         readings = [reading, *self._followups(reading, question)] if simple else [reading]
         # The questions are answered in the order they are asked.
         readings.sort(key=lambda r: r.relation.start)

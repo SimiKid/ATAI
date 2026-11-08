@@ -331,6 +331,14 @@ wd:Q1604 rdfs:label "Sanjuro" ;
 wd:Q1605 rdfs:label "Stray Dog" ;
     wdt:P31 wd:Q11424 ;
     wdt:P156 wd:Q1600 .
+
+# Ratings for bounds on a value: two Nolan films, one stored as a double like the
+# altered films of the course graph, and a film whose title is a number.
+wd:Q1402 ddis:rating "7.8"^^xsd:decimal .
+wd:Q1403 ddis:rating "8.5"^^xsd:double .
+wd:Q1700 rdfs:label "9" ;
+    wdt:P31 wd:Q11424 ;
+    ddis:rating "7.1"^^xsd:decimal .
 """
 
 

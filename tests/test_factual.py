@@ -3,7 +3,7 @@ from rdflib import XSD, Literal, URIRef
 
 from atai_agent.handlers.factual import (
     NO_LINK_TEMPLATE,
-    NO_YEAR_ANSWER_TEMPLATE,
+    NO_SELECTION_TEMPLATE,
     TIMEOUT_ANSWER,
     FactualHandler,
     join_answers,
@@ -170,6 +170,55 @@ def test_superlatives_after_the_verb(parser, handler, question, answer):
     ],
 )
 def test_the_rating_may_be_called_a_user_rating(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+# Ratings in the test graph: 9 (Q1700) 7.1, The Virgin Suicides 7.2, Dunkirk 7.8, The
+# Prestige 8.5 and Lost in Translation 10.0.
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # Evaluation 2, question 15: "9.9" is a bound, not the film "9".
+        (
+            "Which movies did not have a user rating below 9.9?",
+            "The factual answer is: Lost in Translation (Q311)",
+        ),
+        (
+            "Which movies have a rating above 8?",
+            "The factual answer is: Lost in Translation (Q311) and The Prestige (Q1403)",
+        ),
+        (
+            "Which films are rated at least 8.5?",
+            "The factual answer is: Lost in Translation (Q311) and The Prestige (Q1403)",
+        ),
+        (
+            "Which movies have a rating of 7.8 or less?",
+            "The factual answer is: 9 (Q1700), Dunkirk (Q1402), and The Virgin Suicides (Q310)",
+        ),
+        (
+            "Which movies have a higher rating than 9?",
+            "The factual answer is: Lost in Translation (Q311)",
+        ),
+        ("How many movies have a rating below 7,5?", "The factual answer is: 2"),
+        (
+            "Which Nolan movies have a rating higher than 8?",
+            "The factual answer is: The Prestige (Q1403)",
+        ),
+        (
+            "Which movies by Sofia Coppola didn't get a rating above 8?",
+            "The factual answer is: The Virgin Suicides (Q310)",
+        ),
+        (
+            "Which movies have a rating above 10?",
+            NO_SELECTION_TEMPLATE.format(conditions="with a rating above 10"),
+        ),
+        (
+            "Which Sofia Coppola movies are rated over 10?",
+            "None of the 2 I found for Sofia Coppola (director) match the rest of your question.",
+        ),
+    ],
+)
+def test_bounds_on_the_rating_select_the_films(parser, handler, question, answer):
     assert handler.answer(parser.parse(question)) == answer
 
 
@@ -391,7 +440,10 @@ def test_word_order_says_which_end_of_a_film_to_film_relation_is_asked(
             "The factual answer is: Four Flies on Grey Velvet (Q702) and The Cat o' Nine Tails "
             "(Q700)",
         ),
-        ("Which movies were released in 1990?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 1990")),
+        (
+            "Which movies were released in 1990?",
+            NO_SELECTION_TEMPLATE.format(conditions="released in 1990"),
+        ),
         (
             "Which films by Dario Argento were released after 1972?",
             "The factual answer is: Deep Red (Q703)",
@@ -415,7 +467,10 @@ def test_word_order_says_which_end_of_a_film_to_film_relation_is_asked(
             "Who is the director of the film '2012'?",
             "The factual answer is: Roland Emmerich (Q1201)",
         ),
-        ("Which movies came out in 2012?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 2012")),
+        (
+            "Which movies came out in 2012?",
+            NO_SELECTION_TEMPLATE.format(conditions="released in 2012"),
+        ),
         # Ranges of years include both ends.
         (
             "Which Dario Argento movies came out between 1972 and 1980?",
@@ -429,7 +484,7 @@ def test_word_order_says_which_end_of_a_film_to_film_relation_is_asked(
         ("How many Dario Argento movies came out in the 1960s?", "The factual answer is: 0"),
         (
             "Which movies came out between 1980 and 1985?",
-            NO_YEAR_ANSWER_TEMPLATE.format(when="between 1980 and 1985"),
+            NO_SELECTION_TEMPLATE.format(conditions="released between 1980 and 1985"),
         ),
     ],
 )

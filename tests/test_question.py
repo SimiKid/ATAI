@@ -1,7 +1,7 @@
 import pytest
 from rdflib import URIRef
 
-from atai_agent.kg.labels import LabelIndex
+from atai_agent.kg.labels import LabelIndex, tokenize
 from atai_agent.nlu.question import (
     BOX_OFFICE,
     PUBLICATION_DATE,
@@ -13,10 +13,13 @@ from atai_agent.nlu.question import (
     QuestionParser,
     RelationNotFound,
     Target,
+    ValueCondition,
     YearCondition,
     detect_ordering,
     find_ordering,
+    find_thresholds,
     find_year,
+    negation_positions,
     split_approach,
 )
 
@@ -436,6 +439,51 @@ def test_unknown_name_does_not_leave_the_year_alone(parser):
     # Listing every film released after 2010 would silently ignore "Xyzzy".
     with pytest.raises(EntityNotFound):
         parser.parse("Which Xyzzy films came out after 2010?")
+
+
+@pytest.mark.parametrize(
+    ("text", "condition"),
+    [
+        ("which movies have a rating above 8", ValueCondition(RATING, ">", 8.0)),
+        ("which movies are rated over 9.5", ValueCondition(RATING, ">", 9.5)),
+        ("which films have a user rating of at least 9.9", ValueCondition(RATING, ">=", 9.9)),
+        ("which films have a rating under 6,5", ValueCondition(RATING, "<", 6.5)),
+        ("which films have a rating of 9 or more", ValueCondition(RATING, ">=", 9.0)),
+        ("which films have a lower rating than 5", ValueCondition(RATING, "<", 5.0)),
+        ("films rated at most 4", ValueCondition(RATING, "<=", 4.0)),
+        # A negation before the bound, or inside it, reverses it.
+        ("which movies did not have a user rating below 9.9", ValueCondition(RATING, ">=", 9.9)),
+        ("films whose rating is not above 7", ValueCondition(RATING, "<=", 7.0)),
+        ("films whose rating isn't above 7", ValueCondition(RATING, "<=", 7.0)),
+        ("films without a rating below 8", ValueCondition(RATING, ">=", 8.0)),
+    ],
+)
+def test_find_thresholds(text, condition):
+    tokens = tokenize(text)
+    words = [token.text for token in tokens]
+    conditions, _, _ = find_thresholds(text, tokens, negation_positions(words), set())
+    assert conditions == [condition]
+
+
+@pytest.mark.parametrize(
+    "text", ["who directed the film 9", "what is the rating of 9", "which films did not win"]
+)
+def test_no_threshold_without_a_bound(text):
+    tokens = tokenize(text)
+    assert find_thresholds(text, tokens, set(), set()) == ([], set(), set())
+
+
+def test_a_bound_alone_selects_films(parser):
+    parsed = parser.parse("Which movies did not have a user rating below 9.9?")
+    assert (parsed.entity, parsed.predicate, parsed.target) == (None, RATING, Target.HEAD)
+    assert parsed.thresholds == (ValueCondition(RATING, ">=", 9.9),)
+
+
+def test_the_negation_of_a_bound_is_not_a_filter(parser):
+    parsed = parser.parse("Which films by Sofia Coppola do not have a rating below 8?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q300"), URIRef(WDT + "P57"))
+    assert parsed.thresholds == (ValueCondition(RATING, ">=", 8.0),)
+    assert parsed.filters == ()
 
 
 def test_misspelled_title_beats_a_family_name(parser):

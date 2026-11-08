@@ -18,6 +18,7 @@ from atai_agent.nlu.question import (
     Ordering,
     ParsedQuestion,
     Target,
+    ValueCondition,
     YearCondition,
     YesNoQuestion,
     release_year,
@@ -36,7 +37,7 @@ NO_HEAD_ANSWER_TEMPLATE = (
 NONE_LEFT_TEMPLATE = (
     "None of the {count} I found for {entity} ({relation}) match the rest of your question."
 )
-NO_YEAR_ANSWER_TEMPLATE = "I could not find any movie released {when} in my knowledge graph."
+NO_SELECTION_TEMPLATE = "I could not find any movie {conditions} in my knowledge graph."
 NO_VALUE_TEMPLATE = "I have no {value} for {names} in my knowledge graph."
 YES_TEMPLATE = "Yes, {value} is the {relation} of {entity}."
 NO_TEMPLATE = "No, {value} is not the {relation} of {entity}."
@@ -45,6 +46,24 @@ NO_LINK_TEMPLATE = "No, I could not find a link between {entity} and {value} in 
 HAS_TEMPLATE = "Yes, the {relation} of {entity} is {actual}."
 HAS_NOT_TEMPLATE = "No, I have no {relation} for {entity} in my knowledge graph."
 _WHEN = {"=": "in {}", "<": "before {}", ">": "after {}", "range": "between {} and {}"}
+# How a bound on a value reads in an answer: "with a rating above 9.9".
+_BOUND_PHRASES = {RATING: "with a rating {}", PUBLICATION_DATE: "released {}"}
+_NUMBER_BOUNDS = {
+    "<": "below {}",
+    "<=": "of at most {}",
+    ">": "above {}",
+    ">=": "of at least {}",
+    "=": "of {}",
+    "!=": "other than {}",
+}
+_DATE_BOUNDS = {
+    "<": "before {}",
+    "<=": "on or before {}",
+    ">": "after {}",
+    ">=": "on or after {}",
+    "=": "on {}",
+    "!=": "on another day than {}",
+}
 TIMEOUT_ANSWER = "Looking this up took too long, sorry. Could you ask a more specific question?"
 # Names of the values that films are ranked by, for answers that lack them.
 _VALUE_NAMES = {RATING: "rating", BOX_OFFICE: "box office"}
@@ -194,13 +213,11 @@ class FactualHandler:
             unranked = self._selected(question)
             if unranked:
                 return self._no_value(ordering, unranked)
-        if question.entity is None and question.year is not None:
-            year = question.year
-            when = _WHEN[year.comparison].format(year.year, year.last)
-            return NO_YEAR_ANSWER_TEMPLATE.format(when=when)
+        if question.entity is None:
+            return NO_SELECTION_TEMPLATE.format(conditions=" and ".join(_conditions(question)))
         entity = self.labels.label(question.entity) or question.mention
         relation = self.labels.label(question.predicate) or question.predicate.rsplit("/", 1)[-1]
-        if question.filters or question.year is not None:
+        if question.filters or question.year is not None or question.thresholds:
             # The filters may have removed every answer the graph has.
             unfiltered = len(self._candidates(question))
             if unfiltered:
@@ -222,6 +239,8 @@ class FactualHandler:
         terms = self._candidates(question)
         if question.year is not None:
             terms = self._released(question.year, terms)
+        for bound in question.thresholds:
+            terms = self._meeting(bound, terms)
         for condition in question.filters:
             terms = self._apply(condition, terms)
         return terms
@@ -234,8 +253,9 @@ class FactualHandler:
         person is also credited for, as long as it has at least one film to answer with.
         """
         if question.entity is None:
-            # Selected by the release year alone: every dated work is a candidate.
-            terms = list(dict.fromkeys(self.graph.subjects(PUBLICATION_DATE, None)))
+            # Selected by conditions alone: every work with a value of the predicate, a
+            # release date or a rating, is a candidate.
+            terms = list(dict.fromkeys(self.graph.subjects(question.predicate, None)))
         else:
             bindings = {"entity": question.entity, "predicate": question.predicate}
             rows = self.graph.query(self._queries[question.target], initBindings=bindings)
@@ -275,6 +295,23 @@ class FactualHandler:
             return terms
         return [
             term for term in dated if any(year.holds(release_year(d)) for d in self._dates(term))
+        ]
+
+    def _meeting(
+        self, bound: ValueCondition, terms: list[URIRef | Literal]
+    ) -> list[URIRef | Literal]:
+        """
+        The answers with a value of the bound's predicate that meets it.
+
+        An answer without such a value is left out, unlike with a year: a film that has
+        no rating is neither above nor below 9.9, and keeping it would list films the
+        question does not ask for.
+        """
+        return [
+            term
+            for term in terms
+            if isinstance(term, URIRef)
+            and any(bound.holds(value) for value in self.graph.objects(term, bound.predicate))
         ]
 
     def _dates(self, term: URIRef) -> list[Literal]:
@@ -451,6 +488,21 @@ def join_answers(names: list[str]) -> str:
     if len(names) <= 2:
         return " and ".join(names)
     return f"{', '.join(names[:-1])}, and {names[-1]}"
+
+
+def _conditions(question: ParsedQuestion) -> list[str]:
+    """The year and the bounds of a question, as they read in an answer."""
+    phrases = []
+    if question.year is not None:
+        year = question.year
+        phrases.append("released " + _WHEN[year.comparison].format(year.year, year.last))
+    for bound in question.thresholds:
+        if isinstance(bound.bound, str):
+            value = _DATE_BOUNDS[bound.comparison].format(bound.bound)
+        else:
+            value = _NUMBER_BOUNDS[bound.comparison].format(f"{bound.bound:g}")
+        phrases.append(_BOUND_PHRASES[bound.predicate].format(value))
+    return phrases
 
 
 def _wants_films(question: ParsedQuestion) -> bool:
