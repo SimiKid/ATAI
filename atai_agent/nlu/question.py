@@ -664,7 +664,12 @@ class QuestionParser:
         for match in spare:
             if not _joined_question(reading.relation, match, question.words):
                 continue
-            other = self._reading(reading.mention, match, question.asks_for_films)
+            other = self._reading(
+                reading.mention,
+                match,
+                question.asks_for_films,
+                preferred=_target_by_word_order(reading.mention, match, question.words),
+            )
             if other.in_graph and other.predicate not in asked:
                 asked.add(other.predicate)
                 followups.append(other)
@@ -762,7 +767,13 @@ class QuestionParser:
                 ):
                     # "movies" only says who made them about the name right before it.
                     continue
-                reading = self._reading(mention, relation, question.asks_for_films, question.year)
+                reading = self._reading(
+                    mention,
+                    relation,
+                    question.asks_for_films,
+                    question.year,
+                    preferred=_target_by_word_order(mention, relation, question.words),
+                )
                 if not reading.in_graph and (
                     relation_words_only or (mention.fuzzy and fuzzy_needs_graph)
                 ):
@@ -801,6 +812,7 @@ class QuestionParser:
         relation: RelationMatch,
         asks_for_films: bool,
         year: YearCondition | None = None,
+        preferred: Target | None = None,
     ) -> _Reading:
         """
         Link the mention and the relation phrase to a candidate entity and predicate.
@@ -808,6 +820,8 @@ class QuestionParser:
         The first combination with a matching triple is taken. Without one, the most
         plausible combination is kept, as the embeddings may still answer it. A year
         in the question ("the 2017 Dunkirk") puts the candidates released that year first.
+        The preferred target, read from the word order, settles which end is asked for
+        when the graph links the entity both ways.
         """
         candidates = mention.candidates
         if year is not None and year.comparison == "=":
@@ -820,7 +834,7 @@ class QuestionParser:
                     continue
                 predicates = self._roles(entity, predicates)
             for predicate in predicates:
-                target = self._target_in_graph(entity, predicate, asks_for_films)
+                target = self._target_in_graph(entity, predicate, asks_for_films, preferred)
                 if target is not None:
                     return _Reading(mention, relation, entity, predicate, target, in_graph=True)
         entity = mention.candidates[0]
@@ -843,13 +857,20 @@ class QuestionParser:
         return roles
 
     def _target_in_graph(
-        self, entity: URIRef, predicate: URIRef, asks_for_films: bool
+        self,
+        entity: URIRef,
+        predicate: URIRef,
+        asks_for_films: bool,
+        preferred: Target | None = None,
     ) -> Target | None:
         has_tail = _exists(self.graph.objects(entity, predicate))
         has_head = _exists(self.graph.subjects(predicate, entity))
         if has_tail and has_head:
-            # E.g. "follows" links films both ways; a question asking for films about a
-            # person or company wants the films that point to it.
+            # E.g. "follows" links films both ways. The word order decides where it can;
+            # otherwise a question asking for films about a person or company wants the
+            # films that point to it.
+            if preferred is not None:
+                return preferred
             return Target.HEAD if asks_for_films and not self._is_film(entity) else Target.TAIL
         if has_tail:
             return Target.TAIL
@@ -987,6 +1008,23 @@ def _filters(reading: _Reading, question: _Question) -> tuple[Filter, ...]:
             filters.append(Filter(match.predicates, (), negated=True))
     # "win an award" matches the award relation twice; one filter is enough.
     return tuple(dict.fromkeys(filters))
+
+
+def _target_by_word_order(
+    mention: EntityMention, relation: RelationMatch, words: list[str]
+) -> Target | None:
+    """
+    The end of the triple asked for, as the position of the name around the phrase says.
+
+    Only phrases that know on which side their subject stands give an answer (see
+    "RelationMatch.subject_before"). A possessive counts as a name after a noun: "X's
+    remakes" are "the remakes of X".
+    """
+    if relation.subject_before is None:
+        return None
+    possessive = words[mention.end : relation.start] == ["s"]
+    named_before = mention.end <= relation.start and not possessive
+    return Target.TAIL if named_before == relation.subject_before else Target.HEAD
 
 
 def _films_of_names(words: list[str], mentions: list[EntityMention]) -> list[RelationMatch]:

@@ -26,6 +26,10 @@ class RelationMatch:
     end: int
     # The words do not name the relation; the question implies it ("Which X movie...").
     implied: bool = False
+    # Whether the subject of the triple is named before the phrase, as with the verb in
+    # "X is based on Y", or after it, as with the noun in "the remakes of X". None when
+    # the phrase does not say.
+    subject_before: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -34,13 +38,20 @@ class _Rule:
     predicates: tuple[URIRef, ...]
     # The rule only applies if this also occurs in the question, e.g. "where" for "born".
     context: re.Pattern | None = None
+    subject_before: bool | None = None
 
 
-def _rule(pattern: str, *predicates: str, context: str | None = None) -> _Rule:
+def _rule(
+    pattern: str,
+    *predicates: str,
+    context: str | None = None,
+    subject_before: bool | None = None,
+) -> _Rule:
     return _Rule(
         pattern=re.compile(rf"\b(?:{pattern})\b"),
         predicates=tuple(_predicate(name) for name in predicates),
         context=re.compile(rf"\b(?:{context})\b") if context else None,
+        subject_before=subject_before,
     )
 
 
@@ -99,14 +110,22 @@ _RULES = (
     _rule(r"filmed|shot", "P915", context="where"),
     _rule(r"set in|takes? place|narrative location", "P840"),
     _rule(r"set", "P840", context="where"),
-    _rule(r"based on|adapt(?:ed|ation) (?:of|from)", "P144"),
+    # These relations often link a film to other films in both directions, so the word
+    # order decides which end is asked for: "What is X based on?" against "Which movies
+    # are based on X?". A remake is a derivative work of the original: "the remakes of
+    # X" are the tail of X, "X was remade as Y" names X first.
+    _rule(r"based on|adapt(?:ed|ation) (?:of|from)", "P144", subject_before=True),
+    _rule(r"remakes?", "P4969", subject_before=False),
+    _rule(r"remade", "P4969", subject_before=True),
     _rule(r"box office|gross(?:ed)?|earn(?:ed)?", "P2142"),
     _rule(r"money|make|made", "P2142", context="how much"),
     _rule(r"mpaa?(?: film)? rating|age rating|rated", "P1657", "ddis:rating"),
     _rule(r"ratings?", "ddis:rating"),
     _rule(r"(?:user )?tags?|keywords?", "ddis:tag"),
-    _rule(r"sequel|followed by", "P156"),
-    _rule(r"prequel|follows|preceded by", "P155"),
+    _rule(r"sequels?", "P156", subject_before=False),
+    _rule(r"followed by", "P156", subject_before=True),
+    _rule(r"prequels?", "P155", subject_before=False),
+    _rule(r"follows|preceded by", "P155", subject_before=True),
     _rule(r"series|franchise", "P179", "P8345"),
     _rule(r"characters?", "P674"),
     _rule(r"born", "P19", context="where"),
@@ -163,7 +182,9 @@ class RelationDetector:
                 continue
             for found in rule.pattern.finditer(text):
                 start, end = word_range(starts, found.start(), found.end())
-                matches.append(RelationMatch(rule.predicates, start, end))
+                matches.append(
+                    RelationMatch(rule.predicates, start, end, subject_before=rule.subject_before)
+                )
 
         if self._label_pattern:
             for found in self._label_pattern.finditer(text):

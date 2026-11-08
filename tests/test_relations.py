@@ -37,6 +37,7 @@ def first_predicates(detector: RelationDetector, question: str) -> tuple[str, ..
         ("How much money did 'Die Hard' make?", ("P2142",)),
         ("Which company distributed 'Swing Shift'?", ("P750",)),
         ("Where was 'Barney's Version' produced?", ("P495", "P27")),
+        ("What are the remakes of 'Yojimbo'?", ("P4969",)),
     ],
 )
 def test_rules_map_common_phrasings_to_predicates(detector, question, predicates):

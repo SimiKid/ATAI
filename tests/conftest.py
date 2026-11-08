@@ -49,6 +49,9 @@ wdt:P577 rdfs:label "publication date"@en .
 wdt:P1657 rdfs:label "MPA film rating"@en .
 wdt:P364 rdfs:label "original language"@en .
 wdt:P166 rdfs:label "award received"@en .
+wdt:P144 rdfs:label "based on"@en .
+wdt:P4969 rdfs:label "derivative work"@en .
+wdt:P156 rdfs:label "followed by"@en .
 
 wd:Q11424 rdfs:label "film" .
 wd:Q36834 rdfs:label "composer" .
@@ -308,6 +311,26 @@ wd:Q1503 rdfs:label "That Thing You Do!" ;
     wdt:P31 wd:Q11424 ;
     wdt:P57 wd:Q1500 ;
     wdt:P161 wd:Q1500 .
+
+# A film linked to other films both ways: it is based on a novel and its remakes are
+# based on it, and it follows one film and is followed by another.
+wd:Q1600 rdfs:label "Yojimbo" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P144 wd:Q1601 ;
+    wdt:P4969 wd:Q1602, wd:Q1603 ;
+    wdt:P156 wd:Q1604 .
+wd:Q1601 rdfs:label "Red Harvest" .
+wd:Q1602 rdfs:label "A Fistful of Dollars" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P144 wd:Q1600 .
+wd:Q1603 rdfs:label "Last Man Standing" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P144 wd:Q1600 .
+wd:Q1604 rdfs:label "Sanjuro" ;
+    wdt:P31 wd:Q11424 .
+wd:Q1605 rdfs:label "Stray Dog" ;
+    wdt:P31 wd:Q11424 ;
+    wdt:P156 wd:Q1600 .
 """
 
 

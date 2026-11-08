@@ -323,6 +323,36 @@ def test_a_genre_no_film_has_leaves_no_answer(parser, handler, question, answer)
     assert handler.answer(parser.parse(question)) == answer
 
 
+REMAKES = "The factual answer is: A Fistful of Dollars (Q1602) and Last Man Standing (Q1603)"
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # Evaluation 2, question 12.
+        ("What are the remakes of 'Yojimbo'?", REMAKES),
+        ("Which movies are remakes of Yojimbo?", REMAKES),
+        ("What are Yojimbo's remakes?", REMAKES),
+        (
+            "Which film is A Fistful of Dollars a remake of?",
+            "The factual answer is: Yojimbo (Q1600)",
+        ),
+        # Yojimbo is based on a novel and its remakes are based on it: the side of the
+        # name around "based on" says which of the two is asked for.
+        ("Which movies are based on Yojimbo?", REMAKES),
+        ("What is Yojimbo based on?", "The factual answer is: Red Harvest (Q1601)"),
+        ("What is the sequel of Yojimbo?", "The factual answer is: Sanjuro (Q1604)"),
+        ("What is Yojimbo followed by?", "The factual answer is: Sanjuro (Q1604)"),
+        ("Which movie is followed by Yojimbo?", "The factual answer is: Stray Dog (Q1605)"),
+        ("Which movie is Yojimbo the sequel of?", "The factual answer is: Stray Dog (Q1605)"),
+    ],
+)
+def test_word_order_says_which_end_of_a_film_to_film_relation_is_asked(
+    parser, handler, question, answer
+):
+    assert handler.answer(parser.parse(question)) == answer
+
+
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
