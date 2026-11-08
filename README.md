@@ -25,6 +25,7 @@ atai_agent/          Python package with the agent
   handlers/          One module per capability (SPARQL, factual, embeddings, guardrails, recommender, RAG)
   kg/                Knowledge graph loading, caching and entity lookup
   nlu/               Question parsing: entity linking, relation detection, answer direction
+  llm/               Open-weight chat model run in-process with Hugging Face transformers
 speakeasypy/         Speakeasy client library provided by the course (vendored, unmodified)
 scripts/             Tooling, e.g. build_submission.py
 data/                Local data and caches (not versioned, see data/README.md)
@@ -57,6 +58,14 @@ python main.py
 ```
 
 At startup the bot loads the knowledge graph into memory, which takes about a minute, and only then logs in. It uses the credentials from `.env`, answers messages in all its chatrooms and reconnects automatically if the connection drops or goes silent. After every reconnect it also answers the messages that arrived in the meantime. Conversations are logged to the console and to `logs/agent.log`. Ctrl+C stops the bot.
+
+### Language model
+
+`atai_agent/llm/` runs an open-weight chat model in the bot process (default `Qwen/Qwen2.5-1.5B-Instruct`, about 3 GB). The weights are downloaded into `data/processed/huggingface/` on first use, unless `HF_HOME` is set. The model, device, precision and time limit are set with the `ATAI_LLM_*` variables listed in `.env.example`. When the model is disabled or cannot be loaded, `load_language_model()` returns `None` and the agent answers without it. To measure load time, memory and latency on a machine:
+
+```bash
+python scripts/llm_latency.py --runs 10
+```
 
 ## Development workflow
 
