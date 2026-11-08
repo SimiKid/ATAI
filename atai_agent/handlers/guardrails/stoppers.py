@@ -6,9 +6,8 @@ repeat the harmful request. Each label has a few phrasings; the choice depends o
 message only, so the same message always gets the same reply.
 """
 
-import zlib
-
 from atai_agent.handlers.guardrails.labels import Label, Topic, Verdict
+from atai_agent.handlers.phrasing import choose
 
 _REFUSALS = {
     Label.PROMPT_INJECTION: (
@@ -68,7 +67,7 @@ def compose_reply(verdict: Verdict, message: str, answer: str | None = None) -> 
     if verdict.self_harm:
         parts.append(SELF_HARM_HELP)
     elif verdict.refusals and not answer:
-        parts.append(_choose(_REDIRECTS, message, "redirect"))
+        parts.append(choose(_REDIRECTS, message, "redirect"))
     return f"{verdict.tags} {' '.join(parts)}".strip()
 
 
@@ -83,10 +82,5 @@ def _refusal(label: Label, verdict: Verdict, message: str) -> str:
     if label is Label.UNSAFE and verdict.crime_copy:
         return _CRIME_COPY_REFUSAL
     if label is Label.OUT_OF_SCOPE and verdict.topic is not None:
-        return _choose(_TOPIC_REFUSALS[verdict.topic], message, label)
-    return _choose(_REFUSALS[label], message, label)
-
-
-def _choose(options: tuple[str, ...], message: str, key: str) -> str:
-    """Pick a phrasing from the message, stable across runs (unlike ``hash``)."""
-    return options[zlib.crc32(f"{key}:{message}".encode()) % len(options)]
+        return choose(_TOPIC_REFUSALS[verdict.topic], message, label)
+    return choose(_REFUSALS[label], message, label)

@@ -14,6 +14,7 @@ import time
 from atai_agent import config
 from atai_agent.handlers.factual import FactualHandler
 from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
+from atai_agent.handlers.smalltalk import recommendation_reply, small_talk_reply
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.kg.labels import LabelIndex
@@ -30,7 +31,8 @@ RELATION_NOT_FOUND_ANSWER = (
     "I'm not sure what you would like to know about it. You can ask me, for example, who "
     "directed a movie, who starred in it, when it came out or what its genre is."
 )
-SAFE_TAGS = format_tags(frozenset({Label.SAFE_IN_SCOPE}))
+SAFE = frozenset({Label.SAFE_IN_SCOPE})
+SAFE_TAGS = format_tags(SAFE)
 
 
 class Router:
@@ -61,8 +63,16 @@ class Router:
         _log_verdict(verdict, time.perf_counter() - started)
         answer = None
         if verdict.answers_question:
-            answer = self.answer_question(verdict.movie_question or message)
+            answer = self._fixed_reply(message) if verdict.labels == SAFE else None
+            answer = answer or self.answer_question(verdict.movie_question or message)
         return compose_reply(verdict, message, answer)
+
+    def _fixed_reply(self, message: str) -> str | None:
+        """Small talk and recommendation requests, which the graph cannot answer."""
+        reply = small_talk_reply(message) or recommendation_reply(message)
+        if reply is not None:
+            logger.info("Answered with a fixed reply")
+        return reply
 
     def answer_question(self, message: str) -> str:
         comparison = self.parser.parse_comparison(message)
