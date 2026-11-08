@@ -7,12 +7,14 @@ from rdflib.plugins.sparql import prepareQuery
 from rdflib.query import Result
 
 from atai_agent import config
+from atai_agent.handlers.wording import AnswerWriter
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
 from atai_agent.kg.labels import GENRE, INSTANCE_OF, LabelIndex, normalize, subclasses
 from atai_agent.nlu.question import (
     BOX_OFFICE,
     PUBLICATION_DATE,
     RATING,
+    Approach,
     Comparison,
     Filter,
     Ordering,
@@ -99,10 +101,13 @@ class FactualHandler:
         graph: KnowledgeGraph,
         labels: LabelIndex,
         time_limit_seconds: float = TIME_LIMIT_SECONDS,
+        writer: AnswerWriter | None = None,
     ) -> None:
         self.graph = graph
         self.labels = labels
         self.time_limit_seconds = time_limit_seconds
+        # Words answers as natural sentences; without it, answers use the template.
+        self.writer = writer
         self.film_classes = labels.film_classes
         self._subclasses: dict[URIRef, frozenset[URIRef]] = {}
         self._queries = {
@@ -118,10 +123,28 @@ class FactualHandler:
             logger.warning("Factual query stopped after %.0fs.", self.time_limit_seconds)
             return TIMEOUT_ANSWER
         if question.count:
-            return ANSWER_TEMPLATE.format(len(terms))
+            return self._worded(question, [str(len(terms))], ANSWER_TEMPLATE.format(len(terms)))
         if not terms:
             return self._no_answer(question)
-        return ANSWER_TEMPLATE.format(join_answers(self._render_all(terms)))
+        template = ANSWER_TEMPLATE.format(join_answers(self._render_all(terms)))
+        return self._worded(question, self._display_names(terms), template)
+
+    def _worded(self, question: ParsedQuestion, answers: list[str], template: str) -> str:
+        """
+        The answer as a natural sentence when the writer produces a grounded one.
+
+        A question asked "with a factual approach" keeps the template: it is the
+        format the course grades automatically (evaluation 2).
+        """
+        if self.writer is None:
+            return template
+        if question.approach is Approach.FACTUAL:
+            logger.info("Answer wording: template (factual approach asked)")
+            return template
+        wording = self.writer.word(question.text, answers)
+        seconds = "" if wording.seconds is None else f" in {wording.seconds:.2f}s"
+        logger.info("Answer wording: %s%s", wording.path, seconds)
+        return wording.sentence or template
 
     def answer_comparison(self, comparison: Comparison) -> str | None:
         """
@@ -476,6 +499,14 @@ class FactualHandler:
         identifier = term.rsplit("/", 1)[-1]
         label = self.labels.label(term)
         return f"{label} ({identifier})" if label else identifier
+
+    def _display_names(self, terms: list[URIRef | Literal]) -> list[str]:
+        """Answers as a person reads them: labels without the QID, values as rendered."""
+        names = {
+            render_literal(term) if isinstance(term, Literal) else self.labels.label(term)
+            for term in terms
+        }
+        return sorted((name for name in names if name), key=str.casefold)
 
     def _render_all(self, terms: list[URIRef | Literal]) -> list[str]:
         names = sorted({self.render(term) for term in terms}, key=str.casefold)

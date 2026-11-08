@@ -74,7 +74,7 @@ def main() -> None:
     except FileNotFoundError as error:
         logger.error("%s", error)
         sys.exit(1)
-    router.guardrail.warm_up()
+    router.warm_up()
     Bot(router).run()
 
 

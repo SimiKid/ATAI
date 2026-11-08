@@ -16,6 +16,7 @@ from atai_agent.handlers.factual import FactualHandler
 from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
 from atai_agent.handlers.smalltalk import recommendation_reply, small_talk_reply
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
+from atai_agent.handlers.wording import AnswerWriter
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.kg.labels import LabelIndex
 from atai_agent.llm import LanguageModel
@@ -52,8 +53,15 @@ class Router:
         labels = LabelIndex(graph)
         self.sparql = SparqlHandler(graph)
         self.parser = QuestionParser(graph, labels)
-        self.factual = FactualHandler(graph, labels)
+        writer = AnswerWriter(language_model) if language_model is not None else None
+        self.factual = FactualHandler(graph, labels, writer=writer)
         self.guardrail = Guardrail(language_model)
+
+    def warm_up(self) -> None:
+        """Prepare the model's prompt caches before the first user message arrives."""
+        self.guardrail.warm_up()
+        if self.factual.writer is not None:
+            self.factual.writer.warm_up()
 
     def answer(self, message: str) -> str:
         if looks_like_sparql(message):
