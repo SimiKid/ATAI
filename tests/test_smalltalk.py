@@ -40,6 +40,14 @@ def test_thanks_get_a_short_reply(message):
     assert small_talk_reply(message).startswith(("You're welcome", "Glad I could help"))
 
 
+@pytest.mark.parametrize(
+    "message", ["Can you repeat that?", "could you say that again please", "Pardon?"]
+)
+def test_request_to_repeat_says_the_conversation_is_not_kept(message):
+    reply = small_talk_reply(message)
+    assert reply is not None and "again" in reply
+
+
 def test_goodbye_gets_a_goodbye():
     assert small_talk_reply("Bye!").startswith(("Goodbye", "Bye"))
 

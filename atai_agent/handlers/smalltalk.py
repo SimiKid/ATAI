@@ -32,11 +32,16 @@ _THANKS = (
     r"(?: a lot| so much| very much| again)?)"
 )
 _GOODBYE = r"(?:bye|goodbye|bye bye|see you(?: later)?|have a nice day)"
+_REPEAT = (
+    r"(?:(?:can|could|would) you (?:please )?(?:repeat|say) (?:that|it|this)(?: again)?"
+    r"|repeat (?:that|it)|say (?:that|it) again|what did you (?:just )?say|come again"
+    r"|pardon(?: me)?)(?: please)?"
+)
 
 _SMALL_TALK = re.compile(
     rf"(?:(?P<greeting>{_GREETING})(?: there| bot| again)?)?\s*"
     rf"(?:(?P<about>{_WELLBEING}|{_IDENTITY}|{_CAPABILITIES})"
-    rf"|(?P<thanks>{_THANKS})|(?P<goodbye>{_GOODBYE}))?"
+    rf"|(?P<thanks>{_THANKS})|(?P<goodbye>{_GOODBYE})|(?P<repeat>{_REPEAT}))?"
 )
 _RECOMMENDATION = re.compile(
     r"\b(?:recommend|recommendations?|suggest|suggestions?)\b"
@@ -66,6 +71,12 @@ _GOODBYES = (
     "Goodbye! Come back whenever you have a movie question.",
     "Bye! Enjoy your next movie.",
 )
+# The bot does not keep the conversation, so it cannot repeat its last answer.
+_REPEAT_REPLIES = (
+    "Sorry, I do not keep track of our conversation, so I cannot repeat my last answer. "
+    "Please ask your question again and I will answer it.",
+    "I don't remember my previous message, sorry. Could you ask your question again?",
+)
 _RECOMMENDATION_REPLIES = (
     "Sorry, I cannot give personal recommendations yet. I can tell you about a specific "
     "movie, though: who directed it, who starred in it, when it came out or what its genre "
@@ -87,6 +98,8 @@ def small_talk_reply(message: str) -> str | None:
         return choose(_THANKS_REPLIES, message, "thanks")
     if found["goodbye"]:
         return choose(_GOODBYES, message, "goodbye")
+    if found["repeat"]:
+        return choose(_REPEAT_REPLIES, message, "repeat")
     example = choose(_EXAMPLES, message, "example")
     return choose(_INTRODUCTIONS, message, "introduction").format(example=example)
 
