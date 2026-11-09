@@ -44,6 +44,7 @@ from atai_agent.router import Router  # noqa: E402
 
 FACTUAL_PREFIX = "Please answer this question with a factual approach: "
 _QID = re.compile(r" \(Q\d+\)$")
+_YEAR_ONLY = re.compile(r"^(\d{4})-01-01$")
 
 # Question templates per relation, asked about a film ("{}" is the title): core,
 # paraphrase and held-out phrasings.
@@ -304,12 +305,12 @@ def expected_answers(router: Router, case: Case) -> frozenset[str]:
 def expected_reply(router: Router, case: Case) -> str:
     """
     The template answer the case should get: with QIDs for a question in the course's
-    format (the graded form), with the labels alone for the others, as the bot writes
-    them for a person.
+    format (the graded form), as the bot writes it for a person for the others: the
+    labels alone, and a date the graph only knows by its year as the year.
     """
     answers = expected_answers(router, case)
     if not graded_format(case.question):
-        answers = {_QID.sub("", answer) for answer in answers}
+        answers = {_YEAR_ONLY.sub(r"\1", _QID.sub("", answer)) for answer in answers}
     return ANSWER_TEMPLATE.format(join_answers(sorted(answers, key=str.casefold)))
 
 
