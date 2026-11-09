@@ -7,7 +7,7 @@ from rdflib.plugins.sparql import prepareQuery
 from rdflib.query import Result
 
 from atai_agent import config
-from atai_agent.handlers.wording import AnswerWriter
+from atai_agent.handlers.wording import AnswerWriter, asks_yes_or_no
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
 from atai_agent.kg.labels import GENRE, INSTANCE_OF, LabelIndex, normalize, subclasses
 from atai_agent.nlu.question import (
@@ -55,6 +55,9 @@ NO_WITH_ACTUAL_TEMPLATE = "No, {value} is not the {relation} of {entity}. It is 
 NO_LINK_TEMPLATE = "No, I could not find a link between {entity} and {value} in my knowledge graph."
 HAS_TEMPLATE = "Yes, the {relation} of {entity} is {actual}."
 HAS_NOT_TEMPLATE = "No, I have no {relation} for {entity} in my knowledge graph."
+# A yes/no question whose second name was not recognized ("Did Sofia direct it?") gets
+# the graph's answer, without a yes or a no that the graph cannot back.
+ACCORDING_TEMPLATE = "According to my data, the {relation} of {entity} is {answer}."
 _WHEN = {"=": "in {}", "<": "before {}", ">": "after {}", "range": "between {} and {}"}
 # How a bound on a value reads in an answer: "with a rating above 9.9".
 _BOUND_PHRASES = {RATING: "with a rating {}", PUBLICATION_DATE: "released {}"}
@@ -80,6 +83,15 @@ TIMEOUT_ANSWER = (
 )
 # Names of the values that films are ranked by, for answers that lack them.
 _VALUE_NAMES = {RATING: "rating", BOX_OFFICE: "box office"}
+# The natural answer to a comparison, per ordering predicate and direction.
+_COMPARISON_SENTENCES = {
+    (PUBLICATION_DATE, False): "{winner} came out first",
+    (PUBLICATION_DATE, True): "{winner} came out more recently",
+    (RATING, True): "{winner} has the higher rating",
+    (RATING, False): "{winner} has the lower rating",
+    (BOX_OFFICE, True): "{winner} made more money at the box office",
+    (BOX_OFFICE, False): "{winner} made less money at the box office",
+}
 
 # One query per shape of single-hop question. ?entity and ?predicate are bound to the
 # parsed entity and predicate when the query runs.
@@ -135,7 +147,20 @@ class FactualHandler:
         if not terms:
             return self._no_answer(question)
         template = ANSWER_TEMPLATE.format(join_answers(self._render_all(terms)))
-        return self._worded(question, text, self._display_names(terms), template)
+        names = self._display_names(terms)
+        if (
+            self.natural(question.approach)
+            and asks_yes_or_no(text)
+            and question.target is Target.TAIL
+            and question.entity is not None
+            and len(names) == 1
+        ):
+            return ACCORDING_TEMPLATE.format(
+                relation=self._relation_name(question.predicate),
+                entity=self._plain(question.entity),
+                answer=names[0],
+            )
+        return self._worded(question, text, names, template)
 
     def _worded(
         self, question: ParsedQuestion, text: str, answers: list[str], template: str
@@ -156,7 +181,18 @@ class FactualHandler:
         logger.info("Answer wording: %s%s", wording.path, seconds)
         return wording.sentence or template
 
-    def answer_comparison(self, comparison: Comparison) -> str | None:
+    def natural(self, approach: Approach) -> bool:
+        """
+        Whether answers are written for a person: labels only, as full sentences.
+
+        As for worded answers, this needs the language model to be in use, and a
+        question asked "with a factual approach" keeps the graded form with QIDs.
+        """
+        return self.writer is not None and approach is not Approach.FACTUAL
+
+    def answer_comparison(
+        self, comparison: Comparison, approach: Approach = Approach.ANY
+    ) -> str | None:
         """
         Name the one of two films with the earlier date, higher rating or larger gross.
 
@@ -185,18 +221,37 @@ class FactualHandler:
             else min(value for value, _ in keyed)
         )
         winners = [entity for value, entity in keyed if value == best]
-        return ANSWER_TEMPLATE.format(join_answers(self._render_all(winners)))
+        if not self.natural(approach) or (ordering.predicate, ordering.descending) not in (
+            _COMPARISON_SENTENCES
+        ):
+            return ANSWER_TEMPLATE.format(join_answers(self._render_all(winners)))
+        details = ", ".join(
+            f"{self._plain(entity)}: {_comparison_value(value, ordering)}"
+            for value, entity in keyed
+        )
+        if len(winners) > 1:
+            return f"{join_answers(self._plain_all(winners))} are tied ({details})."
+        sentence = _COMPARISON_SENTENCES[ordering.predicate, ordering.descending]
+        return f"{sentence.format(winner=self._plain(winners[0]))} ({details})."
 
-    def answer_yes_no(self, question: YesNoQuestion) -> str:
+    def answer_yes_no(
+        self, question: YesNoQuestion, approach: Approach = Approach.ANY
+    ) -> str | None:
         """
         Check whether the graph links the two names, and say how.
 
         Every pair of candidates is tried in both directions, so a title shared by
-        several films still finds the one the question means.
+        several films still finds the one the question means. A "no" is only given
+        when the names fit the relation: a film is not the composer of another film,
+        as "Is the pick up in the soundtrack of the godfather?" once read, with "up"
+        taken for the film Up. When nothing fits, the result is None and the message
+        is read as an ordinary question instead.
         """
+        name = self._plain if self.natural(approach) else self.render
+        names = self._plain_all if self.natural(approach) else self._render_all
         subject, other = question.subject, question.object
         if other is None:
-            return self._has_relation(subject, question.predicates)
+            return self._has_relation(subject, question.predicates, name, names)
         for a in subject.candidates:
             for b in other.candidates:
                 for first, second in ((a, b), (b, a)):
@@ -204,31 +259,37 @@ class FactualHandler:
                     for predicate in predicates:
                         if (first, predicate, second) in self.graph:
                             return YES_TEMPLATE.format(
-                                value=self.render(second),
+                                value=name(second),
                                 relation=self._relation_name(predicate),
-                                entity=self.render(first),
+                                entity=name(first),
                             )
         a, b = subject.candidates[0], other.candidates[0]
         if not question.predicates:
-            return NO_LINK_TEMPLATE.format(entity=self.render(a), value=self.render(b))
+            return NO_LINK_TEMPLATE.format(entity=name(a), value=name(b))
         # The name that has the relation is the one the question is about.
         for first, second in ((a, b), (b, a)):
             for predicate in question.predicates:
                 actual = self._labelled(self.graph.objects(first, predicate))
-                if actual:
+                if actual and self._same_kind(second, actual):
                     return NO_WITH_ACTUAL_TEMPLATE.format(
-                        value=self.render(second),
+                        value=name(second),
                         relation=self._relation_name(predicate),
-                        entity=self.render(first),
-                        actual=join_answers(self._render_all(actual)),
+                        entity=name(first),
+                        actual=join_answers(names(actual)),
                     )
+        if self.is_film(a) and self.is_film(b):
+            return None
+        if self.is_film(a) or self.is_film(b):
+            # Neither ordering has a value: the film has no (labelled) value at all.
+            film = a if self.is_film(a) else b
+            return HAS_NOT_TEMPLATE.format(
+                relation=self._relation_name(question.predicates[0]), entity=name(film)
+            )
         return NO_TEMPLATE.format(
-            value=self.render(b),
-            relation=self._relation_name(question.predicates[0]),
-            entity=self.render(a),
+            value=name(b), relation=self._relation_name(question.predicates[0]), entity=name(a)
         )
 
-    def _has_relation(self, subject, predicates: tuple[URIRef, ...]) -> str:
+    def _has_relation(self, subject, predicates: tuple[URIRef, ...], name, names) -> str:
         """ "Has Interstellar won an award?": whether the entity has any value for the relation."""
         for entity in subject.candidates:
             for predicate in predicates:
@@ -236,12 +297,16 @@ class FactualHandler:
                 if actual:
                     return HAS_TEMPLATE.format(
                         relation=self._relation_name(predicate),
-                        entity=self.render(entity),
-                        actual=join_answers(self._render_all(actual)),
+                        entity=name(entity),
+                        actual=join_answers(names(actual)),
                     )
         return HAS_NOT_TEMPLATE.format(
-            relation=self._relation_name(predicates[0]), entity=self.render(subject.candidates[0])
+            relation=self._relation_name(predicates[0]), entity=name(subject.candidates[0])
         )
+
+    def _same_kind(self, value: URIRef, actual: list[URIRef | Literal]) -> bool:
+        """Whether ``value`` could be one of ``actual``: both films, or both not films."""
+        return self.is_film(value) == any(self.is_film(term) for term in actual)
 
     def _relation_name(self, predicate: URIRef) -> str:
         return self.labels.label(predicate) or predicate.rsplit("/", 1)[-1]
@@ -518,12 +583,34 @@ class FactualHandler:
         }
         return sorted((name for name in names if name), key=str.casefold)
 
+    def _plain(self, term: URIRef | Literal) -> str:
+        """A name as a person reads it: the label without the QID."""
+        if isinstance(term, Literal):
+            return render_literal(term)
+        return self.labels.label(term) or term.rsplit("/", 1)[-1]
+
+    def _plain_all(self, terms: list[URIRef | Literal]) -> list[str]:
+        names = sorted({self._plain(term) for term in terms}, key=str.casefold)
+        if len(names) > MAX_ANSWERS:
+            hidden = len(names) - MAX_ANSWERS
+            names = names[:MAX_ANSWERS] + [f"{hidden} more"]
+        return names
+
     def _render_all(self, terms: list[URIRef | Literal]) -> list[str]:
         names = sorted({self.render(term) for term in terms}, key=str.casefold)
         if len(names) > MAX_ANSWERS:
             hidden = len(names) - MAX_ANSWERS
             names = names[:MAX_ANSWERS] + [f"{hidden} more"]
         return names
+
+
+def _comparison_value(value: float | str, ordering: Ordering) -> str:
+    """A compared value as the answer shows it: the year of a date, a number as written."""
+    if ordering.predicate == PUBLICATION_DATE:
+        return str(value)[:4]
+    if isinstance(value, float) and value.is_integer():
+        return f"{int(value):,}"
+    return f"{value:g}" if isinstance(value, float) else str(value)
 
 
 def render_literal(literal: Literal) -> str:

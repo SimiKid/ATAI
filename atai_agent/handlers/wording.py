@@ -175,7 +175,7 @@ class AnswerWriter:
             return Wording(None, "template: no language model")
         if not answers or len(answers) > MAX_WORDED_ANSWERS:
             return Wording(None, f"template: {len(answers)} answers")
-        if _YES_NO_QUESTION.match(question):
+        if asks_yes_or_no(question):
             return Wording(None, "template: yes/no question")
         started = time.perf_counter()
         try:
@@ -197,6 +197,11 @@ class AnswerWriter:
         started = time.perf_counter()
         self.word("Who directed Jaws?", ["Steven Spielberg"])
         logger.info("Answer wording warmed up in %.1fs", time.perf_counter() - started)
+
+
+def asks_yes_or_no(question: str) -> bool:
+    """Whether a question starts like one answered by yes or no ("Did...", "Is...")."""
+    return _YES_NO_QUESTION.match(question) is not None
 
 
 def sub_questions(text: str, mention: str, count: int) -> list[str]:

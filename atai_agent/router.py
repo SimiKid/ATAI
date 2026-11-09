@@ -20,7 +20,12 @@ from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.kg.labels import LabelIndex, tokenize
 from atai_agent.llm import LanguageModel
-from atai_agent.nlu.question import EntityNotFound, QuestionParser, RelationNotFound
+from atai_agent.nlu.question import (
+    EntityNotFound,
+    QuestionParser,
+    RelationNotFound,
+    split_approach,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -107,14 +112,17 @@ class Router:
         return reply
 
     def answer_question(self, message: str) -> str:
+        approach, _ = split_approach(message)
         comparison = self.parser.parse_comparison(message)
         if comparison is not None:
-            answer = self.factual.answer_comparison(comparison)
+            answer = self.factual.answer_comparison(comparison, approach)
             if answer is not None:
                 return answer
         yes_no = self.parser.parse_yes_no(message)
         if yes_no is not None:
-            return self.factual.answer_yes_no(yes_no)
+            answer = self.factual.answer_yes_no(yes_no, approach)
+            if answer is not None:
+                return answer
         try:
             question = self.parser.parse(message)
         except EntityNotFound:

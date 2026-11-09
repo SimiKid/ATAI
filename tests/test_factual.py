@@ -10,8 +10,9 @@ from atai_agent.handlers.factual import (
     join_answers,
     render_literal,
 )
+from atai_agent.handlers.wording import AnswerWriter
 from atai_agent.kg.labels import LabelIndex
-from atai_agent.nlu.question import QuestionParser
+from atai_agent.nlu.question import Approach, QuestionParser
 
 WD = "http://www.wikidata.org/entity/"
 
@@ -818,3 +819,90 @@ def test_every_kind_of_answer_names_the_entity_with_its_qid(parser, handler):
     )
     comparison = parser.parse_comparison("Which came out first, Deep Red or Dunkirk?")
     assert handler.answer_comparison(comparison) == "The factual answer is: Deep Red (Q703)"
+
+
+# --- Answers written for a person, when the language model is in use -------------------
+
+
+@pytest.fixture(scope="module")
+def natural_handler(qa_graph, labels) -> FactualHandler:
+    # Any writer makes the handler write for a person; the model itself is not needed.
+    return FactualHandler(qa_graph, labels, writer=AnswerWriter(None))
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        ("Did Nolan direct Dunkirk?", "Yes, Christopher Nolan is the director of Dunkirk."),
+        (
+            "Did Sofia Coppola direct Deep Red?",
+            "No, Sofia Coppola is not the director of Deep Red. It is Dario Argento.",
+        ),
+        (
+            "Has Deep Red won an award?",
+            "No, I have no award received for Deep Red in my knowledge graph.",
+        ),
+    ],
+)
+def test_yes_no_answers_for_a_person_have_no_qids(parser, natural_handler, question, answer):
+    assert natural_handler.answer_yes_no(parser.parse_yes_no(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Which came out first, Lost in Translation or The Virgin Suicides?",
+            "The Virgin Suicides came out first (Lost in Translation: 2003, The Virgin Suicides: "
+            "1999).",
+        ),
+        (
+            "Which is rated higher, Lost in Translation or The Virgin Suicides?",
+            "Lost in Translation has the higher rating (Lost in Translation: 10, The Virgin "
+            "Suicides: 7.2).",
+        ),
+        (
+            "Which is older, Four Flies on Grey Velvet or The Cat o' Nine Tails?",
+            "Four Flies on Grey Velvet and The Cat o' Nine Tails are tied (Four Flies on Grey "
+            "Velvet: 1971, The Cat o' Nine Tails: 1971).",
+        ),
+    ],
+)
+def test_comparisons_for_a_person_are_sentences(parser, natural_handler, question, answer):
+    assert natural_handler.answer_comparison(parser.parse_comparison(question)) == answer
+
+
+def test_factual_approach_keeps_the_qids_for_a_person(parser, natural_handler):
+    comparison = parser.parse_comparison("Which came out first, Deep Red or Dunkirk?")
+    assert natural_handler.answer_comparison(comparison, Approach.FACTUAL) == (
+        "The factual answer is: Deep Red (Q703)"
+    )
+    yes_no = parser.parse_yes_no("Did Nolan direct Dunkirk?")
+    assert natural_handler.answer_yes_no(yes_no, Approach.FACTUAL) == (
+        "Yes, Christopher Nolan (Q1400) is the director of Dunkirk (Q1402)."
+    )
+
+
+def test_two_films_for_a_relation_between_a_film_and_a_person_are_no_yes_no(parser, handler):
+    # "Is the pick up in the soundtrack of the godfather?" once answered that The
+    # Godfather is not the composer of Up.
+    yes_no = parser.parse_yes_no("Is Deep Red in the soundtrack of Dunkirk?")
+    assert yes_no is not None
+    assert handler.answer_yes_no(yes_no) is None
+
+
+def test_film_without_the_value_is_named_as_the_one_lacking_it(parser, handler):
+    # Not "Deep Red is not the composer of Sofia Coppola".
+    yes_no = parser.parse_yes_no("Did Sofia Coppola compose the music of Deep Red?")
+    assert handler.answer_yes_no(yes_no) == (
+        "No, I have no composer for Deep Red (Q703) in my knowledge graph."
+    )
+
+
+def test_yes_no_question_without_its_second_name_gets_the_graph_answer(parser, natural_handler):
+    # "Did Sofia direct the virgin suicides?": "Sofia" alone is not recognized, and the
+    # model once turned the director into "Sofia Coppola did not direct it".
+    question = parser.parse("Did Sofia direct The Virgin Suicides?")
+    assert natural_handler.answer(question) == (
+        "According to my data, the director of The Virgin Suicides is Sofia Coppola."
+    )
