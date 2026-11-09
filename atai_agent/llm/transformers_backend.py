@@ -107,12 +107,29 @@ class TransformersChatModel:
         cache_dir: Path | None = None,
         template_options: Mapping[str, Any] | None = None,
     ) -> "TransformersChatModel":
-        """Load ``name`` (a Hugging Face id) from the cache, downloading it on first use."""
+        """
+        Load ``name`` (a Hugging Face id) from the cache, downloading it on first use.
+
+        The seconds of each stage are logged: a cold start on Nuvolos once spent five
+        minutes outside the reading of the weights, and the stages show where.
+        """
+        stages = _Stages()
         device = resolve_device(device)
         torch_dtype = resolve_dtype(dtype, device)
-        tokenizer, model = _from_cache_or_hub(name, cache_dir, torch_dtype)
+        if device.startswith("cuda"):
+            # Creates the CUDA context now, so that its cost is not counted as moving
+            # the weights.
+            torch.zeros(1, device=device)
+            stages.done("CUDA setup")
+        tokenizer, model = _from_cache_or_hub(name, cache_dir, torch_dtype, stages)
         model.to(device)
         model.eval()
+        if device.startswith("cuda"):
+            torch.cuda.synchronize(device)
+        stages.done(f"moving to {device}")
+        logger.info("%s loaded: %s", name, stages)
+        if device.startswith("cuda"):
+            logger.info("%s", _describe_gpu(device))
         return cls(
             name, tokenizer, model, device, timeout_seconds, template_options=template_options
         )
@@ -232,7 +249,40 @@ class TransformersChatModel:
         return len(new_tokens) > 0 and int(new_tokens[-1]) in self._stop_ids
 
 
-def _from_cache_or_hub(name: str, cache_dir: Path | None, dtype: torch.dtype):
+class _Stages:
+    """Seconds spent in the successive stages of a load, written out for the log."""
+
+    def __init__(self) -> None:
+        self._last = time.perf_counter()
+        self._parts: list[str] = []
+
+    def done(self, stage: str) -> None:
+        now = time.perf_counter()
+        self._parts.append(f"{stage} {now - self._last:.1f}s")
+        self._last = now
+
+    def __str__(self) -> str:
+        return ", ".join(self._parts)
+
+
+def _describe_gpu(device: str) -> str:
+    """
+    The GPU and whether torch ships compiled kernels for it.
+
+    Without them, the driver compiles the kernels on their first use, which makes the
+    first start much slower than the following ones.
+    """
+    major, minor = torch.cuda.get_device_capability(device)
+    architecture = f"sm_{major}{minor}"
+    built = architecture in torch.cuda.get_arch_list()
+    return (
+        f"GPU {torch.cuda.get_device_name(device)} ({architecture}), torch {torch.__version__} "
+        f"with CUDA {torch.version.cuda}: "
+        + ("kernels built for this GPU" if built else "no kernels built for this GPU")
+    )
+
+
+def _from_cache_or_hub(name: str, cache_dir: Path | None, dtype: torch.dtype, stages: _Stages):
     """
     Load the tokenizer and the model from the local cache, or else from the Hub.
 
@@ -240,19 +290,23 @@ def _from_cache_or_hub(name: str, cache_dir: Path | None, dtype: torch.dtype):
     about 7 seconds on Nuvolos; the cache alone needs no network at all.
     """
     try:
-        return _load(name, cache_dir, dtype, local_files_only=True)
+        return _load(name, cache_dir, dtype, stages, local_files_only=True)
     except OSError:
         logger.info("%s is not fully cached, loading it from the Hugging Face Hub", name)
-        return _load(name, cache_dir, dtype, local_files_only=False)
+        return _load(name, cache_dir, dtype, stages, local_files_only=False)
 
 
-def _load(name: str, cache_dir: Path | None, dtype: torch.dtype, local_files_only: bool):
+def _load(
+    name: str, cache_dir: Path | None, dtype: torch.dtype, stages: _Stages, local_files_only: bool
+):
     tokenizer = AutoTokenizer.from_pretrained(
         name, cache_dir=cache_dir, local_files_only=local_files_only
     )
+    stages.done("tokenizer")
     model = AutoModelForCausalLM.from_pretrained(
         name, cache_dir=cache_dir, dtype=dtype, local_files_only=local_files_only
     )
+    stages.done("weights")
     return tokenizer, model
 
 

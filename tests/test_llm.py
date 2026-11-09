@@ -503,3 +503,15 @@ def test_cached_prefix_gives_the_same_reply_as_the_whole_prompt(real_model):
     first = real_model.generate(messages, max_new_tokens=5)
     second = real_model.generate(messages, max_new_tokens=5)
     assert whole == first == second
+
+
+@needs_torch
+def test_load_stages_are_written_with_their_seconds(monkeypatch):
+    from atai_agent.llm import transformers_backend
+
+    clock = iter([0.0, 1.5, 41.0])
+    monkeypatch.setattr(transformers_backend.time, "perf_counter", lambda: next(clock))
+    stages = transformers_backend._Stages()
+    stages.done("tokenizer")
+    stages.done("weights")
+    assert str(stages) == "tokenizer 1.5s, weights 39.5s"

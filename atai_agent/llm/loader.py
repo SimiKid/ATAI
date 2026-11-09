@@ -47,9 +47,11 @@ def open_model(name: str, device: str, dtype: str, timeout_seconds: float):
     Used by the scripts that measure models; the bot uses ``load_language_model``.
     """
     preset = resolve_model(name)
+    started = time.perf_counter()
     # Imported here so that torch is only loaded when a model is actually used.
     from atai_agent.llm.transformers_backend import TransformersChatModel
 
+    logger.info("Imported torch and transformers in %.1fs", time.perf_counter() - started)
     return TransformersChatModel.load(
         preset.model_id,
         device=device,
