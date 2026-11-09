@@ -98,6 +98,9 @@ def test_the_same_greeting_gets_a_different_reply_the_next_time():
         ("How are you?", ("I'm doing great", "All good", "Very well")),
         ("Who are you?", ("I am a movie chatbot", "I'm a chatbot")),
         ("What can you do?", ("I can tell you", "I answer questions")),
+        ("what about you?", ("I'm doing great", "All good", "Very well")),
+        ("what can I do for you?", ("That's kind of you", "Thanks for offering")),
+        ("Can I help you?", ("That's kind of you", "Thanks for offering")),
     ],
 )
 def test_questions_about_the_bot_get_their_own_answer(message, start):

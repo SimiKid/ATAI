@@ -18,7 +18,15 @@ import re
 from atai_agent.handlers.phrasing import choose, example_question
 
 _GREETING = r"(?:hi|hello|hey|hiya|howdy|greetings|yo|good (?:morning|afternoon|evening|day))"
-_WELLBEING = r"(?:how are you(?: doing)?(?: today)?|how is it going|how s it going|what s up)"
+_WELLBEING = (
+    r"(?:how are you(?: doing)?(?: today)?|how is it going|how s it going|what s up"
+    r"|(?:and|what about|how about) you)"
+)
+# The user offering help to the bot: "What can I do for you?", "Can I help you?"
+_OFFER = (
+    r"(?:what can i do for you|(?:can|may|how can) i help you(?: with anything)?"
+    r"|do you need (?:any )?help|is there anything i can do for you)"
+)
 _IDENTITY = (
     r"(?:who are you|what are you|what is your name|what s your name|are you a (?:bot|robot)"
     r"|who am i (?:talking|speaking) (?:to|with))"
@@ -41,6 +49,7 @@ _REPEAT = (
 _SMALL_TALK = re.compile(
     rf"(?:(?P<greeting>{_GREETING})(?: there| bot| again)?)?\s*"
     rf"(?:(?P<wellbeing>{_WELLBEING})|(?P<identity>{_IDENTITY})|(?P<capabilities>{_CAPABILITIES})"
+    rf"|(?P<offer>{_OFFER})"
     rf"|(?P<thanks>{_THANKS})|(?P<goodbye>{_GOODBYE})|(?P<repeat>{_REPEAT}))?"
 )
 _RECOMMENDATION = re.compile(
@@ -75,6 +84,11 @@ _CAPABILITY_REPLIES = (
     "awards, its rating or its box office. Ask me for example: {example}",
     "I answer questions about movies and the people who make them. I can also count and "
     "compare, as in 'How many movies did Christopher Nolan direct?'. Try: {example}",
+)
+_OFFER_REPLIES = (
+    "That's kind of you! I'm the one here to help, though: ask me anything about movies, "
+    "for example: {example}",
+    "Thanks for offering! What I can do is answer your movie questions. You could ask: {example}",
 )
 _THANKS_REPLIES = (
     "You're welcome! Feel free to ask me anything else about movies.",
@@ -123,6 +137,7 @@ _REPLIES = {
     "wellbeing": _WELLBEING_REPLIES,
     "identity": _IDENTITY_REPLIES,
     "capabilities": _CAPABILITY_REPLIES,
+    "offer": _OFFER_REPLIES,
     "thanks": _THANKS_REPLIES,
     "goodbye": _GOODBYES,
     "repeat": _REPEAT_REPLIES,
