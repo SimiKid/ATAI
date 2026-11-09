@@ -104,6 +104,14 @@ def test_build_writes_the_credentials_into_main(repo):
     assert not (target / "additional_files" / ".env").exists()
 
 
+def test_built_main_starts_with_the_gpu_header_and_compiles(repo):
+    target = build_submission.build("S", None, None, root=repo)
+    entry_point = (target / "main.py").read_text(encoding="utf-8")
+    assert entry_point.splitlines()[0] == "#GPU_REQUIRED"
+    compile(entry_point, str(target / "main.py"), "exec")
+    assert "Tesla T4" in (target / "SETUP.md").read_text(encoding="utf-8")
+
+
 def test_credentials_are_inserted_before_the_first_import():
     source = '"""Entry point."""\n\nimport sys\n\nfrom atai_agent import main\n'
     result = build_submission.main_with_credentials(source, {"SPEAKEASY_USERNAME": "bot"})

@@ -34,10 +34,17 @@ EXTRA_FILES = {"docs/libraries.md": "libraries.md"}
 CREDENTIALS = ["SPEAKEASY_URL", "SPEAKEASY_USERNAME", "SPEAKEASY_PASSWORD"]
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
 
+# The TAs ask for this first line in main.py when a bot needs a GPU (email of
+# 2026-10-18); the bot runs its language model on the Nuvolos Tesla T4.
+GPU_HEADER = "#GPU_REQUIRED"
+
 # Commands that run the bot from the submission folder. The course runs the bot in
 # the base environment of Nuvolos, so no virtual environment is created.
 SETUP_GUIDE = """\
 # Setup
+
+Run the bot in the Nuvolos "VS Code, GPU (Tesla T4)" application. The first start
+downloads the language model (about 3 GB) unless it is already cached.
 
 ## Install the requirements
 
@@ -154,6 +161,7 @@ def build(
 
     entry_point = (root / "main.py").read_text(encoding="utf-8")
     entry_point = main_with_credentials(entry_point, read_credentials(root))
+    entry_point = f"{GPU_HEADER}\n{entry_point}"
     (target / "main.py").write_text(entry_point, encoding="utf-8")
     (target / "SETUP.md").write_text(SETUP_GUIDE, encoding="utf-8")
     for package in PACKAGES:
