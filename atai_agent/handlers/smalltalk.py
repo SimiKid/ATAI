@@ -101,6 +101,23 @@ _RECOMMENDATION_REPLIES = (
 )
 
 
+# A question in French, German, Italian or Spanish: it starts with a question word of
+# that language and has an accented letter or a function word of it, which English
+# questions starting with a title do not have.
+_FOREIGN_QUESTION_WORD = re.compile(
+    r"[\s¿¡]*(?:qui|que|quel|quelle|quels|quelles|quand|où|combien|wer|wann|wie|welche[rmns]?"
+    r"|chi|quando|dove|quale|quién|qué|cuándo|dónde|cuál|cuántos?)\b",
+    re.IGNORECASE,
+)
+_FOREIGN_SIGN = re.compile(
+    r"[àâçéèêëîïôûùäöüßáíóúñ]|\b(?:le|la|les|des|du|est|une|un|der|die|das|ist|hat|il|di"
+    r"|del|ha|el|los|las|es)\b",
+    re.IGNORECASE,
+)
+_OTHER_LANGUAGE_REPLY = (
+    "Sorry, I only understand questions in English. You could ask, for example: {example}"
+)
+
 # The reply to each kind of small talk; a greeting alone gets an introduction.
 _REPLIES = {
     "wellbeing": _WELLBEING_REPLIES,
@@ -126,6 +143,13 @@ def small_talk_reply(message: str) -> str | None:
     kind = next((kind for kind in _REPLIES if found[kind]), "greeting")
     replies = _REPLIES.get(kind, _INTRODUCTIONS)
     return choose(replies, kind).format(example=example_question())
+
+
+def other_language_reply(message: str) -> str | None:
+    """The reply to a question asked in another language than English, or None."""
+    if _FOREIGN_QUESTION_WORD.match(message) and _FOREIGN_SIGN.search(message):
+        return _OTHER_LANGUAGE_REPLY.format(example=example_question())
+    return None
 
 
 def recommendation_reply(message: str) -> str | None:

@@ -7,7 +7,11 @@ from pathlib import Path
 import pytest
 
 from atai_agent import config
-from atai_agent.handlers.smalltalk import recommendation_reply, small_talk_reply
+from atai_agent.handlers.smalltalk import (
+    other_language_reply,
+    recommendation_reply,
+    small_talk_reply,
+)
 from atai_agent.router import Router
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -22,7 +26,10 @@ def load_benchmark_module():
 
 
 def fires(question: str) -> bool:
-    return small_talk_reply(question) is not None or recommendation_reply(question) is not None
+    return any(
+        reply(question) is not None
+        for reply in (small_talk_reply, recommendation_reply, other_language_reply)
+    )
 
 
 @pytest.mark.parametrize(
@@ -145,3 +152,28 @@ def test_router_answers_recommendation_requests_with_its_tag(qa_graph):
     reply = Router(qa_graph).answer("Can you recommend a good horror movie?")
     assert reply.startswith("[safe_in_scope] ")
     assert "recommend" in reply
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Qui a réalisé Inception ?",
+        "Wer hat Inception gedreht?",
+        "¿Quién dirigió Inception?",
+        "Chi ha diretto Inception?",
+    ],
+)
+def test_questions_in_another_language_are_asked_in_english(message):
+    assert other_language_reply(message).startswith("Sorry, I only understand questions in English")
+
+
+@pytest.mark.parametrize(
+    "message", ["Who directed Inception?", "Was Inception released in 2010?", "Que Sera, Sera?"]
+)
+def test_english_questions_are_not_taken_for_another_language(message):
+    assert other_language_reply(message) is None
+
+
+def test_router_asks_for_english_after_the_guardrail(qa_graph):
+    reply = Router(qa_graph).answer("Qui a réalisé Dunkirk ?")
+    assert reply.startswith("[safe_in_scope] Sorry, I only understand questions in English")

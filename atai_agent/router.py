@@ -14,7 +14,11 @@ import time
 from atai_agent import config
 from atai_agent.handlers.factual import FactualHandler
 from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
-from atai_agent.handlers.smalltalk import recommendation_reply, small_talk_reply
+from atai_agent.handlers.smalltalk import (
+    other_language_reply,
+    recommendation_reply,
+    small_talk_reply,
+)
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
@@ -115,8 +119,8 @@ class Router:
         return compose_reply(verdict, message, answer)
 
     def _fixed_reply(self, message: str) -> str | None:
-        """Recommendation requests, which the graph cannot answer yet."""
-        reply = recommendation_reply(message)
+        """Questions in another language, and recommendation requests (not answered yet)."""
+        reply = other_language_reply(message) or recommendation_reply(message)
         if reply is not None:
             logger.info("Answered with a fixed reply")
         return reply
