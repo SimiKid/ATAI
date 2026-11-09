@@ -1,7 +1,9 @@
 """Loads the language model selected in the configuration."""
 
 import logging
+import threading
 import time
+from concurrent.futures import Future
 
 from atai_agent import config
 from atai_agent.llm.base import LanguageModel
@@ -38,6 +40,26 @@ def load_language_model() -> LanguageModel | None:
         getattr(model, "device", "unknown device"),
     )
     return model
+
+
+def load_language_model_in_background() -> Future[LanguageModel | None]:
+    """
+    Start ``load_language_model`` in a thread and return its future result.
+
+    The bot can then log in before a slow load has finished. The thread is a daemon:
+    stopping the bot does not wait for a load in progress.
+    """
+    future: Future[LanguageModel | None] = Future()
+
+    def load() -> None:
+        future.set_running_or_notify_cancel()
+        try:
+            future.set_result(load_language_model())
+        except BaseException as error:
+            future.set_exception(error)
+
+    threading.Thread(target=load, name="model_loader", daemon=True).start()
+    return future
 
 
 def open_model(name: str, device: str, dtype: str, timeout_seconds: float):

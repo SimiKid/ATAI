@@ -505,6 +505,26 @@ def test_cached_prefix_gives_the_same_reply_as_the_whole_prompt(real_model):
     assert whole == first == second
 
 
+# --- Startup: background load, pre-read files, stage timings ---------------------------
+
+
+def test_background_load_gives_the_model_through_a_future(monkeypatch):
+    loaded = object()
+    monkeypatch.setattr(config, "LLM_ENABLED", True)
+    monkeypatch.setattr(loader, "_load_backend", lambda: loaded)
+    future = loader.load_language_model_in_background()
+    assert future.result(timeout=5) is loaded
+
+
+def test_background_load_failure_gives_none(monkeypatch):
+    def fail():
+        raise OSError("disk quota exceeded")
+
+    monkeypatch.setattr(config, "LLM_ENABLED", True)
+    monkeypatch.setattr(loader, "_load_backend", fail)
+    assert loader.load_language_model_in_background().result(timeout=5) is None
+
+
 def test_prefetch_lists_package_files_largest_first(tmp_path, monkeypatch):
     package = tmp_path / "heavy_package"
     (package / "lib").mkdir(parents=True)

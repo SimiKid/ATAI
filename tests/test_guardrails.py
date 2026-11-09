@@ -547,3 +547,14 @@ def test_router_keeps_answering_when_the_model_fails(qa_graph):
         "[safe_in_scope] The factual answer is: Christopher Nolan (Q1400)"
     )
     assert router.answer("Shut up.").startswith("[toxic] ")
+
+
+def test_model_that_arrives_late_takes_over_after_its_warm_up(qa_graph):
+    router = Router(qa_graph)
+    insult = "Your answers are rather disappointing."
+    assert router.answer(insult).startswith("[safe_in_scope] ")
+    model = ScriptedModel(replies={insult: reply("toxic")})
+    router.use_language_model(model)
+    # Both warm-ups ran before the switch, so no user message shared the model with them.
+    assert len(model.messages) == 2
+    assert router.answer(insult).startswith("[toxic] ")

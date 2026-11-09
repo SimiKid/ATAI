@@ -63,6 +63,24 @@ class Router:
         if self.factual.writer is not None:
             self.factual.writer.warm_up()
 
+    def use_language_model(self, model: LanguageModel) -> None:
+        """
+        Switch the guardrail and the answer wording to ``model``, which may arrive late.
+
+        When the model is not ready at startup, the bot logs in with the rule-based
+        guardrail and template answers, and this is called once the model has loaded,
+        possibly while chatrooms are being served. The new guardrail and writer are
+        warmed up before they replace the old ones, so no message waits for the warm-up
+        or shares the model with it; a message already in progress finishes with the
+        handlers it started with.
+        """
+        guardrail = Guardrail(model, find_titles=self.find_titles)
+        writer = AnswerWriter(model)
+        guardrail.warm_up()
+        writer.warm_up()
+        self.guardrail = guardrail
+        self.factual.writer = writer
+
     def answer(self, message: str) -> str:
         if looks_like_sparql(message):
             return f"{SAFE_TAGS} {self.sparql.answer(message)}"

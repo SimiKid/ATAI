@@ -58,7 +58,7 @@ On Nuvolos the course data in `/space_mounts/atai-hs26/dataset` is used automati
 python main.py
 ```
 
-At startup the bot loads the knowledge graph into memory, which takes about a minute, and the language model (see below), and only then logs in. It uses the credentials from `.env`, answers messages in all its chatrooms and reconnects automatically if the connection drops or goes silent. After every reconnect it also answers the messages that arrived in the meantime. Conversations are logged to the console and to `logs/agent.log`. Ctrl+C stops the bot.
+At startup the bot loads the knowledge graph into memory, which takes about a minute, then the language model (see below), and only then logs in. If the model is not ready 150 seconds after the start (`ATAI_LLM_STARTUP_WAIT_SECONDS`), the bot logs in anyway with the rule-based guardrail and template answers, and the model takes over once it has loaded (the log says `Language model in use`). It uses the credentials from `.env`, answers messages in all its chatrooms and reconnects automatically if the connection drops or goes silent. After every reconnect it also answers the messages that arrived in the meantime. Conversations are logged to the console and to `logs/agent.log`. Ctrl+C stops the bot.
 
 ### Guardrails
 
@@ -80,7 +80,7 @@ python scripts/evaluate_wording.py --sample 200
 
 ### Language model
 
-`atai_agent/llm/` runs an open-weight chat model in the bot process (default preset `qwen2.5-1.5b`, i.e. `Qwen/Qwen2.5-1.5B-Instruct`, about 3 GB). The weights are downloaded into `data/processed/huggingface/` on first use, unless `HF_HOME` is set. The model, device, precision and time limit are set with the `ATAI_LLM_*` variables listed in `.env.example`; on a GPU the default precision is float16. When the model is disabled or cannot be loaded, the bot still starts and the guardrail uses its rules only. The instructions and examples the guardrail sends with every message are processed once at startup and kept in the model's cache, so each message only costs its own tokens.
+`atai_agent/llm/` runs an open-weight chat model in the bot process (default preset `qwen2.5-1.5b`, i.e. `Qwen/Qwen2.5-1.5B-Instruct`, about 3 GB). The weights are downloaded into `data/processed/huggingface/` on first use, unless `HF_HOME` is set. The model, device, precision and time limit are set with the `ATAI_LLM_*` variables listed in `.env.example`; on a GPU the default precision is float16. When the model is disabled or cannot be loaded, the bot still starts and the guardrail uses its rules only. The instructions and examples the guardrail sends with every message are processed once at startup and kept in the model's cache, so each message only costs its own tokens. While the graph loads, a separate process reads the files of torch, its CUDA libraries and the cached weights, so that a cold start on network storage loads the model from memory; the log gives the seconds of each loading stage.
 
 ### Choosing a model
 
