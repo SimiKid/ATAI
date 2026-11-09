@@ -29,7 +29,6 @@ import evaluate_questions  # noqa: E402
 
 from atai_agent import config  # noqa: E402
 from atai_agent.handlers import wording  # noqa: E402
-from atai_agent.handlers.factual import ANSWER_TEMPLATE, join_answers  # noqa: E402
 from atai_agent.handlers.wording import AnswerWriter, check_sentence  # noqa: E402
 from atai_agent.llm import open_model  # noqa: E402
 from atai_agent.router import Router  # noqa: E402
@@ -99,7 +98,7 @@ def main() -> None:
     right_plain = right_model = 0
     for case in sample:
         expected = sorted(evaluate_questions.expected_answers(router, case), key=str.casefold)
-        template = ANSWER_TEMPLATE.format(join_answers(expected))
+        template = evaluate_questions.expected_reply(router, case)
         router.factual.writer = None
         plain = router.answer_question(case.question)
         router.factual.writer = writer

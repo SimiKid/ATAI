@@ -259,7 +259,8 @@ def test_rejected_wording_keeps_the_template(qa_graph, labels, parser):
     model = WordingModel(default="Jonathan Nolan directed Dunkirk.")
     handler = handler_with(qa_graph, labels, model)
     answer = handler.answer(parser.parse("Who directed Dunkirk?"))
-    assert answer == ANSWER_TEMPLATE.format("Christopher Nolan (Q1400)")
+    # Written for a person: the template without the QIDs of the graded format.
+    assert answer == ANSWER_TEMPLATE.format("Christopher Nolan")
 
 
 # --- Routing ---------------------------------------------------------------------------------
@@ -276,7 +277,7 @@ def test_router_tags_a_worded_answer(qa_graph):
 
 def test_router_without_a_model_keeps_the_template(qa_graph):
     assert Router(qa_graph).answer("Who directed Dunkirk?") == (
-        "[safe_in_scope] " + ANSWER_TEMPLATE.format("Christopher Nolan (Q1400)")
+        "[safe_in_scope] " + ANSWER_TEMPLATE.format("Christopher Nolan")
     )
 
 

@@ -14,7 +14,6 @@ from atai_agent.nlu.question import (
     BOX_OFFICE,
     PUBLICATION_DATE,
     RATING,
-    Approach,
     Comparison,
     Filter,
     Ordering,
@@ -114,12 +113,15 @@ class FactualHandler:
         labels: LabelIndex,
         time_limit_seconds: float = TIME_LIMIT_SECONDS,
         writer: AnswerWriter | None = None,
+        for_people: bool = False,
     ) -> None:
         self.graph = graph
         self.labels = labels
         self.time_limit_seconds = time_limit_seconds
         # Words answers as natural sentences; without it, answers use the template.
         self.writer = writer
+        # Answers written for a person even without a writer (see "natural").
+        self.for_people = for_people
         self.film_classes = labels.film_classes
         self._subclasses: dict[URIRef, frozenset[URIRef]] = {}
         self._queries = {
@@ -146,10 +148,12 @@ class FactualHandler:
             return self._worded(question, text, [str(count)], ANSWER_TEMPLATE.format(count))
         if not terms:
             return self._no_answer(question)
-        template = ANSWER_TEMPLATE.format(join_answers(self._render_all(terms)))
+        natural = self.natural(question.graded)
+        listed = self._plain_all(terms) if natural else self._render_all(terms)
+        template = ANSWER_TEMPLATE.format(join_answers(listed))
         names = self._display_names(terms)
         if (
-            self.natural(question.approach)
+            natural
             and asks_yes_or_no(text)
             and question.target is Target.TAIL
             and question.entity is not None
@@ -202,26 +206,26 @@ class FactualHandler:
         """
         if self.writer is None:
             return template
-        if question.approach is Approach.FACTUAL:
-            logger.info("Answer wording: template (factual approach asked)")
+        if question.graded:
+            logger.info("Answer wording: template (course question format)")
             return template
         wording = self.writer.word(text, answers)
         seconds = "" if wording.seconds is None else f" in {wording.seconds:.2f}s"
         logger.info("Answer wording: %s%s", wording.path, seconds)
         return wording.sentence or template
 
-    def natural(self, approach: Approach) -> bool:
+    def natural(self, graded: bool) -> bool:
         """
-        Whether answers are written for a person: labels only, as full sentences.
+        Whether answers are written for a person: labels without QIDs, in sentences.
 
-        As for worded answers, this needs the language model to be in use, and a
-        question asked "with a factual approach" keeps the graded form with QIDs.
+        The bot does so for every question, with or without the language model (see
+        Router), except one in the course's question format (``graded``, see
+        question.graded_format), which keeps the graded form with QIDs. The graded
+        form is also the default of the handler alone, which most tests use.
         """
-        return self.writer is not None and approach is not Approach.FACTUAL
+        return (self.for_people or self.writer is not None) and not graded
 
-    def answer_comparison(
-        self, comparison: Comparison, approach: Approach = Approach.ANY
-    ) -> str | None:
+    def answer_comparison(self, comparison: Comparison, graded: bool = False) -> str | None:
         """
         Name the one of two films with the earlier date, higher rating or larger gross.
 
@@ -243,14 +247,14 @@ class FactualHandler:
                 return None
             missing.append(film)
         if missing:
-            return self._no_value(ordering, missing)
+            return self._no_value(ordering, missing, self.natural(graded))
         best = (
             max(value for value, _ in keyed)
             if ordering.descending
             else min(value for value, _ in keyed)
         )
         winners = [entity for value, entity in keyed if value == best]
-        if not self.natural(approach) or (ordering.predicate, ordering.descending) not in (
+        if not self.natural(graded) or (ordering.predicate, ordering.descending) not in (
             _COMPARISON_SENTENCES
         ):
             return ANSWER_TEMPLATE.format(join_answers(self._render_all(winners)))
@@ -263,9 +267,7 @@ class FactualHandler:
         sentence = _COMPARISON_SENTENCES[ordering.predicate, ordering.descending]
         return f"{sentence.format(winner=self._plain(winners[0]))} ({details})."
 
-    def answer_yes_no(
-        self, question: YesNoQuestion, approach: Approach = Approach.ANY
-    ) -> str | None:
+    def answer_yes_no(self, question: YesNoQuestion, graded: bool = False) -> str | None:
         """
         Check whether the graph links the two names, and say how.
 
@@ -276,8 +278,8 @@ class FactualHandler:
         taken for the film Up. When nothing fits, the result is None and the message
         is read as an ordinary question instead.
         """
-        name = self._plain if self.natural(approach) else self.render
-        names = self._plain_all if self.natural(approach) else self._render_all
+        name = self._plain if self.natural(graded) else self.render
+        names = self._plain_all if self.natural(graded) else self._render_all
         subject, other = question.subject, question.object
         if other is None:
             return self._has_relation(subject, question.predicates, name, names)
@@ -340,9 +342,12 @@ class FactualHandler:
     def _relation_name(self, predicate: URIRef) -> str:
         return self.labels.label(predicate) or predicate.rsplit("/", 1)[-1]
 
-    def _no_value(self, ordering: Ordering, terms: list[URIRef | Literal]) -> str:
+    def _no_value(
+        self, ordering: Ordering, terms: list[URIRef | Literal], natural: bool = False
+    ) -> str:
         value = _VALUE_NAMES.get(ordering.predicate) or self._relation_name(ordering.predicate)
-        return NO_VALUE_TEMPLATE.format(value=value, names=join_answers(self._render_all(terms)))
+        names = self._plain_all(terms) if natural else self._render_all(terms)
+        return NO_VALUE_TEMPLATE.format(value=value, names=join_answers(names))
 
     def _no_answer(self, question: ParsedQuestion) -> str:
         ordering = question.ordering
@@ -350,7 +355,7 @@ class FactualHandler:
             # The films were found, but none of them has the value to rank them by.
             unranked = self._selected(question)
             if unranked:
-                return self._no_value(ordering, unranked)
+                return self._no_value(ordering, unranked, self.natural(question.graded))
         if question.entity is None:
             return NO_SELECTION_TEMPLATE.format(conditions=" and ".join(_conditions(question)))
         entity = self.labels.label(question.entity) or question.mention

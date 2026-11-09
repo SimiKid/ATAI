@@ -14,7 +14,7 @@ from atai_agent.handlers.factual import (
 from atai_agent.handlers.wording import AnswerWriter
 from atai_agent.kg.graph import KnowledgeGraph
 from atai_agent.kg.labels import LabelIndex
-from atai_agent.nlu.question import Approach, QuestionParser
+from atai_agent.nlu.question import QuestionParser
 
 WD = "http://www.wikidata.org/entity/"
 
@@ -876,11 +876,11 @@ def test_comparisons_for_a_person_are_sentences(parser, natural_handler, questio
 
 def test_factual_approach_keeps_the_qids_for_a_person(parser, natural_handler):
     comparison = parser.parse_comparison("Which came out first, Deep Red or Dunkirk?")
-    assert natural_handler.answer_comparison(comparison, Approach.FACTUAL) == (
+    assert natural_handler.answer_comparison(comparison, graded=True) == (
         "The factual answer is: Deep Red (Q703)"
     )
     yes_no = parser.parse_yes_no("Did Nolan direct Dunkirk?")
-    assert natural_handler.answer_yes_no(yes_no, Approach.FACTUAL) == (
+    assert natural_handler.answer_yes_no(yes_no, graded=True) == (
         "Yes, Christopher Nolan (Q1400) is the director of Dunkirk (Q1402)."
     )
 
@@ -926,7 +926,7 @@ def test_yes_no_question_without_its_second_name(parser, natural_handler, questi
 
 def test_yes_no_question_naming_none_of_several_answers_keeps_the_template(parser, natural_handler):
     answer = natural_handler.answer(parser.parse("Did Emma write The Prestige?"))
-    assert answer == "The factual answer is: Christopher Nolan (Q1400) and Jonathan Nolan (Q1401)"
+    assert answer == "The factual answer is: Christopher Nolan and Jonathan Nolan"
 
 
 def test_left_over_words_are_the_unrecognized_name(parser):

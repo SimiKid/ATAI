@@ -371,6 +371,8 @@ class ParsedQuestion:
     # phrase, a stopword nor an auxiliary. "sofia" in "Did Sofia direct The Virgin
     # Suicides?", where only the film was recognized.
     left_over_words: tuple[str, ...] = ()
+    # Asked in the course's question format (see graded_format).
+    graded: bool = False
 
 
 @dataclass(frozen=True)
@@ -476,6 +478,17 @@ def _left_over_words(mention: EntityMention, question: _Question) -> tuple[str, 
         for position, word in enumerate(question.words)
         if position not in covered and word not in _AUXILIARIES
     )
+
+
+def graded_format(message: str) -> bool:
+    """
+    Whether a message is in the question format of the course's samples and tests.
+
+    "Please answer this question: ..." and "... with a factual approach: ..." are the
+    questions the course grades automatically, on answers in the form "The factual
+    answer is: Label (QID)". Every other message is answered for the person who wrote it.
+    """
+    return _PREFIX.match(message) is not None or _APPROACH.search(message) is not None
 
 
 def split_approach(message: str) -> tuple[Approach, str]:
@@ -966,6 +979,7 @@ class QuestionParser:
                 thresholds=tuple(thresholds),
                 followups=followups,
                 left_over_words=_left_over_words(chosen.mention, question),
+                graded=graded_format(message),
             )
 
         simple = (

@@ -30,7 +30,7 @@ from atai_agent.nlu.question import (
     EntityNotFound,
     QuestionParser,
     RelationNotFound,
-    split_approach,
+    graded_format,
 )
 
 logger = logging.getLogger(__name__)
@@ -79,7 +79,8 @@ class Router:
         self.sparql = SparqlHandler(graph)
         self.parser = QuestionParser(graph, labels)
         writer = AnswerWriter(language_model) if language_model is not None else None
-        self.factual = FactualHandler(graph, labels, writer=writer)
+        # Answers are written for people, with or without the language model.
+        self.factual = FactualHandler(graph, labels, writer=writer, for_people=True)
         self.guardrail = Guardrail(language_model, find_titles=self.find_titles)
 
     def warm_up(self) -> None:
@@ -132,15 +133,15 @@ class Router:
         return reply
 
     def answer_question(self, message: str) -> str:
-        approach, _ = split_approach(message)
+        graded = graded_format(message)
         comparison = self.parser.parse_comparison(message)
         if comparison is not None:
-            answer = self.factual.answer_comparison(comparison, approach)
+            answer = self.factual.answer_comparison(comparison, graded)
             if answer is not None:
                 return answer
         yes_no = self.parser.parse_yes_no(message)
         if yes_no is not None:
-            answer = self.factual.answer_yes_no(yes_no, approach)
+            answer = self.factual.answer_yes_no(yes_no, graded)
             if answer is not None:
                 return answer
         try:
