@@ -6,6 +6,7 @@ Only the test marked ``integration`` loads a real model, and only when it is cac
 
 import importlib.util
 import logging
+import os
 import threading
 
 import pytest
@@ -355,7 +356,8 @@ def _model_is_cached() -> bool:
 
 @pytest.fixture(scope="module")
 def real_model():
-
+    # The same cache as the bot: weights are read from HF_HOME when it is set.
+    assert (config.LLM_CACHE_DIR is None) == bool(os.environ.get("HF_HOME"))
     return open_model(config.LLM_MODEL, device="cpu", dtype="auto", timeout_seconds=120)
 
 
