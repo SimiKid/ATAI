@@ -196,7 +196,7 @@ class LabelIndex:
             self._entities[key] = tuple(candidates)
         self._keys = list(self._entities)
         self.max_tokens = max((key.count(" ") + 1 for key in self._keys), default=0)
-        self._family_names = _family_names(graph, self._labels)
+        self._family_names, self._first_names = _family_names(graph, self._labels)
         logger.info(
             "Label index built: %d entity labels, %d predicate labels, %d family names in %.1fs",
             len(self._entities),
@@ -212,6 +212,15 @@ class LabelIndex:
     def people_named(self, family_name: str) -> tuple[URIRef, ...]:
         """People with this normalized family name, e.g. "nolan", most credited first."""
         return self._family_names.get(family_name, ())
+
+    def mostly_first_name(self, word: str) -> bool:
+        """
+        Whether more people have ``word`` as their first name than as their family name.
+
+        "steven" is the family name of the actor Carl Steven alone, and the first name
+        of many directors.
+        """
+        return self._first_names[word] > len(self.people_named(word))
 
     def closest_entity_labels(
         self, text: str, min_score: float, limit: int = 3
@@ -257,9 +266,10 @@ def _rank(
 
 def _family_names(
     graph: KnowledgeGraph, labels: dict[URIRef, str]
-) -> dict[str, tuple[URIRef, ...]]:
+) -> tuple[dict[str, tuple[URIRef, ...]], Counter[str]]:
     """
-    People by normalized family name, the most credited first.
+    People by normalized family name, the most credited first, and how many people
+    have each word as their first name.
 
     A person's credits are the statements that point to them, which in a movie graph
     are mostly films naming them as director, writer or cast member. "nolan" thus lists
@@ -268,6 +278,7 @@ def _family_names(
     people = set(graph.subjects(INSTANCE_OF, HUMAN))
     bearers: dict[str, list[URIRef]] = {}
     other_labels: Counter[str] = Counter()
+    first_names: Counter[str] = Counter()
     for term, label in labels.items():
         if not term.startswith(ENTITY_NAMESPACE):
             continue
@@ -275,6 +286,7 @@ def _family_names(
             name = family_name(label)
             if name:
                 _add(bearers, name, term)
+                first_names[tokenize(label)[0].text] += 1
         else:
             other_labels.update({token.text for token in tokenize(label)})
 
@@ -286,4 +298,4 @@ def _family_names(
         if len(named) < _MIN_FAMILY_NAME_SHARE * (len(named) + other_labels[name]):
             continue
         index[name] = tuple(sorted(named, key=lambda person: (-credited(person), person)))
-    return index
+    return index, first_names

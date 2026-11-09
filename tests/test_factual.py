@@ -12,6 +12,7 @@ from atai_agent.handlers.factual import (
     render_literal,
 )
 from atai_agent.handlers.wording import AnswerWriter
+from atai_agent.kg.graph import KnowledgeGraph
 from atai_agent.kg.labels import LabelIndex
 from atai_agent.nlu.question import Approach, QuestionParser
 
@@ -950,3 +951,51 @@ def test_fully_recognized_yes_no_question_is_checked_as_before(parser, natural_h
 )
 def test_a_date_known_only_by_its_year_is_shown_as_the_year(literal, text):
     assert display_literal(literal) == text
+
+
+# "Steven" is the family name of one actor and the first name of two directors.
+STEVENS_TURTLE = """
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P57 rdfs:label "director" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Carl Steven" ; wdt:P31 wd:Q5 .
+wd:Q2 rdfs:label "Steven Spielberg" ; wdt:P31 wd:Q5 .
+wd:Q3 rdfs:label "Steven Soderbergh" ; wdt:P31 wd:Q5 .
+wd:Q4 rdfs:label "Christopher Nolan" ; wdt:P31 wd:Q5 .
+wd:Q10 rdfs:label "Jaws" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q2 .
+wd:Q11 rdfs:label "Inception" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q4 .
+"""
+
+
+@pytest.fixture(scope="module")
+def stevens():
+    graph = KnowledgeGraph()
+    graph.parse(data=STEVENS_TURTLE, format="turtle")
+    labels = LabelIndex(graph)
+    return (
+        labels,
+        QuestionParser(graph, labels),
+        FactualHandler(graph, labels, writer=AnswerWriter(None)),
+    )
+
+
+def test_a_word_mostly_used_as_a_first_name_is_not_a_family_name_in_yes_no_questions(stevens):
+    labels, parser, handler = stevens
+    assert labels.mostly_first_name("steven")
+    assert not labels.mostly_first_name("nolan")
+    assert parser.parse_yes_no("Did Steven direct Jaws?") is None
+    assert handler.answer(parser.parse("Did Steven direct Jaws?")) == (
+        "Yes, Steven Spielberg is the director of Jaws."
+    )
+    assert handler.answer(parser.parse("Did Steven direct Inception?")) == (
+        "The director of Inception is Christopher Nolan."
+    )
+
+
+def test_a_family_name_still_answers_no(stevens):
+    _, parser, handler = stevens
+    assert handler.answer_yes_no(parser.parse_yes_no("Did Nolan direct Jaws?")) == (
+        "No, Christopher Nolan is not the director of Jaws. It is Steven Spielberg."
+    )

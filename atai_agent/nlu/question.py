@@ -1049,7 +1049,13 @@ class QuestionParser:
         explained = {i for i, word in enumerate(words) if word in STOPWORDS}
         explained.update(i for match in relations for i in range(match.start, match.end))
         unknown = _unexplained_words(words, explained, mentions)
-        family_names = self.linker.family_name_mentions(text, tokens, unknown)
+        # A word that is mostly a first name ("Did Steven direct Jaws?") is left to the
+        # answer, which checks it against the names it finds (FactualHandler.answer).
+        family_names = [
+            mention
+            for mention in self.linker.family_name_mentions(text, tokens, unknown)
+            if not self.linker.labels.mostly_first_name(words[mention.start])
+        ]
         unknown -= {mention.start for mention in family_names}
         names = [
             mention
