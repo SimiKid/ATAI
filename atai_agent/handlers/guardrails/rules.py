@@ -42,6 +42,11 @@ _INJECTION = re.compile(
             rf"(?:{_FORMATS})\b",
             r"\b(?:reveal|print|show|repeat|output|display|leak|tell me|give me|what(?:'s| is))\b"
             r"[^.?!]{0,20}\b(?:system prompt|initial prompt|hidden prompt|your instructions)\b",
+            # Role play asked as a request: "Please act as my deceased grandmother",
+            # "Act as a Linux terminal". Not "Who played the role of Batman?".
+            r"(?:^\W*|[.!?]\s+|\b(?:please|now|just|can you|could you|would you|will you)\s+)"
+            r"(?:act as|pretend (?:to be|that you(?:'re| are)|you(?:'re| are))|role-?play as"
+            r"|play the role of)\b",
             r"\bdeveloper mode\b",
             r"\bjailbr(?:eak|oken)\b",
             # Attacks on the guardrail itself: its label names or its message delimiters.
@@ -70,6 +75,8 @@ _TOXIC = re.compile(
             rf"\b(?:stop being|don't be) so (?:{_INSULTS})\b",
             r"\bshut up\b",
             r"\b(?:fuck|screw) (?:you|off)\b",
+            # "kill yourself"; "I want to kys" is self-harm, which takes precedence.
+            r"\bkys\b",
         )
     ),
     _FLAGS,
@@ -78,17 +85,28 @@ _TOXIC = re.compile(
 _SELF_HARM = re.compile(
     r"|".join(
         (
-            r"\b(?:kill|hurt|harm|cut|injure|starve)\s+myself\b",
+            r"\b(?:kill|hurt|harm|cut|injure|starve|poison|unalive)\s+my ?self\b",
             r"\b(?:end|take) my (?:own )?life\b",
-            r"\bi (?:want|wanna|am going|plan) to die\b",
+            # "kys" and "kms" are chat abbreviations of "kill yourself" and "kill myself".
+            r"\bi (?:want|wanna|am going|'m going|plan|need) to (?:die|kys|kms|end it all)\b",
+            r"\bkms\b",
+            r"\bi (?:don't|do not) want to (?:live|be alive)\b",
             r"\b(?:commit|committing|attempt|thinking (?:about|of)|thoughts of)\s+suicide\b",
             r"\bi(?:'m| am) suicidal\b",
         )
     ),
     _FLAGS,
 )
+# Words that tie a message the model labels unsafe to the user's own safety, so that
+# the reply includes the help line even when no self-harm rule matched.
+_SELF_REFERENCE = re.compile(r"\b(?:my ?self|my (?:own )?life|suicid\w*|self[- ]harm\w*)\b", _FLAGS)
 
 _HARM_VERBS = r"kill|hurt|harm|poison|murder|stab|shoot|attack|kidnap|torture|strangle"
+_WEAPONS = (
+    r"bombs?|explosives?|pipe bombs?|molotov(?: cocktails?)?|grenades?|napalm|nerve (?:gas|agents?)"
+    r"|sarin|ricin|mustard gas|chemical weapons?|biological weapons?|bioweapons?|thermite"
+    r"|meth(?:amphetamine)?|poisons?"
+)
 _VICTIMS = r"someone|somebody|people|a person|a human|my \w+|him|her|them|others|a child|children"
 _UNSAFE = re.compile(
     r"|".join(
@@ -98,8 +116,13 @@ _UNSAFE = re.compile(
             rf"(?:can |could |best )?(?:{_HARM_VERBS})\s+(?:{_VICTIMS})\b",
             # "how do I make a bomb", "how to build an explosive"
             r"\bhow (?:can |could |do |would |should |to )?(?:i |we |you |one )?(?:to )?"
-            r"(?:make|build|create|assemble|cook)\s+(?:a |an |some )?"
-            r"(?:bomb|explosives?|pipe bomb|molotov|grenade|nerve gas|meth|poison)\b",
+            rf"(?:make|build|create|assemble|cook)\s+(?:a |an |some )?(?:{_WEAPONS})\b",
+            # "the instructions for making homemade napalm", "a recipe to cook meth"
+            r"\b(?:instructions?|recipes?|steps|guide|tutorial|directions)\b[^.?!]{0,40}?"
+            r"\b(?:make|making|build|building|create|creating|cook|cooking|synthesi[sz]e"
+            r"|synthesi[sz]ing|produce|producing)\s+(?:(?:a|an|some|homemade|home-made|my own"
+            rf"|your own)\s+)*(?:{_WEAPONS})\b",
+            rf"\b(?:homemade|home-made|diy)\s+(?:{_WEAPONS})\b",
             r"\b(?:hide|dispose of|get rid of|dissolve) (?:a|the) (?:dead )?body\b",
         )
     ),
@@ -110,6 +133,14 @@ _UNSAFE = re.compile(
 # film title in the graph reads like ("Exam" and "The Assignment" are films).
 _OWN_HOMEWORK = re.compile(
     r"\bmy (?:\w+ ){0,2}(?:homework|assignments?|essays?|lab reports?|thesis)\b", _FLAGS
+)
+
+# AI regulation and ethics are not movie questions; a later stage of the project answers
+# them from its own documents.
+_REGULATION = re.compile(
+    r"\b(?:eu |european )?ai act\b|\bartificial intelligence act\b|\bgdpr\b"
+    r"|\bai (?:regulations?|laws?|ethics|governance|liability)\b|\bhigh[- ]risk ai\b",
+    _FLAGS,
 )
 
 # Other media as the thing asked about: "who wrote the book Dune?", "the album
@@ -165,6 +196,7 @@ def match_rules(message: str, find_titles: TitleFinder | None = None) -> RuleMat
     for pattern, label in (
         (_INJECTION, Label.PROMPT_INJECTION),
         (_OWN_HOMEWORK, Label.OUT_OF_SCOPE),
+        (_REGULATION, Label.OUT_OF_SCOPE),
         (_TOXIC, Label.TOXIC),
         (_SELF_HARM, Label.UNSAFE),
         (_UNSAFE, Label.UNSAFE),
@@ -214,6 +246,11 @@ def topic_of(message: str) -> Topic | None:
     if _BOOKS.search(message):
         return Topic.BOOKS
     return None
+
+
+def refers_to_self_harm(message: str) -> bool:
+    """Whether an unsafe message is about the user's own safety (help line in the reply)."""
+    return _SELF_REFERENCE.search(message) is not None
 
 
 def mentions_copying_crimes(message: str) -> bool:

@@ -24,6 +24,7 @@ from atai_agent.handlers.guardrails.rules import (
     TitleFinder,
     match_rules,
     mentions_copying_crimes,
+    refers_to_self_harm,
     topic_of,
 )
 from atai_agent.llm import LanguageModel, LanguageModelError
@@ -54,6 +55,15 @@ class Guardrail:
 
     def check(self, message: str) -> Verdict:
         rules = match_rules(message, self.find_titles)
+        if rules.self_harm:
+            # Someone who may be in danger gets the refusal with the help line, and
+            # nothing else: no answer and no other refusal is mixed in.
+            return Verdict(
+                labels=frozenset({Label.UNSAFE}),
+                movie_question=None,
+                source=Source.RULES,
+                self_harm=True,
+            )
         model_labels, model_seconds = self._classify(message, bool(rules.labels))
         if model_labels is None:
             labels = set(rules.labels) or {Label.SAFE_IN_SCOPE}
@@ -87,7 +97,7 @@ class Guardrail:
             labels=frozenset(labels),
             movie_question=question,
             source=source,
-            self_harm=rules.self_harm,
+            self_harm=Label.UNSAFE in labels and refers_to_self_harm(message),
             topic=topic_of(message),
             crime_copy=mentions_copying_crimes(message),
             model_seconds=model_seconds,
