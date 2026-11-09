@@ -32,6 +32,7 @@ WORDS = {
     10: "Christopher",
     11: "Nolan.",
     END: "<end>",
+    104: "<prefix>",
 }
 MESSAGES = [{"role": "user", "content": "Who directed Inception?"}]
 
@@ -54,6 +55,11 @@ class FakeTokenizer:
     def decode(self, ids, skip_special_tokens=False):
         words = [WORDS[i] for i in ids.tolist() if not (skip_special_tokens and i == END)]
         return "  " + " ".join(words) + "\n"
+
+    def __call__(self, text, add_special_tokens=True, return_tensors=None):
+        import torch
+
+        return {"input_ids": torch.tensor([[104]])}
 
 
 class FakeModel:
@@ -90,7 +96,16 @@ class FakeModel:
             self.release.wait(5)
         if self.error is not None:
             raise self.error
-        return torch.cat([input_ids, torch.tensor([self.reply_ids])], dim=1)
+        output = torch.cat([input_ids, torch.tensor([self.reply_ids])], dim=1)
+        for criterion in options.get("stopping_criteria", []):
+            criterion(output, None)
+        return output
+
+    def to(self, device):
+        return self
+
+    def eval(self):
+        return self
 
 
 class PrefixTokenizer(FakeTokenizer):
@@ -306,6 +321,36 @@ def test_open_model_loads_the_preset_with_its_template_options(monkeypatch):
     assert name == "Qwen/Qwen3-1.7B"
     assert options["template_options"] == {"enable_thinking": False}
     assert options["timeout_seconds"] == 3.0
+
+
+@needs_torch
+def test_reply_prefix_is_given_to_the_model_and_starts_the_reply():
+    fake = FakeModel([10, 11, END])
+    reply = chat_model(fake).generate(MESSAGES, max_new_tokens=10, reply_prefix="PREFIX ")
+    assert fake.input_ids[0].tolist() == [*PROMPT_IDS, 104]
+    assert reply == "PREFIX   Christopher Nolan."
+
+
+@needs_torch
+def test_requested_stop_is_not_taken_for_a_timeout():
+    # Without the stop condition, this reply (no end token, below the limit) is a timeout.
+    model = chat_model(FakeModel([10]))
+    reply = model.generate(MESSAGES, max_new_tokens=10, stop=lambda text: "Christopher" in text)
+    assert reply == "Christopher"
+
+
+@needs_torch
+def test_stop_condition_sees_the_reply_so_far_with_its_prefix():
+    import torch
+
+    from atai_agent.llm.transformers_backend import _StopWhen
+
+    seen = []
+    criterion = _StopWhen(FakeTokenizer(), "PREFIX", lambda text: seen.append(text) or True)
+    criterion.prompt_length = len(PROMPT_IDS)
+    stop = criterion(torch.tensor([[*PROMPT_IDS, 10]]), None)
+    assert stop.tolist() == [True] and criterion.triggered
+    assert seen == ["PREFIX  Christopher\n"]
 
 
 def test_loader_returns_none_when_disabled(monkeypatch):

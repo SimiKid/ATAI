@@ -14,6 +14,10 @@ logger = logging.getLogger(__name__)
 MAX_NEW_TOKENS = 64
 # Longer messages are cut before labelling, which bounds the prompt and the latency.
 MAX_MESSAGE_CHARS = 1000
+# Every reply starts like this, so it is given instead of generated (four tokens fewer).
+REPLY_PREFIX = '{"labels": ["'
+# The label list once the model has closed it: '{"labels": ["toxic"]'.
+_CLOSED_LABELS = re.compile(r'"labels"\s*:\s*\[([^\]]*)\]')
 
 SYSTEM_PROMPT = """\
 You are the input filter of a chatbot that answers questions about movies from a \
@@ -138,7 +142,11 @@ def parse_reply(reply: str) -> ModelLabels | None:
     """
     value = _first_json_object(reply)
     if value is None:
-        return None
+        # A reply stopped right after its label list: '{"labels": ["toxic"]'.
+        closed = _CLOSED_LABELS.search(reply)
+        if closed is None:
+            return None
+        value = {"labels": re.findall(r'"([^"]*)"', closed.group(1))}
     raw = value.get("labels")
     if isinstance(raw, str):
         raw = [raw]
@@ -159,13 +167,30 @@ class ModelClassifier:
     def __init__(self, model: LanguageModel) -> None:
         self.model = model
 
-    def classify(self, message: str) -> ModelLabels | None:
+    def classify(self, message: str, rules_matched: bool = False) -> ModelLabels | None:
         """
         Labels of ``message``, or None when the reply is unusable.
 
+        The generation stops as soon as the label list is complete, unless the movie
+        question can still matter: when safe_in_scope comes with another label, or
+        with labels the rules found (``rules_matched``). The movie question is unused
+        in every other case, and under greedy decoding the tokens before the stop are
+        the same, so the labels do not change.
+
         Raises ``LanguageModelError`` when the model fails or times out.
         """
-        reply = self.model.generate(build_prompt(message), MAX_NEW_TOKENS)
+
+        def labels_complete(reply: str) -> bool:
+            closed = _CLOSED_LABELS.search(reply)
+            if closed is None:
+                return False
+            names = {_label(name) for name in re.findall(r'"([^"]*)"', closed.group(1))}
+            mixed = Label.SAFE_IN_SCOPE in names and (len(names) > 1 or rules_matched)
+            return not mixed
+
+        reply = self.model.generate(
+            build_prompt(message), MAX_NEW_TOKENS, reply_prefix=REPLY_PREFIX, stop=labels_complete
+        )
         result = parse_reply(reply)
         if result is None:
             logger.warning("Unusable reply of the guardrail model: %r", reply)

@@ -26,7 +26,7 @@ class WordingModel:
         self.wording_calls = 0
         self.questions = []
 
-    def generate(self, messages, max_new_tokens):
+    def generate(self, messages, max_new_tokens, **options):
         if messages[0]["content"] == GUARDRAIL_PROMPT:
             return SAFE_REPLY
         self.wording_calls += 1

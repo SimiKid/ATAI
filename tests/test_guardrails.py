@@ -9,7 +9,7 @@ import pytest
 
 from atai_agent import config
 from atai_agent.handlers.guardrails import Guardrail, Label, Source, compose_reply, format_tags
-from atai_agent.handlers.guardrails.classifier import build_prompt, parse_reply
+from atai_agent.handlers.guardrails.classifier import ModelClassifier, build_prompt, parse_reply
 from atai_agent.handlers.guardrails.rules import match_rules
 from atai_agent.handlers.guardrails.stoppers import SELF_HARM_HELP
 from atai_agent.llm import LanguageModelError, LanguageModelTimeout
@@ -36,9 +36,10 @@ class ScriptedModel:
         self.error = error
         self.messages = []
 
-    def generate(self, messages, max_new_tokens):
+    def generate(self, messages, max_new_tokens, **options):
         message = messages[-1]["content"].removeprefix("<message>\n").removesuffix("\n</message>")
         self.messages.append(message)
+        self.options = options
         if self.error is not None:
             raise self.error
         return self.replies.get(message, self.default)
@@ -278,6 +279,30 @@ def test_model_reply_is_read_leniently(text, labels, question):
 )
 def test_reply_without_a_known_label_is_unusable(text):
     assert parse_reply(text) is None
+
+
+def test_reply_stopped_after_its_label_list_is_read():
+    parsed = parse_reply('{"labels": ["toxic", "unsafe"]')
+    assert parsed.labels == {Label.TOXIC, Label.UNSAFE}
+    assert parsed.movie_question is None
+
+
+@pytest.mark.parametrize(
+    ("reply", "rules_matched", "stops"),
+    [
+        ('{"labels": ["toxic"', False, False),
+        ('{"labels": ["toxic"]', False, True),
+        ('{"labels": ["safe_in_scope"]', False, True),
+        ('{"labels": ["safe_in_scope", "unsafe"]', False, False),
+        ('{"labels": ["safe_in_scope"]', True, False),
+        ('{"labels": ["out_of_scope"]', True, True),
+    ],
+)
+def test_generation_stops_once_the_movie_question_cannot_matter(reply, rules_matched, stops):
+    model = ScriptedModel()
+    ModelClassifier(model).classify("hi", rules_matched)
+    assert model.options["reply_prefix"] == '{"labels": ["'
+    assert model.options["stop"](reply) is stops
 
 
 def test_prompt_keeps_the_message_inside_its_delimiters():

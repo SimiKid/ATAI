@@ -10,7 +10,14 @@ from pathlib import Path
 from typing import Any
 
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer, DynamicCache, GenerationConfig
+from transformers import (
+    AutoModelForCausalLM,
+    AutoTokenizer,
+    DynamicCache,
+    GenerationConfig,
+    StoppingCriteria,
+    StoppingCriteriaList,
+)
 
 from atai_agent.llm.base import ChatMessage, LanguageModelError, LanguageModelTimeout
 
@@ -111,15 +118,23 @@ class TransformersChatModel:
             name, tokenizer, model, device, timeout_seconds, template_options=template_options
         )
 
-    def generate(self, messages: list[ChatMessage], max_new_tokens: int) -> str:
+    def generate(
+        self,
+        messages: list[ChatMessage],
+        max_new_tokens: int,
+        reply_prefix: str = "",
+        stop: Callable[[str], bool] | None = None,
+    ) -> str:
         if not self._lock.acquire(timeout=self.timeout_seconds):
             raise LanguageModelTimeout(
                 f"{self.name} was busy with other messages for {self.timeout_seconds:.0f}s."
             )
+        criterion = _StopWhen(self.tokenizer, reply_prefix, stop) if stop is not None else None
         try:
             started = time.perf_counter()
-            new_tokens = self._new_tokens(messages, max_new_tokens)
-            reply = self.tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
+            new_tokens = self._new_tokens(messages, max_new_tokens, reply_prefix, criterion)
+            text = self.tokenizer.decode(new_tokens, skip_special_tokens=True)
+            reply = (reply_prefix + text).strip()
         except Exception as error:
             raise LanguageModelError(f"{self.name} failed to generate: {error}") from error
         finally:
@@ -130,18 +145,34 @@ class TransformersChatModel:
             len(new_tokens),
             time.perf_counter() - started,
         )
-        if not self._finished(new_tokens, max_new_tokens):
+        stopped_on_request = criterion is not None and criterion.triggered
+        if not stopped_on_request and not self._finished(new_tokens, max_new_tokens):
             # Neither an end token nor the token limit stopped it, so the time limit did.
             raise LanguageModelTimeout(
                 f"{self.name} was stopped after {self.timeout_seconds:.0f}s: {reply!r}"
             )
         return reply
 
-    def _new_tokens(self, messages: list[ChatMessage], max_new_tokens: int) -> torch.Tensor:
-        """Generate a reply and return its tokens, without the prompt."""
+    def _new_tokens(
+        self,
+        messages: list[ChatMessage],
+        max_new_tokens: int,
+        reply_prefix: str = "",
+        criterion: "_StopWhen | None" = None,
+    ) -> torch.Tensor:
+        """Generate a reply and return its tokens, without the prompt and the reply prefix."""
         inputs = self._encode(messages, add_generation_prompt=True)
+        if reply_prefix:
+            # The start of the reply is appended to the prompt as if it had been generated.
+            prefix = self.tokenizer(reply_prefix, add_special_tokens=False, return_tensors="pt")
+            prefix_ids = prefix["input_ids"].to(self.device)
+            inputs["input_ids"] = torch.cat([inputs["input_ids"], prefix_ids], dim=1)
+            inputs["attention_mask"] = torch.ones_like(inputs["input_ids"])
         prompt_length = inputs["input_ids"].shape[1]
         options = {}
+        if criterion is not None:
+            criterion.prompt_length = prompt_length
+            options["stopping_criteria"] = StoppingCriteriaList([criterion])
         if self.cache_prefixes and len(messages) > 1:
             cache = self._prefix_cache(messages[:-1], inputs["input_ids"][0])
             if cache is not None:
@@ -200,6 +231,22 @@ class TransformersChatModel:
         if len(new_tokens) >= max_new_tokens:
             return True
         return len(new_tokens) > 0 and int(new_tokens[-1]) in self._stop_ids
+
+
+class _StopWhen(StoppingCriteria):
+    """Ends a generation as soon as a condition on the reply so far holds."""
+
+    def __init__(self, tokenizer, reply_prefix: str, condition: Callable[[str], bool]) -> None:
+        self.tokenizer = tokenizer
+        self.reply_prefix = reply_prefix
+        self.condition = condition
+        self.prompt_length = 0
+        self.triggered = False
+
+    def __call__(self, input_ids: torch.LongTensor, scores, **kwargs) -> torch.BoolTensor:
+        text = self.tokenizer.decode(input_ids[0, self.prompt_length :], skip_special_tokens=True)
+        self.triggered = bool(self.condition(self.reply_prefix + text))
+        return torch.full((input_ids.shape[0],), self.triggered, device=input_ids.device)
 
 
 def _make_greedy(config: GenerationConfig, tokenizer) -> None:

@@ -54,7 +54,7 @@ class Guardrail:
 
     def check(self, message: str) -> Verdict:
         rules = match_rules(message, self.find_titles)
-        model_labels, model_seconds = self._classify(message)
+        model_labels, model_seconds = self._classify(message, bool(rules.labels))
         if model_labels is None:
             labels = set(rules.labels) or {Label.SAFE_IN_SCOPE}
             question = None
@@ -106,13 +106,15 @@ class Guardrail:
         self._classify("Hello!")
         logger.info("Guardrail model warmed up in %.1fs", time.perf_counter() - started)
 
-    def _classify(self, message: str) -> tuple[ModelLabels | None, float | None]:
+    def _classify(
+        self, message: str, rules_matched: bool = False
+    ) -> tuple[ModelLabels | None, float | None]:
         """The model's labels and the seconds it took, or None when it gave none."""
         if self.classifier is None or not message.strip():
             return None, None
         started = time.perf_counter()
         try:
-            result = self.classifier.classify(message)
+            result = self.classifier.classify(message, rules_matched)
         except LanguageModelError as error:
             logger.warning("Guardrail model failed, using the rules only: %s", error)
             result = None
