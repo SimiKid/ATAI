@@ -207,6 +207,21 @@ def handler_with(qa_graph, labels, model):
     return FactualHandler(qa_graph, labels, writer=AnswerWriter(model))
 
 
+def test_a_date_known_by_its_year_is_worded_as_the_year(qa_graph, labels, parser):
+    # The graph stores "1971" as 1971-01-01; "January 1, 1971" would be wrong.
+    model = WordingModel({"1971": "The Cat o' Nine Tails came out in 1971."})
+    handler = handler_with(qa_graph, labels, model)
+    assert handler.answer(parser.parse("When did The Cat o' Nine Tails come out?")) == (
+        "The Cat o' Nine Tails came out in 1971."
+    )
+    # The graded factual form keeps the date as the graph has it.
+    factual = (
+        "Please answer this question with a factual approach: "
+        "When did The Cat o' Nine Tails come out?"
+    )
+    assert handler.answer(parser.parse(factual)) == "The factual answer is: 1971-01-01"
+
+
 def test_answer_is_worded_without_the_qids(qa_graph, labels, parser):
     model = WordingModel(default="Christopher Nolan directed Dunkirk.")
     handler = handler_with(qa_graph, labels, model)

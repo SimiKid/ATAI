@@ -32,8 +32,8 @@ a movie database. Reply with one short, natural sentence that answers the questi
 Mention every answer exactly as it is written (a date may be written out, such as \
 January 23, 2016), and use no other names, dates, numbers or details."""
 
-# (question, answers, sentence): the shapes of the course questions, a plural question
-# with a single answer, and a superlative.
+# (question, answers, sentence): the shapes of the course questions, a date known only
+# by its year, a plural question with a single answer, and a superlative.
 FEW_SHOT = (
     (
         "Who directed the movie Inception?",
@@ -49,6 +49,11 @@ FEW_SHOT = (
         "When did the movie Manchester by the Sea come out?",
         ["2016-01-23"],
         "Manchester by the Sea came out on January 23, 2016.",
+    ),
+    (
+        "When was the movie Metropolis released?",
+        ["1927"],
+        "Metropolis was released in 1927.",
     ),
     (
         "How many movies has Céline Sciamma directed?",

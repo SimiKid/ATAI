@@ -578,7 +578,7 @@ class FactualHandler:
     def _display_names(self, terms: list[URIRef | Literal]) -> list[str]:
         """Answers as a person reads them: labels without the QID, values as rendered."""
         names = {
-            render_literal(term) if isinstance(term, Literal) else self.labels.label(term)
+            display_literal(term) if isinstance(term, Literal) else self.labels.label(term)
             for term in terms
         }
         return sorted((name for name in names if name), key=str.casefold)
@@ -586,7 +586,7 @@ class FactualHandler:
     def _plain(self, term: URIRef | Literal) -> str:
         """A name as a person reads it: the label without the QID."""
         if isinstance(term, Literal):
-            return render_literal(term)
+            return display_literal(term)
         return self.labels.label(term) or term.rsplit("/", 1)[-1]
 
     def _plain_all(self, terms: list[URIRef | Literal]) -> list[str]:
@@ -625,6 +625,20 @@ def render_literal(literal: Literal) -> str:
         if number.is_integer():
             return str(int(number))
     return str(literal)
+
+
+def display_literal(literal: Literal) -> str:
+    """
+    A value as a person reads it: like render_literal, but a year alone for a year.
+
+    The graph stores a release date known only by its year as January 1: 11,506 of its
+    19,543 release dates fall on that day, against about 20 for any other day. Said as
+    "1975", such a date is true either way; "January 1, 1975" is wrong for Jaws.
+    """
+    text = render_literal(literal)
+    if literal.datatype in (XSD.date, XSD.dateTime) and text.endswith("-01-01"):
+        return text[:4]
+    return text
 
 
 def join_answers(names: list[str]) -> str:

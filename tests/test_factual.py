@@ -7,6 +7,7 @@ from atai_agent.handlers.factual import (
     NO_SELECTION_TEMPLATE,
     TIMEOUT_ANSWER,
     FactualHandler,
+    display_literal,
     join_answers,
     render_literal,
 )
@@ -906,3 +907,16 @@ def test_yes_no_question_without_its_second_name_gets_the_graph_answer(parser, n
     assert natural_handler.answer(question) == (
         "According to my data, the director of The Virgin Suicides is Sofia Coppola."
     )
+
+
+@pytest.mark.parametrize(
+    ("literal", "text"),
+    [
+        (Literal("1975-01-01", datatype=XSD.date), "1975"),
+        (Literal("1971-01-01T00:00:00", datatype=XSD.dateTime), "1971"),
+        (Literal("2008-07-18", datatype=XSD.date), "2008-07-18"),
+        (Literal("8430492.0", datatype=XSD.float), "8430492"),
+    ],
+)
+def test_a_date_known_only_by_its_year_is_shown_as_the_year(literal, text):
+    assert display_literal(literal) == text
