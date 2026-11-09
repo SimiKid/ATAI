@@ -16,7 +16,7 @@ from atai_agent.handlers.factual import FactualHandler
 from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
 from atai_agent.handlers.smalltalk import recommendation_reply, small_talk_reply
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
-from atai_agent.handlers.wording import AnswerWriter
+from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.kg.labels import LabelIndex
 from atai_agent.llm import LanguageModel
@@ -104,11 +104,12 @@ class Router:
             question.target.value,
             question.approach.value,
         )
-        answer = self.factual.answer(question)
-        if not question.followups:
-            return answer
+        parts = [question, *question.followups]
+        texts = sub_questions(question.text, question.mention, len(parts))
+        answers = [self.factual.answer(part, text) for part, text in zip(parts, texts, strict=True)]
+        if len(answers) == 1:
+            return answers[0]
         # Two questions in one message get one sentence each.
-        answers = [answer, *(self.factual.answer(part) for part in question.followups)]
         return ". ".join(part.rstrip(".") for part in answers) + "."
 
 

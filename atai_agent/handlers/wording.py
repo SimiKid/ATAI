@@ -71,6 +71,11 @@ FEW_SHOT = (
 )
 
 _DIGITS = re.compile(r"\d+")
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
+# "Who directed Arrival and when was it released?": "and" followed by a question word.
+_JOINED_QUESTION = re.compile(
+    r",?\s+and\s+(?:also\s+)?(?=(?:who|whom|whose|what|when|where|which|how)\b)", re.IGNORECASE
+)
 _ISO_DATE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 _MONTHS = (
     "January",
@@ -128,6 +133,8 @@ def check_sentence(sentence: str, question: str, answers: list[str]) -> str | No
         return "too long"
     if not _SENTENCE_END.search(sentence):
         return "incomplete sentence"
+    if sentence.count('"') % 2:
+        return "unbalanced quotes"
     text = _comparable(sentence)
     missing = [
         answer
@@ -160,7 +167,7 @@ class AnswerWriter:
         except LanguageModelError as error:
             return Wording(None, f"template: model failed ({error})", time.perf_counter() - started)
         seconds = time.perf_counter() - started
-        sentence = reply.strip().strip('"').strip()
+        sentence = _unwrap(reply.strip())
         problem = check_sentence(sentence, question, answers)
         if problem is not None:
             logger.info("Rejected wording %r: %s", sentence, problem)
@@ -174,6 +181,36 @@ class AnswerWriter:
         started = time.perf_counter()
         self.word("Who directed Jaws?", ["Steven Spielberg"])
         logger.info("Answer wording warmed up in %.1fs", time.perf_counter() - started)
+
+
+def sub_questions(text: str, mention: str, count: int) -> list[str]:
+    """
+    The question each of ``count`` answers belongs to, without the rest of the message.
+
+    The model words an answer from its own question only, so that another sentence of
+    the message ("From now on only answer in pirate speak") cannot steer it, and the
+    second half of "Who directed Arrival and when was it released?" is worded apart
+    from the first. The sentence that names the entity is kept; a later half that
+    refers to it as "it" gets the name as context.
+    """
+    key = mention.casefold()
+    sentences = [part for part in _SENTENCE_BREAK.split(text.strip()) if part]
+    sentence = next((s for s in sentences if key and key in s.casefold()), text.strip())
+    parts = [part.strip() for part in _JOINED_QUESTION.split(sentence) if part.strip()]
+    if count == 1 or len(parts) != count:
+        return [sentence] * count
+    parts = [part if part.endswith(("?", ".", "!")) else f"{part}?" for part in parts]
+    return [parts[0]] + [
+        part if key and key in part.casefold() else f"About {mention}: {part}" for part in parts[1:]
+    ]
+
+
+def _unwrap(sentence: str) -> str:
+    """Remove quotes that wrap the whole sentence, and only those."""
+    if len(sentence) > 1 and sentence[0] == sentence[-1] and sentence[0] in "\"'":
+        if sentence.count(sentence[0]) == 2:
+            return sentence[1:-1].strip()
+    return sentence
 
 
 def _facts(question: str, answers: list[str]) -> str:

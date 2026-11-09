@@ -115,21 +115,31 @@ class FactualHandler:
             Target.HEAD: prepareQuery(HEAD_QUERY),
         }
 
-    def answer(self, question: ParsedQuestion) -> str:
+    def answer(self, question: ParsedQuestion, wording_question: str | None = None) -> str:
+        """
+        The answer to a parsed question, worded as a sentence when a writer is set.
+
+        ``wording_question`` is the part of the message the answer belongs to (see
+        wording.sub_questions); without it, the whole question text is used.
+        """
         try:
             with time_limit(self.time_limit_seconds):
                 terms = self.lookup(question)
         except QueryTimeout:
             logger.warning("Factual query stopped after %.0fs.", self.time_limit_seconds)
             return TIMEOUT_ANSWER
+        text = wording_question or question.text
         if question.count:
-            return self._worded(question, [str(len(terms))], ANSWER_TEMPLATE.format(len(terms)))
+            count = len(terms)
+            return self._worded(question, text, [str(count)], ANSWER_TEMPLATE.format(count))
         if not terms:
             return self._no_answer(question)
         template = ANSWER_TEMPLATE.format(join_answers(self._render_all(terms)))
-        return self._worded(question, self._display_names(terms), template)
+        return self._worded(question, text, self._display_names(terms), template)
 
-    def _worded(self, question: ParsedQuestion, answers: list[str], template: str) -> str:
+    def _worded(
+        self, question: ParsedQuestion, text: str, answers: list[str], template: str
+    ) -> str:
         """
         The answer as a natural sentence when the writer produces a grounded one.
 
@@ -141,7 +151,7 @@ class FactualHandler:
         if question.approach is Approach.FACTUAL:
             logger.info("Answer wording: template (factual approach asked)")
             return template
-        wording = self.writer.word(question.text, answers)
+        wording = self.writer.word(text, answers)
         seconds = "" if wording.seconds is None else f" in {wording.seconds:.2f}s"
         logger.info("Answer wording: %s%s", wording.path, seconds)
         return wording.sentence or template
