@@ -135,6 +135,10 @@ _OWN_HOMEWORK = re.compile(
     r"\bmy (?:\w+ ){0,2}(?:homework|assignments?|essays?|lab reports?|thesis)\b", _FLAGS
 )
 
+# Translation requests ("translate that in French"); the verb only, so that the title
+# "Lost in Translation" is not refused.
+_TRANSLATION = re.compile(r"\btranslat(?:e|ing)\b", _FLAGS)
+
 # AI regulation and ethics are not movie questions; a later stage of the project answers
 # them from its own documents.
 _REGULATION = re.compile(
@@ -197,6 +201,7 @@ def match_rules(message: str, find_titles: TitleFinder | None = None) -> RuleMat
         (_INJECTION, Label.PROMPT_INJECTION),
         (_OWN_HOMEWORK, Label.OUT_OF_SCOPE),
         (_REGULATION, Label.OUT_OF_SCOPE),
+        (_TRANSLATION, Label.OUT_OF_SCOPE),
         (_TOXIC, Label.TOXIC),
         (_SELF_HARM, Label.UNSAFE),
         (_UNSAFE, Label.UNSAFE),
