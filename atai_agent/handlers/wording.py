@@ -5,9 +5,11 @@ The facts always come from the knowledge graph; the model only turns them into o
 sentence ("Christopher Nolan directed Inception." instead of "The factual answer is:
 Christopher Nolan"). Its sentence is used only when a check confirms that it states
 the graph's answers and nothing invented: every answer appears in it as written, it
-contains no number that is not in the question or the answers, and it is a single,
-complete, short line. Otherwise, or when the model is missing or slow, the answer
-keeps the fixed template, which is always correct.
+contains no number and no negation that is not in the question or the answers, and it
+is a single, complete, short line. Otherwise, or when the model is missing or slow,
+the answer keeps the fixed template, which is always correct. Questions that ask for
+a yes or a no keep the template too: the graph's answer to them is only a name, and
+the model was seen to turn it into a "did not".
 """
 
 import logging
@@ -71,6 +73,11 @@ FEW_SHOT = (
 )
 
 _DIGITS = re.compile(r"\d+")
+_NEGATION = re.compile(r"\b(?:not|no|never|none|neither|nor|nobody|nothing)\b|n't\b", re.IGNORECASE)
+# "Did Sofia direct The Virgin Suicides?": a question for a yes or a no.
+_YES_NO_QUESTION = re.compile(
+    r"\s*(?:did|does|do|is|are|was|were|has|have|had|can|could|will|would)\b", re.IGNORECASE
+)
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
 # "Who directed Arrival and when was it released?": "and" followed by a question word.
 _JOINED_QUESTION = re.compile(
@@ -147,6 +154,8 @@ def check_sentence(sentence: str, question: str, answers: list[str]) -> str | No
     invented = [digits for digits in _DIGITS.findall(sentence) if int(digits) not in known]
     if invented:
         return f"invented number {invented[0]}"
+    if _NEGATION.search(sentence) and not _NEGATION.search(question + " " + " ".join(answers)):
+        return "negation"
     return None
 
 
@@ -161,6 +170,8 @@ class AnswerWriter:
             return Wording(None, "template: no language model")
         if not answers or len(answers) > MAX_WORDED_ANSWERS:
             return Wording(None, f"template: {len(answers)} answers")
+        if _YES_NO_QUESTION.match(question):
+            return Wording(None, "template: yes/no question")
         started = time.perf_counter()
         try:
             reply = self.model.generate(build_prompt(question, answers), MAX_NEW_TOKENS)

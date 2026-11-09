@@ -68,10 +68,24 @@ def test_grounded_sentences_are_accepted(sentence, answers):
         ("Christopher Nolan directed", ["Christopher Nolan"], "incomplete"),
         ("", ["Christopher Nolan"], "empty"),
         ("Christopher Nolan " + "really " * 60 + "directed it.", ["Christopher Nolan"], "long"),
+        ("Christopher Nolan did not direct Inception.", ["Christopher Nolan"], "negation"),
+        ("Christopher Nolan never directed it.", ["Christopher Nolan"], "negation"),
     ],
 )
 def test_ungrounded_sentences_are_rejected(sentence, answers, problem):
     assert problem in check_sentence(sentence, "Who directed Inception?", answers)
+
+
+def test_negation_of_the_question_or_of_a_title_is_allowed():
+    sentence = "Joel Coen and Ethan Coen directed No Country for Old Men."
+    assert (
+        check_sentence(
+            sentence, "Who directed it?", ["Joel Coen", "Ethan Coen", "No Country for Old Men"]
+        )
+        is None
+    )
+    question = "Which movie did not win an award?"
+    assert check_sentence("Up did not win an award.", question, ["Up"]) is None
 
 
 def test_unbalanced_quotes_are_rejected():
@@ -167,6 +181,13 @@ def test_writer_falls_back_to_the_template(writer, answers, path):
     result = writer.word("Who directed Up?", answers)
     assert result.sentence is None
     assert path in result.path
+
+
+def test_yes_no_question_keeps_the_template_without_calling_the_model():
+    model = WordingModel(default="Sofia Coppola did not direct The Virgin Suicides.")
+    result = AnswerWriter(model).word("Did Sofia direct the virgin suicides?", ["Sofia Coppola"])
+    assert result.sentence is None and result.path == "template: yes/no question"
+    assert model.wording_calls == 0
 
 
 # --- Factual handler -------------------------------------------------------------------------
