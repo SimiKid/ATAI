@@ -7,7 +7,10 @@ Only the test marked ``integration`` loads a real model, and only when it is cac
 import importlib.util
 import logging
 import os
+import subprocess
+import sys
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -588,3 +591,18 @@ def test_load_stages_are_written_with_their_seconds(monkeypatch):
     stages.done("tokenizer")
     stages.done("weights")
     assert str(stages) == "tokenizer 1.5s, weights 39.5s"
+
+
+def test_prefetch_script_runs_alone_and_skips_a_missing_model_cache(tmp_path):
+    # Started as the bot starts it: the file as a script, outside the package, so it
+    # can never import the bot or main.py. The model of a first run is not cached yet.
+    script = Path(prefetch.__file__)
+    result = subprocess.run(
+        [sys.executable, "-P", str(script), "Org/Model", str(tmp_path / "no-cache")],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        cwd=tmp_path,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("Pre-read ")
