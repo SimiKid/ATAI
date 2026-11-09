@@ -3,11 +3,12 @@
 #
 # Usage, from a clone of the repository:
 #   nohup bash scripts/nuvolos_measure.sh > /dev/null 2>&1 &
-#   tail -f /files/eval3-results/latest/run.log
+#   tail -f "$(cat /files/eval3-results/latest.txt)/run.log"
 #
 # Every step writes into one results folder (default /files/eval3-results/<date-time>/,
 # which the Nuvolos file browser shows), with the full output in run.log and a table
-# of the steps in summary.md. A failing step is recorded and the run goes on.
+# of the steps in summary.md. A failing step is recorded and the run goes on. The path
+# of the newest folder is written to latest.txt: /files does not accept symbolic links.
 #
 # Settings (environment variables):
 #   MODELS          comma-separated presets to compare (default: the configured model)
@@ -34,7 +35,7 @@ export PIP_NO_CACHE_DIR=1
 RESULTS_ROOT="${RESULTS_ROOT:-/files/eval3-results}"
 RUN_DIR="$RESULTS_ROOT/$(date +%Y%m%d-%H%M)"
 mkdir -p "$RUN_DIR" || exit 1
-ln -sfn "$RUN_DIR" "$RESULTS_ROOT/latest"
+echo "$RUN_DIR" > "$RESULTS_ROOT/latest.txt"
 LOG="$RUN_DIR/run.log"
 exec > >(tee -a "$LOG") 2>&1
 

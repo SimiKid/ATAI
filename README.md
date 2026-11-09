@@ -109,8 +109,10 @@ On the Nuvolos GPU application, `scripts/nuvolos_measure.sh` runs all these meas
 
 ```bash
 nohup bash scripts/nuvolos_measure.sh > /dev/null 2>&1 &
-tail -f /files/eval3-results/latest/run.log
+tail -f "$(cat /files/eval3-results/latest.txt)/run.log"
 ```
+
+These are two commands: the first starts the run in the background and returns at once, the second follows its log. Ctrl+C only stops following the log; the run is over when the log ends with the summary table.
 
 The model the bot uses at an evaluation must be declared in `docs/libraries.md`.
 
