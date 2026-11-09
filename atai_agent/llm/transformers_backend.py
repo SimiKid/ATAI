@@ -110,8 +110,7 @@ class TransformersChatModel:
         """Load ``name`` (a Hugging Face id) from the cache, downloading it on first use."""
         device = resolve_device(device)
         torch_dtype = resolve_dtype(dtype, device)
-        tokenizer = AutoTokenizer.from_pretrained(name, cache_dir=cache_dir)
-        model = AutoModelForCausalLM.from_pretrained(name, cache_dir=cache_dir, dtype=torch_dtype)
+        tokenizer, model = _from_cache_or_hub(name, cache_dir, torch_dtype)
         model.to(device)
         model.eval()
         return cls(
@@ -231,6 +230,30 @@ class TransformersChatModel:
         if len(new_tokens) >= max_new_tokens:
             return True
         return len(new_tokens) > 0 and int(new_tokens[-1]) in self._stop_ids
+
+
+def _from_cache_or_hub(name: str, cache_dir: Path | None, dtype: torch.dtype):
+    """
+    Load the tokenizer and the model from the local cache, or else from the Hub.
+
+    Loading from the Hub checks every file online even when it is cached, which took
+    about 7 seconds on Nuvolos; the cache alone needs no network at all.
+    """
+    try:
+        return _load(name, cache_dir, dtype, local_files_only=True)
+    except OSError:
+        logger.info("%s is not fully cached, loading it from the Hugging Face Hub", name)
+        return _load(name, cache_dir, dtype, local_files_only=False)
+
+
+def _load(name: str, cache_dir: Path | None, dtype: torch.dtype, local_files_only: bool):
+    tokenizer = AutoTokenizer.from_pretrained(
+        name, cache_dir=cache_dir, local_files_only=local_files_only
+    )
+    model = AutoModelForCausalLM.from_pretrained(
+        name, cache_dir=cache_dir, dtype=dtype, local_files_only=local_files_only
+    )
+    return tokenizer, model
 
 
 class _StopWhen(StoppingCriteria):

@@ -353,6 +353,35 @@ def test_stop_condition_sees_the_reply_so_far_with_its_prefix():
     assert seen == ["PREFIX  Christopher\n"]
 
 
+@needs_torch
+@pytest.mark.parametrize("cached", [True, False])
+def test_model_is_loaded_from_the_cache_before_the_hub(monkeypatch, cached):
+    from atai_agent.llm import transformers_backend
+
+    calls = []
+
+    def from_pretrained(kind):
+        def load(name, **options):
+            calls.append((kind, options["local_files_only"]))
+            if options["local_files_only"] and not cached:
+                raise OSError("not cached")
+            return FakeTokenizer() if kind == "tokenizer" else FakeModel([10, 11, END])
+
+        return load
+
+    monkeypatch.setattr(
+        transformers_backend.AutoTokenizer, "from_pretrained", from_pretrained("tokenizer")
+    )
+    monkeypatch.setattr(
+        transformers_backend.AutoModelForCausalLM, "from_pretrained", from_pretrained("model")
+    )
+    transformers_backend.TransformersChatModel.load("fake/model", device="cpu")
+    if cached:
+        assert calls == [("tokenizer", True), ("model", True)]
+    else:
+        assert calls == [("tokenizer", True), ("tokenizer", False), ("model", False)]
+
+
 def test_loader_returns_none_when_disabled(monkeypatch):
     def must_not_load():
         # pytest.fail is not an Exception, so the loader cannot swallow it.
