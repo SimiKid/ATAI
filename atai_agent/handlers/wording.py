@@ -32,8 +32,8 @@ a movie database. Reply with one short, natural sentence that answers the questi
 Mention every answer exactly as it is written (a date may be written out, such as \
 January 23, 2016), and use no other names, dates, numbers or details."""
 
-# (question, answers, sentence): the shapes of the course questions, and a plural question
-# with a single answer.
+# (question, answers, sentence): the shapes of the course questions, a plural question
+# with a single answer, and a superlative.
 FEW_SHOT = (
     (
         "Who directed the movie Inception?",
@@ -69,6 +69,11 @@ FEW_SHOT = (
         "Which movies were directed by Asghar Farhadi?",
         ["A Separation", "About Elly", "The Salesman"],
         "Asghar Farhadi directed A Separation, About Elly and The Salesman.",
+    ),
+    (
+        "What is the oldest movie directed by Céline Sciamma?",
+        ["Water Lilies"],
+        "Water Lilies is the oldest movie directed by Céline Sciamma.",
     ),
 )
 
