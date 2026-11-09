@@ -83,9 +83,10 @@ _RULES = (
     _rule(r"direct(?:ed|or|ors|s)?", "P57"),
     _rule(r"compos(?:er|ers|ed)|music|film score|scored|soundtrack", "P86"),
     _rule(r"voice actors?|voice(?:d|s)?", "P725"),
+    # A bare "act" is the verb ("did she act in it?"), not the noun of "the AI Act".
     _rule(
-        r"cast(?: members?)?|act(?:s|or|ors|ress|resses|ed|ing)?|star(?:s|red|ring)?"
-        r"|play(?:s|ed)? in|appear(?:s|ed)? in",
+        r"cast(?: members?)?|act(?:s|or|ors|ress|resses|ed|ing)|(?<!the )(?<!ai )(?<!an )act"
+        r"|star(?:s|red|ring)?|play(?:s|ed)? in|appear(?:s|ed)? in",
         "P161",
     ),
     _rule(r"(?:is|are|was|were) in", "P161", context="who"),
@@ -119,6 +120,7 @@ _RULES = (
     _rule(r"remade", "P4969", subject_before=True),
     _rule(r"box office|gross(?:ed)?|earn(?:ed)?", "P2142"),
     _rule(r"money|make|made", "P2142", context="how much"),
+    _rule(r"made", "P577", context="when"),
     _rule(r"mpaa?(?: film)? rating|age rating|rated", "P1657", "ddis:rating"),
     _rule(r"(?:user )?ratings?", "ddis:rating"),
     _rule(r"(?:user )?tags?|keywords?", "ddis:tag"),
@@ -144,7 +146,9 @@ _RULES = (
     _rule(r"occupations?|professions?|jobs?", "P106"),
     _rule(r"educated|studied|alma mater", "P69"),
     _rule(r"gender|sex", "P21"),
-    _rule(r"helm(?:ed|s)?|made|makes?", "P57", context="who"),
+    # Who "made" a film is its director, unless an earlier rule gave the word another
+    # sense: where (country), when (release date) or how much (box office).
+    _rule(r"helm(?:ed|s)?|made|makes?|making", "P57"),
     _rule(r"main subject|subject|topic|about", "P921"),
     # "movies by Sofia Coppola", "the film of Sofia Coppola": the person made the film
     # in some role. A bare "by" is left to the verb before it ("directed by").

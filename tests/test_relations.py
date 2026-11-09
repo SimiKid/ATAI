@@ -38,6 +38,12 @@ def first_predicates(detector: RelationDetector, question: str) -> tuple[str, ..
         ("Which company distributed 'Swing Shift'?", ("P750",)),
         ("Where was 'Barney's Version' produced?", ("P495", "P27")),
         ("What are the remakes of 'Yojimbo'?", ("P4969",)),
+        ("How many movies did Spielberg make?", ("P57",)),
+        ("how many films did Spielberg made?", ("P57",)),
+        ("Which movies has Nolan helmed?", ("P57",)),
+        ("When was 'Jaws' made?", ("P577",)),
+        ("Where was 'Jaws' made?", ("P495", "P27")),
+        ("Did 'Madison Smith' act in 'Dunkirk'?", ("P161",)),
     ],
 )
 def test_rules_map_common_phrasings_to_predicates(detector, question, predicates):
@@ -57,3 +63,7 @@ def test_matches_report_their_word_range(detector):
 
 def test_question_without_a_relation_has_no_match(detector):
     assert detector.find(normalize("Tell me something nice").split()) == []
+
+
+def test_the_ai_act_is_not_acting(detector):
+    assert detector.find(normalize("Could you give me the AI act?").split()) == []
