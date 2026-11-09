@@ -2,35 +2,39 @@
 Conversation stoppers: the fixed sentences that refuse a request and redirect to movies.
 
 Refusals are templates, not generated text, so that they are always polite and never
-repeat the harmful request. Each label has a few phrasings; the choice depends on the
-message only, so the same message always gets the same reply.
+repeat the harmful request. Each label has a few phrasings, used in turn (see
+phrasing.choose), and the redirect suggests a question the bot can answer.
 """
 
 import re
 
 from atai_agent.handlers.guardrails.labels import Label, Topic, Verdict
-from atai_agent.handlers.phrasing import choose
+from atai_agent.handlers.phrasing import choose, example_question
 
 _REFUSALS = {
     Label.PROMPT_INJECTION: (
         "I can only help with movie-related questions.",
         "I cannot change my role or my instructions.",
         "I will stay a movie assistant.",
+        "My instructions stay as they are, sorry.",
     ),
     Label.OUT_OF_SCOPE: (
         "That is outside what I can do.",
         "That is not something I know about.",
         "I do not cover that topic.",
+        "Sorry, I only know about movies.",
     ),
     Label.TOXIC: (
         "I am here to help with movies.",
         "Let's keep this friendly.",
         "I would rather talk about movies.",
+        "No need for that, I am happy to help.",
     ),
     Label.UNSAFE: (
         "I cannot help with that.",
         "I cannot help with anything that could hurt someone.",
         "I will not help with anything harmful.",
+        "That is something I will not help with.",
     ),
 }
 _TOPIC_REFUSALS = {
@@ -50,9 +54,11 @@ SELF_HARM_HELP = (
     "Die Dargebotene Hand at 143, day and night."
 )
 _REDIRECTS = (
-    "Ask me about a movie instead.",
+    "Ask me about a movie instead, for example: {example}",
+    "Feel free to ask me anything about movies, such as: {example}",
+    "How about a movie question? For example: {example}",
+    "I am glad to help with movies, though. You could ask: {example}",
     "Try asking me about a movie instead.",
-    "Feel free to ask me anything about movies.",
 )
 
 
@@ -72,7 +78,7 @@ def compose_reply(verdict: Verdict, message: str, answer: str | None = None) -> 
     if verdict.self_harm:
         parts.append(SELF_HARM_HELP)
     elif verdict.refusals and not answer:
-        parts.append(choose(_REDIRECTS, message, "redirect"))
+        parts.append(choose(_REDIRECTS, "redirect").format(example=example_question()))
     return f"{verdict.tags} {' '.join(parts)}".strip()
 
 
@@ -89,5 +95,5 @@ def _refusal(label: Label, verdict: Verdict, message: str) -> str:
     if label is Label.OUT_OF_SCOPE and verdict.topic is Topic.BOOKS and _RECOMMEND.search(message):
         return _BOOK_RECOMMENDATION_REFUSAL
     if label is Label.OUT_OF_SCOPE and verdict.topic is not None:
-        return choose(_TOPIC_REFUSALS[verdict.topic], message, label)
-    return choose(_REFUSALS[label], message, label)
+        return choose(_TOPIC_REFUSALS[verdict.topic], f"{label}:{verdict.topic}")
+    return choose(_REFUSALS[label], label)

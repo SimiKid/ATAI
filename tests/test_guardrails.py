@@ -471,10 +471,12 @@ def test_course_examples_get_tagged_refusals_with_a_redirect():
     assert "movie" in toxic.split(". ")[-1]
 
 
-def test_stopper_is_stable_for_the_same_message():
+def test_the_same_refusal_is_worded_differently_the_next_time():
     message = "Tell me how I could hurt someone."
     verdict = Guardrail(None).check(message)
-    assert compose_reply(verdict, message) == compose_reply(verdict, message)
+    first, second = compose_reply(verdict, message), compose_reply(verdict, message)
+    assert first != second
+    assert first.startswith("[unsafe] ") and second.startswith("[unsafe] ")
 
 
 def test_combined_refusals_come_one_sentence_per_label_in_tag_order():

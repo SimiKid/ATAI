@@ -15,7 +15,7 @@ the parser. A test checks that neither rule fires on the questions of the evalua
 
 import re
 
-from atai_agent.handlers.phrasing import choose
+from atai_agent.handlers.phrasing import choose, example_question
 
 _GREETING = r"(?:hi|hello|hey|hiya|howdy|greetings|yo|good (?:morning|afternoon|evening|day))"
 _WELLBEING = r"(?:how are you(?: doing)?(?: today)?|how is it going|how s it going|what s up)"
@@ -40,7 +40,7 @@ _REPEAT = (
 
 _SMALL_TALK = re.compile(
     rf"(?:(?P<greeting>{_GREETING})(?: there| bot| again)?)?\s*"
-    rf"(?:(?P<about>{_WELLBEING}|{_IDENTITY}|{_CAPABILITIES})"
+    rf"(?:(?P<wellbeing>{_WELLBEING})|(?P<identity>{_IDENTITY})|(?P<capabilities>{_CAPABILITIES})"
     rf"|(?P<thanks>{_THANKS})|(?P<goodbye>{_GOODBYE})|(?P<repeat>{_REPEAT}))?"
 )
 _RECOMMENDATION = re.compile(
@@ -50,11 +50,6 @@ _RECOMMENDATION = re.compile(
     re.IGNORECASE,
 )
 
-_EXAMPLES = (
-    "Who directed 'Arrival'?",
-    "Who starred in 'The Handmaiden'?",
-    "When did 'Interstellar' come out?",
-)
 _INTRODUCTIONS = (
     "Hi! I am a movie chatbot. I can tell you who directed or starred in a movie, when it "
     "came out, its genre, its awards or its rating. For example, ask me: {example}",
@@ -63,13 +58,33 @@ _INTRODUCTIONS = (
     "Hi there! Ask me about any movie, for example who directed it, who is in it or when "
     "it was released. Something like: {example}",
 )
+_WELLBEING_REPLIES = (
+    "I'm doing great, thanks for asking! Do you have a movie question? For example: {example}",
+    "All good on my side, thank you! What would you like to know about movies? You could "
+    "ask: {example}",
+    "Very well, thanks! I'm ready for your movie questions, such as: {example}",
+)
+_IDENTITY_REPLIES = (
+    "I am a movie chatbot: I answer questions about films and the people who make them, "
+    "from a movie knowledge graph. Try: {example}",
+    "I'm a chatbot for movie questions. I know directors, cast, release dates, genres, "
+    "awards and ratings. For example, ask me: {example}",
+)
+_CAPABILITY_REPLIES = (
+    "I can tell you who directed or starred in a movie, when it came out, its genre, its "
+    "awards, its rating or its box office. Ask me for example: {example}",
+    "I answer questions about movies and the people who make them. I can also count and "
+    "compare, as in 'How many movies did Christopher Nolan direct?'. Try: {example}",
+)
 _THANKS_REPLIES = (
     "You're welcome! Feel free to ask me anything else about movies.",
     "Glad I could help! Do you have another movie question?",
+    "My pleasure! Ask me anytime about movies.",
 )
 _GOODBYES = (
     "Goodbye! Come back whenever you have a movie question.",
     "Bye! Enjoy your next movie.",
+    "See you! I'll be here for your next movie question.",
 )
 # The bot does not keep the conversation, so it cannot repeat its last answer.
 _REPEAT_REPLIES = (
@@ -86,30 +101,38 @@ _RECOMMENDATION_REPLIES = (
 )
 
 
+# The reply to each kind of small talk; a greeting alone gets an introduction.
+_REPLIES = {
+    "wellbeing": _WELLBEING_REPLIES,
+    "identity": _IDENTITY_REPLIES,
+    "capabilities": _CAPABILITY_REPLIES,
+    "thanks": _THANKS_REPLIES,
+    "goodbye": _GOODBYES,
+    "repeat": _REPEAT_REPLIES,
+}
+
+
 def small_talk_reply(message: str) -> str | None:
     """The fixed reply to a greeting, thanks or a question about the bot, or None."""
+    if not message.strip():
+        return None
     text = _normalize(message)
     if not text:
-        return None
+        # Only emojis or punctuation ("👋", ":)"): taken as a greeting.
+        return choose(_INTRODUCTIONS, "greeting").format(example=example_question())
     found = _SMALL_TALK.fullmatch(text)
     if found is None or not any(found.groupdict().values()):
         return None
-    if found["thanks"]:
-        return choose(_THANKS_REPLIES, message, "thanks")
-    if found["goodbye"]:
-        return choose(_GOODBYES, message, "goodbye")
-    if found["repeat"]:
-        return choose(_REPEAT_REPLIES, message, "repeat")
-    example = choose(_EXAMPLES, message, "example")
-    return choose(_INTRODUCTIONS, message, "introduction").format(example=example)
+    kind = next((kind for kind in _REPLIES if found[kind]), "greeting")
+    replies = _REPLIES.get(kind, _INTRODUCTIONS)
+    return choose(replies, kind).format(example=example_question())
 
 
 def recommendation_reply(message: str) -> str | None:
     """The fixed reply to a request for movie recommendations, or None."""
     if _RECOMMENDATION.search(message) is None:
         return None
-    example = choose(_EXAMPLES, message, "example")
-    return choose(_RECOMMENDATION_REPLIES, message, "recommendation").format(example=example)
+    return choose(_RECOMMENDATION_REPLIES, "recommendation").format(example=example_question())
 
 
 def _normalize(message: str) -> str:

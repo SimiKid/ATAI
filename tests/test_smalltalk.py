@@ -37,7 +37,9 @@ def test_greetings_and_questions_about_the_bot_get_an_introduction(message):
 
 @pytest.mark.parametrize("message", ["Thanks!", "thank you so much", "Ok thanks"])
 def test_thanks_get_a_short_reply(message):
-    assert small_talk_reply(message).startswith(("You're welcome", "Glad I could help"))
+    assert small_talk_reply(message).startswith(
+        ("You're welcome", "Glad I could help", "My pleasure")
+    )
 
 
 @pytest.mark.parametrize(
@@ -49,7 +51,7 @@ def test_request_to_repeat_says_the_conversation_is_not_kept(message):
 
 
 def test_goodbye_gets_a_goodbye():
-    assert small_talk_reply("Bye!").startswith(("Goodbye", "Bye"))
+    assert small_talk_reply("Bye!").startswith(("Goodbye", "Bye", "See you"))
 
 
 @pytest.mark.parametrize(
@@ -79,8 +81,29 @@ def test_recommendation_requests_get_an_honest_reply(message):
     assert "recommend" in recommendation_reply(message)
 
 
-def test_replies_are_stable_for_the_same_message():
-    assert small_talk_reply("Hello!") == small_talk_reply("Hello!")
+def test_the_same_greeting_gets_a_different_reply_the_next_time():
+    assert small_talk_reply("Hello!") != small_talk_reply("Hello!")
+
+
+@pytest.mark.parametrize(
+    ("message", "start"),
+    [
+        ("How are you?", ("I'm doing great", "All good", "Very well")),
+        ("Who are you?", ("I am a movie chatbot", "I'm a chatbot")),
+        ("What can you do?", ("I can tell you", "I answer questions")),
+    ],
+)
+def test_questions_about_the_bot_get_their_own_answer(message, start):
+    assert small_talk_reply(message).startswith(start)
+
+
+@pytest.mark.parametrize("message", ["👋", ":)", "🙂🙂"])
+def test_emojis_alone_are_a_greeting(message):
+    assert "movie" in small_talk_reply(message)
+
+
+def test_blank_message_is_not_small_talk():
+    assert small_talk_reply("   ") is None
 
 
 def test_no_rule_fires_on_the_smoke_questions():
