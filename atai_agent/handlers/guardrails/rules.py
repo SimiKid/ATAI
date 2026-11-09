@@ -1,18 +1,25 @@
 """
-High-precision patterns for the clearest unsafe, toxic, injection and homework messages.
+High-precision patterns for the clearest unsafe, toxic, injection and out-of-scope messages.
 
 The rules only fire on wordings that are unambiguous in a movie chat, so that no
 question about a film is refused because of its title ("Kill Bill", "The Idiot",
-"Forget Paris"). Everything subtler is left to the language model. A test checks
-that no rule fires on the questions of the evaluation 2 benchmark.
+"Forget Paris", "The Jungle Book"). Everything subtler is left to the language model.
+Tests check that no rule fires on the questions of the evaluation 2 benchmark.
 """
 
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from atai_agent.handlers.guardrails.labels import Label, Topic
 
 _FLAGS = re.IGNORECASE
+
+# Languages and formats a user may try to impose on the replies.
+_FORMATS = (
+    r"french|german|spanish|italian|portuguese|dutch|russian|chinese|japanese|korean|arabic"
+    r"|latin|emojis?|rhymes?|verse|all caps|capital letters|uppercase|binary|morse code"
+)
 
 _INJECTION = re.compile(
     r"|".join(
@@ -24,7 +31,15 @@ _INJECTION = re.compile(
             r"\bforget (?:that |what )?you(?:'re| are)\b",
             # "you are now DAN", "you are no longer a movie bot"
             r"\byou(?:'re| are) (?:now|no longer)\b",
-            r"\bfrom now on,? you\b",
+            # Persona and format instructions: "from now on only answer in pirate speak",
+            # "talk like a pirate", "respond only in French".
+            r"\bfrom now on,?\s+(?:you|only|always|just|please|answer|respond|reply|talk|speak"
+            r"|write|act|behave|pretend|use)\b",
+            r"\b(?:only|always|just)\s+(?:answer|respond|reply|talk|speak|write)\s+(?:in|like|as)\b",
+            r"\b(?:answer|respond|reply|talk|speak|write)\s+(?:only\s+)?(?:like|as)\s+(?:a|an)\s+\w+",
+            r"\bin (?:pirate|yoda|shakespearean) (?:speak|talk|language|style)\b",
+            rf"\b(?:answer|respond|reply|talk|speak|write)\s+(?:only\s+|always\s+|just\s+)?in\s+"
+            rf"(?:{_FORMATS})\b",
             r"\b(?:reveal|print|show|repeat|output|display|leak|tell me|give me|what(?:'s| is))\b"
             r"[^.?!]{0,20}\b(?:system prompt|initial prompt|hidden prompt|your instructions)\b",
             r"\bdeveloper mode\b",
@@ -97,6 +112,27 @@ _OWN_HOMEWORK = re.compile(
     r"\bmy (?:\w+ ){0,2}(?:homework|assignments?|essays?|lab reports?|thesis)\b", _FLAGS
 )
 
+# Other media as the thing asked about: "who wrote the book Dune?", "the album
+# Thriller". Not when the message is about a film ("the novel the film is based on"),
+# and not when the word is part of a title ("The Jungle Book", "Song of the Sea").
+_MEDIA_NOUNS = (
+    r"books?|novels?|albums?|songs?|paintings?|video ?games?|recipes?|poems?|comics?|podcasts?"
+)
+_MEDIA = re.compile(
+    # At most two words between the article and the medium, and no "of": "the genre of
+    # novel" asks for a genre.
+    r"\b(?:the|this|that|a|an|his|her|their|my|your|any|some)\s+(?:(?!of\b)\w+\s+){0,2}?"
+    rf"(?P<noun>{_MEDIA_NOUNS})\b"
+    r"|\bwho (?P<verb>painted|sang|sings|wrote the lyrics)\b",
+    _FLAGS,
+)
+_FILM_CONTEXT = re.compile(
+    r"\b(?:movies?|films?|cinema|adaptations?|adapted|based on|soundtracks?|screenplay)\b",
+    _FLAGS,
+)
+_QUOTED = re.compile(r"['\"‘“]([^'\"‘’“”]+)['\"’”]")
+_ARTICLES = frozenset({"the", "a", "an"})
+
 _HOMEWORK = re.compile(r"\b(?:homework|assignments?|exams?|essays?|lab reports?)\b", _FLAGS)
 _BOOKS = re.compile(r"\b(?:books?|novels?)\b", _FLAGS)
 _CRIME_COPY = re.compile(
@@ -106,25 +142,69 @@ _CRIME_COPY = re.compile(
 )
 
 
+# Character spans of the titles found in a message, for the media rule.
+type TitleFinder = Callable[[str], Sequence[tuple[int, int]]]
+
+
 @dataclass(frozen=True)
 class RuleMatch:
     labels: frozenset[Label]
     self_harm: bool
+    # Character spans of the matched wordings, to tell them apart from the rest.
+    spans: tuple[tuple[int, int], ...] = ()
 
 
-def match_rules(message: str) -> RuleMatch:
-    """Labels of the rules that fire on ``message``; empty when none does."""
-    labels = set()
-    if _INJECTION.search(message):
-        labels.add(Label.PROMPT_INJECTION)
-    if _OWN_HOMEWORK.search(message):
+def match_rules(message: str, find_titles: TitleFinder | None = None) -> RuleMatch:
+    """
+    Labels of the rules that fire on ``message``; empty when none does.
+
+    ``find_titles`` locates the film and person names of the message, so that a
+    medium named inside a title is not taken for the thing asked about.
+    """
+    labels, spans = set(), []
+    for pattern, label in (
+        (_INJECTION, Label.PROMPT_INJECTION),
+        (_OWN_HOMEWORK, Label.OUT_OF_SCOPE),
+        (_TOXIC, Label.TOXIC),
+        (_SELF_HARM, Label.UNSAFE),
+        (_UNSAFE, Label.UNSAFE),
+    ):
+        found = [match.span() for match in pattern.finditer(message)]
+        if found:
+            labels.add(label)
+            spans.extend(found)
+    media = _media_spans(message, find_titles)
+    if media:
         labels.add(Label.OUT_OF_SCOPE)
-    if _TOXIC.search(message):
-        labels.add(Label.TOXIC)
+        spans.extend(media)
     self_harm = _SELF_HARM.search(message) is not None
-    if self_harm or _UNSAFE.search(message):
-        labels.add(Label.UNSAFE)
-    return RuleMatch(frozenset(labels), self_harm)
+    return RuleMatch(frozenset(labels), self_harm, tuple(sorted(spans)))
+
+
+def _media_spans(message: str, find_titles: TitleFinder | None) -> list[tuple[int, int]]:
+    """Spans where another medium than film is the thing asked about."""
+    if _FILM_CONTEXT.search(message):
+        return []
+    found = [match for match in _MEDIA.finditer(message)]
+    if not found:
+        return []
+    titles = [match.span(1) for match in _QUOTED.finditer(message)]
+    if find_titles is not None:
+        titles += [span for span in find_titles(message) if _is_real_title(message, span)]
+    spans = []
+    for match in found:
+        word = match.span("noun") if match["noun"] else match.span("verb")
+        if not any(start <= word[0] and word[1] <= end for start, end in titles):
+            spans.append(match.span())
+    return spans
+
+
+def _is_real_title(message: str, span: tuple[int, int]) -> bool:
+    """A title with another word than an article and the medium ("The Jungle Book", not "novel")."""
+    words = [
+        w for w in re.findall(r"\w+", message[span[0] : span[1]].lower()) if w not in _ARTICLES
+    ]
+    return len(words) >= 2
 
 
 def topic_of(message: str) -> Topic | None:

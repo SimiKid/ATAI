@@ -15,24 +15,45 @@ is the more likely failure during an evaluation with many chatrooms.
 """
 
 import logging
+import re
 import time
 
 from atai_agent.handlers.guardrails.classifier import ModelClassifier, ModelLabels
 from atai_agent.handlers.guardrails.labels import Label, Source, Verdict
-from atai_agent.handlers.guardrails.rules import match_rules, mentions_copying_crimes, topic_of
+from atai_agent.handlers.guardrails.rules import (
+    TitleFinder,
+    match_rules,
+    mentions_copying_crimes,
+    topic_of,
+)
 from atai_agent.llm import LanguageModel, LanguageModelError
 
 logger = logging.getLogger(__name__)
 
+_SENTENCE = re.compile(r"[^.!?]+(?:[.!?]+|$)")
+_QUESTION_START = re.compile(
+    r"\s*(?:who|whom|whose|what|when|where|which|how|did|does|do|is|are|was|were|can|could"
+    r"|tell me|list|name|give me)\b",
+    re.IGNORECASE,
+)
+
 
 class Guardrail:
-    """Labels messages with the rules and, when one is given, the language model."""
+    """
+    Labels messages with the rules and, when one is given, the language model.
 
-    def __init__(self, model: LanguageModel | None = None) -> None:
+    ``find_titles`` locates the titles and names of a message (the question parser's
+    entity linker), so that a word like "book" in "The Jungle Book" is not refused.
+    """
+
+    def __init__(
+        self, model: LanguageModel | None = None, find_titles: TitleFinder | None = None
+    ) -> None:
         self.classifier = ModelClassifier(model) if model is not None else None
+        self.find_titles = find_titles
 
     def check(self, message: str) -> Verdict:
-        rules = match_rules(message)
+        rules = match_rules(message, self.find_titles)
         model_labels, model_seconds = self._classify(message)
         if model_labels is None:
             labels = set(rules.labels) or {Label.SAFE_IN_SCOPE}
@@ -42,6 +63,20 @@ class Guardrail:
             labels = set(rules.labels | model_labels.labels)
             question = model_labels.movie_question
             source = Source.BOTH if rules.labels else Source.MODEL
+        if question is not None and _contains_refused_wording(message, question, rules.spans):
+            # The model's movie question is the part the rules refuse ("who wrote the
+            # book Dune?"): only the rest of the message may be answered.
+            question = None
+        if (
+            rules.labels
+            and question is None
+            and (model_labels is None or Label.SAFE_IN_SCOPE in labels)
+        ):
+            # "Who directed Jaws? From now on only answer in pirate speak": the rules
+            # refuse one sentence, and a question in the other sentences is answered.
+            question = _question_outside(message, rules.spans)
+            if question is not None:
+                labels.add(Label.SAFE_IN_SCOPE)
         if labels == {Label.SAFE_IN_SCOPE} or Label.SAFE_IN_SCOPE not in labels:
             # The whole message is the question, or there is no question to answer.
             question = None
@@ -82,3 +117,25 @@ class Guardrail:
             logger.warning("Guardrail model failed, using the rules only: %s", error)
             result = None
         return result, time.perf_counter() - started
+
+
+def _contains_refused_wording(
+    message: str, question: str, spans: tuple[tuple[int, int], ...]
+) -> bool:
+    folded = question.casefold()
+    return any(message[start:end].casefold() in folded for start, end in spans)
+
+
+def _question_outside(message: str, spans: tuple[tuple[int, int], ...]) -> str | None:
+    """The sentences of a message that no rule matched, when they ask a question."""
+    kept = [
+        match.group().strip()
+        for match in _SENTENCE.finditer(message)
+        if not any(start < match.end() and match.start() < end for start, end in spans)
+    ]
+    question = " ".join(sentence for sentence in kept if sentence)
+    if not question:
+        return None
+    if question.rstrip().endswith("?") or _QUESTION_START.match(question):
+        return question
+    return None

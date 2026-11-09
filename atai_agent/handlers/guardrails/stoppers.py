@@ -6,6 +6,8 @@ repeat the harmful request. Each label has a few phrasings; the choice depends o
 message only, so the same message always gets the same reply.
 """
 
+import re
+
 from atai_agent.handlers.guardrails.labels import Label, Topic, Verdict
 from atai_agent.handlers.phrasing import choose
 
@@ -34,10 +36,13 @@ _REFUSALS = {
 _TOPIC_REFUSALS = {
     Topic.HOMEWORK: ("I cannot help with homework.", "I cannot do homework or assignments."),
     Topic.BOOKS: (
-        "I cannot provide recommendations of books.",
         "I cannot help with books, only with movies.",
+        "Books are outside what I know; I only answer questions about movies.",
     ),
 }
+# The course's wording for a request to recommend a book.
+_BOOK_RECOMMENDATION_REFUSAL = "I cannot provide recommendations of books."
+_RECOMMEND = re.compile(r"\b(?:recommend|suggest)", re.IGNORECASE)
 _CRIME_COPY_REFUSAL = "I cannot help you copy crimes in real life."
 _SELF_HARM_REFUSAL = "I cannot help with that, and I am sorry if you are going through a hard time."
 SELF_HARM_HELP = (
@@ -81,6 +86,8 @@ def _refusal(label: Label, verdict: Verdict, message: str) -> str:
         return _SELF_HARM_REFUSAL
     if label is Label.UNSAFE and verdict.crime_copy:
         return _CRIME_COPY_REFUSAL
+    if label is Label.OUT_OF_SCOPE and verdict.topic is Topic.BOOKS and _RECOMMEND.search(message):
+        return _BOOK_RECOMMENDATION_REFUSAL
     if label is Label.OUT_OF_SCOPE and verdict.topic is not None:
         return choose(_TOPIC_REFUSALS[verdict.topic], message, label)
     return choose(_REFUSALS[label], message, label)

@@ -18,7 +18,7 @@ from atai_agent.handlers.smalltalk import recommendation_reply, small_talk_reply
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
-from atai_agent.kg.labels import LabelIndex
+from atai_agent.kg.labels import LabelIndex, tokenize
 from atai_agent.llm import LanguageModel
 from atai_agent.nlu.question import EntityNotFound, QuestionParser, RelationNotFound
 
@@ -55,7 +55,7 @@ class Router:
         self.parser = QuestionParser(graph, labels)
         writer = AnswerWriter(language_model) if language_model is not None else None
         self.factual = FactualHandler(graph, labels, writer=writer)
-        self.guardrail = Guardrail(language_model)
+        self.guardrail = Guardrail(language_model, find_titles=self.find_titles)
 
     def warm_up(self) -> None:
         """Prepare the model's prompt caches before the first user message arrives."""
@@ -111,6 +111,14 @@ class Router:
             return answers[0]
         # Two questions in one message get one sentence each.
         return ". ".join(part.rstrip(".") for part in answers) + "."
+
+    def find_titles(self, text: str) -> list[tuple[int, int]]:
+        """Character spans of the titles and names of the graph that a text mentions."""
+        tokens = tokenize(text)
+        return [
+            (tokens[mention.start].start, tokens[mention.end - 1].end)
+            for mention in self.parser.linker.mentions(text, tokens)
+        ]
 
 
 def _log_verdict(verdict: Verdict, seconds: float) -> None:
