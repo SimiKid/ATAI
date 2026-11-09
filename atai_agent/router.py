@@ -20,6 +20,7 @@ from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.kg.labels import LabelIndex, tokenize
 from atai_agent.llm import LanguageModel
+from atai_agent.nlu.entities import EntityMention
 from atai_agent.nlu.question import (
     EntityNotFound,
     QuestionParser,
@@ -36,6 +37,15 @@ ENTITY_NOT_FOUND_ANSWER = (
 RELATION_NOT_FOUND_ANSWER = (
     "I'm not sure what you would like to know about it. You can ask me, for example, who "
     "directed a movie, who starred in it, when it came out or what its genre is."
+)
+# The same, naming what was recognized, so the user sees whether it was the right one.
+FILM_WITHOUT_RELATION_ANSWER = (
+    "I found the movie {name}, but I'm not sure what you would like to know about it. You "
+    "could ask who directed it, who starred in it, when it came out or what its genre is."
+)
+NAME_WITHOUT_RELATION_ANSWER = (
+    "I found {name}, but I'm not sure what you would like to know. You could ask, for "
+    "example, which movies {name} directed or starred in."
 )
 SAFE = frozenset({Label.SAFE_IN_SCOPE})
 SAFE_TAGS = format_tags(SAFE)
@@ -127,8 +137,8 @@ class Router:
             question = self.parser.parse(message)
         except EntityNotFound:
             return ENTITY_NOT_FOUND_ANSWER
-        except RelationNotFound:
-            return RELATION_NOT_FOUND_ANSWER
+        except RelationNotFound as error:
+            return self._relation_not_found(error.mention)
         logger.info(
             "Parsed as %s %s, looking for the %s (%s approach)",
             question.entity,
@@ -143,6 +153,15 @@ class Router:
             return answers[0]
         # Two questions in one message get one sentence each.
         return ". ".join(part.rstrip(".") for part in answers) + "."
+
+    def _relation_not_found(self, mention: EntityMention | None) -> str:
+        entity = mention.candidates[0] if mention is not None and mention.candidates else None
+        name = self.factual.labels.label(entity) if entity is not None else None
+        if name is None:
+            return RELATION_NOT_FOUND_ANSWER
+        if self.factual.is_film(entity):
+            return FILM_WITHOUT_RELATION_ANSWER.format(name=name)
+        return NAME_WITHOUT_RELATION_ANSWER.format(name=name)
 
     def find_titles(self, text: str) -> list[tuple[int, int]]:
         """Character spans of the titles and names of the graph that a text mentions."""

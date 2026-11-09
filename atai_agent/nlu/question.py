@@ -458,7 +458,11 @@ class EntityNotFound(QuestionNotUnderstood):
 
 
 class RelationNotFound(QuestionNotUnderstood):
-    pass
+    """A name was found but no relation to ask about; ``mention`` is the longest name."""
+
+    def __init__(self, mention: EntityMention | None = None) -> None:
+        super().__init__()
+        self.mention = mention
 
 
 def split_approach(message: str) -> tuple[Approach, str]:
@@ -928,7 +932,9 @@ class QuestionParser:
                 )
                 reading = corrected or reading
         if reading is None:
-            raise RelationNotFound if mentions and not relations else EntityNotFound
+            if mentions and not relations:
+                raise RelationNotFound(max(mentions, key=lambda m: m.end - m.start))
+            raise EntityNotFound
 
         def parsed(chosen: _Reading, followups: tuple[ParsedQuestion, ...] = ()) -> ParsedQuestion:
             return ParsedQuestion(

@@ -1,7 +1,12 @@
 import pytest
 
 from atai_agent.kg.graph import load_graph
-from atai_agent.router import ENTITY_NOT_FOUND_ANSWER, RELATION_NOT_FOUND_ANSWER, Router
+from atai_agent.router import (
+    ENTITY_NOT_FOUND_ANSWER,
+    FILM_WITHOUT_RELATION_ANSWER,
+    NAME_WITHOUT_RELATION_ANSWER,
+    Router,
+)
 
 # Without a language model the guardrail lets every message without a rule match through.
 SAFE = "[safe_in_scope] "
@@ -68,8 +73,16 @@ def test_question_without_entity_asks_for_a_name(router, message):
     assert router.answer(message) == SAFE + ENTITY_NOT_FOUND_ANSWER
 
 
-def test_question_without_relation_lists_examples(router):
-    assert router.answer("What do you think of 'Interstellar'?") == SAFE + RELATION_NOT_FOUND_ANSWER
+def test_question_without_relation_names_the_film_and_lists_examples(router):
+    assert router.answer("What do you think of 'Interstellar'?") == (
+        SAFE + FILM_WITHOUT_RELATION_ANSWER.format(name="Interstellar")
+    )
+
+
+def test_question_without_relation_names_the_person(router):
+    assert router.answer("What do you think of 'Christopher Nolan'?") == (
+        SAFE + NAME_WITHOUT_RELATION_ANSWER.format(name="Christopher Nolan")
+    )
 
 
 def test_load_graph_reads_an_n_triples_file(tmp_path):
