@@ -58,7 +58,7 @@ On Nuvolos the course data in `/space_mounts/atai-hs26/dataset` is used automati
 python main.py
 ```
 
-At startup the bot loads the knowledge graph into memory, which takes about a minute, then the language model (see below), and only then logs in. If the model is not ready 150 seconds after the start (`ATAI_LLM_STARTUP_WAIT_SECONDS`), the bot logs in anyway with the rule-based guardrail and template answers, and the model takes over once it has loaded (the log says `Language model in use`). It uses the credentials from `.env`, answers messages in all its chatrooms and reconnects automatically if the connection drops or goes silent. After every reconnect it also answers the messages that arrived in the meantime. Conversations are logged to the console and to `logs/agent.log`. Ctrl+C stops the bot.
+At startup the bot loads the knowledge graph into memory, which takes about a minute, and logs in (the log says `Logged in Xs after the start`). The language model (see below) then loads in the background: until it is ready, the guardrail uses its rules and answers use templates, and the model takes over once it has loaded and warmed up (the log says `Language model in use`). It uses the credentials from `.env`, answers messages in all its chatrooms and reconnects automatically if the connection drops or goes silent. After every reconnect it also answers the messages that arrived in the meantime. Conversations are logged to the console and to `logs/agent.log`. Ctrl+C stops the bot.
 
 ### Guardrails
 

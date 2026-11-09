@@ -61,10 +61,6 @@ LLM_DTYPE = os.environ.get("ATAI_LLM_DTYPE", "auto")
 # three times the slowest CPU latency measured on a laptop, leaving room for a slower
 # server. A request that takes longer is answered without the model.
 LLM_TIMEOUT_SECONDS = float(os.environ.get("ATAI_LLM_TIMEOUT_SECONDS", "15"))
-# Seconds the bot waits for the model before logging in without it; the model takes
-# over once it has loaded. The bot must be online within three minutes, and logging
-# in takes a second or two.
-LLM_STARTUP_WAIT_SECONDS = float(os.environ.get("ATAI_LLM_STARTUP_WAIT_SECONDS", "150"))
 # Model weights are downloaded here on first use, unless HF_HOME places the Hugging
 # Face cache elsewhere.
 LLM_CACHE_DIR = None if os.environ.get("HF_HOME") else CACHE_DIR / "huggingface"

@@ -42,13 +42,20 @@ def start_bot(server, monkeypatch):
     monkeypatch.setattr(config, "CATCH_UP_INTERVAL_SECONDS", 0.5)
     started: list[tuple[Bot, threading.Thread]] = []
 
-    def start(answer_delay: float = 0.0, idle_seconds: float = 30.0, router=None) -> Bot:
+    def start(
+        answer_delay: float = 0.0,
+        idle_seconds: float = 30.0,
+        router=None,
+        on_first_login=None,
+        wait_for_stream: bool = True,
+    ) -> Bot:
         monkeypatch.setattr(config, "STREAM_IDLE_SECONDS", idle_seconds)
-        bot = Bot(router or EchoRouter(answer_delay))
+        bot = Bot(router or EchoRouter(answer_delay), on_first_login=on_first_login)
         thread = threading.Thread(target=bot.run, daemon=True)
         thread.start()
         started.append((bot, thread))
-        assert server.wait_until(lambda: server.open_streams() == 1), "bot did not connect"
+        if wait_for_stream:
+            assert server.wait_until(lambda: server.open_streams() == 1), "bot did not connect"
         return bot
 
     yield start
@@ -250,3 +257,23 @@ def test_idle_stream_with_an_expired_session_logs_in_again(server, start_bot):
     server.send_message("r1", "q1")
     assert_answered_once(server, "r1", "q1")
     assert server.logins == 2
+
+
+def test_first_login_is_reported_once(server, start_bot):
+    reports = []
+    start_bot(on_first_login=reports.append)
+    server.expire_sessions()
+    server.send_message("r1", "q1")
+    assert_answered_once(server, "r1", "q1")
+    assert server.logins == 2
+    assert reports == [True]
+
+
+def test_failed_first_login_is_reported_and_the_bot_still_connects(server, start_bot):
+    reports = []
+    server.unavailable = True
+    start_bot(on_first_login=reports.append, wait_for_stream=False)
+    assert server.wait_until(lambda: reports == [False])
+    server.unavailable = False
+    assert server.wait_until(lambda: server.open_streams() == 1)
+    assert reports == [False]

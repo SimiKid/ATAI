@@ -80,20 +80,16 @@ def main() -> None:
     except FileNotFoundError as error:
         logger.error("%s", error)
         sys.exit(1)
-    # The model loads after the graph: both are mostly Python work, which cannot run in
-    # parallel in one process (one core on Nuvolos), and competing for the interpreter
-    # made the import of torch ten times slower in a test.
-    ready = attach_when_loaded(router, load_language_model_in_background(), started)
-    # Logging in makes the bot visible, so it waits for the model, but only so long:
-    # past the limit the bot answers with rule-based guardrails and template answers
-    # until the model takes over.
-    if not ready.wait(max(0.0, config.LLM_STARTUP_WAIT_SECONDS - elapsed(started))):
-        logger.warning(
-            "Language model not ready after %.0fs: logging in with the rule-based "
-            "guardrail and template answers until it is.",
-            elapsed(started),
-        )
-    Bot(router).run()
+
+    def load_model(logged_in: bool) -> None:
+        # The bot logs in first, with nothing else running in the process: a login
+        # while torch was being imported stalled for 72 seconds on Nuvolos. Until the
+        # model has loaded, the guardrail uses its rules and answers use templates.
+        outcome = "Logged in" if logged_in else "First login attempt failed"
+        logger.info("%s %.1fs after the start", outcome, elapsed(started))
+        attach_when_loaded(router, load_language_model_in_background(), started)
+
+    Bot(router, on_first_login=load_model).run()
 
 
 def attach_when_loaded(
