@@ -900,12 +900,42 @@ def test_film_without_the_value_is_named_as_the_one_lacking_it(parser, handler):
     )
 
 
-def test_yes_no_question_without_its_second_name_gets_the_graph_answer(parser, natural_handler):
-    # "Did Sofia direct the virgin suicides?": "Sofia" alone is not recognized, and the
-    # model once turned the director into "Sofia Coppola did not direct it".
-    question = parser.parse("Did Sofia direct The Virgin Suicides?")
-    assert natural_handler.answer(question) == (
-        "According to my data, the director of The Virgin Suicides is Sofia Coppola."
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # "Sofia" alone is not recognized, but it is a word of the director's name.
+        (
+            "Did Sofia direct The Virgin Suicides?",
+            "Yes, Sofia Coppola is the director of The Virgin Suicides.",
+        ),
+        # One of several answers is named.
+        (
+            "Did Jonathan write The Prestige?",
+            "Yes, Jonathan Nolan is the screenwriter of The Prestige.",
+        ),
+        # No answer is named: the graph's answer, without a "no" it cannot back.
+        ("Did Steven direct Dunkirk?", "The director of Dunkirk is Christopher Nolan."),
+        # A part of a word is not a word of the name.
+        ("Did Chris direct Dunkirk?", "The director of Dunkirk is Christopher Nolan."),
+    ],
+)
+def test_yes_no_question_without_its_second_name(parser, natural_handler, question, answer):
+    assert natural_handler.answer(parser.parse(question)) == answer
+
+
+def test_yes_no_question_naming_none_of_several_answers_keeps_the_template(parser, natural_handler):
+    answer = natural_handler.answer(parser.parse("Did Emma write The Prestige?"))
+    assert answer == "The factual answer is: Christopher Nolan (Q1400) and Jonathan Nolan (Q1401)"
+
+
+def test_left_over_words_are_the_unrecognized_name(parser):
+    assert parser.parse("Did Sofia direct The Virgin Suicides?").left_over_words == ("sofia",)
+
+
+def test_fully_recognized_yes_no_question_is_checked_as_before(parser, natural_handler):
+    yes_no = parser.parse_yes_no("Did Sofia Coppola direct The Virgin Suicides?")
+    assert natural_handler.answer_yes_no(yes_no) == (
+        "Yes, Sofia Coppola is the director of The Virgin Suicides."
     )
 
 

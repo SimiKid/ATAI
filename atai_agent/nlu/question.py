@@ -367,6 +367,10 @@ class ParsedQuestion:
     thresholds: tuple[ValueCondition, ...] = ()
     # Further questions about the same name: "Who directed X and when was it released?"
     followups: tuple["ParsedQuestion", ...] = ()
+    # Normalized words that the reading leaves unexplained: neither the name, a relation
+    # phrase, a stopword nor an auxiliary. "sofia" in "Did Sofia direct The Virgin
+    # Suicides?", where only the film was recognized.
+    left_over_words: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -463,6 +467,15 @@ class RelationNotFound(QuestionNotUnderstood):
     def __init__(self, mention: EntityMention | None = None) -> None:
         super().__init__()
         self.mention = mention
+
+
+def _left_over_words(mention: EntityMention, question: _Question) -> tuple[str, ...]:
+    covered = set(question.explained) | set(range(mention.start, mention.end))
+    return tuple(
+        word
+        for position, word in enumerate(question.words)
+        if position not in covered and word not in _AUXILIARIES
+    )
 
 
 def split_approach(message: str) -> tuple[Approach, str]:
@@ -952,6 +965,7 @@ class QuestionParser:
                 year=year,
                 thresholds=tuple(thresholds),
                 followups=followups,
+                left_over_words=_left_over_words(chosen.mention, question),
             )
 
         simple = (

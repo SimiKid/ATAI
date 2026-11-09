@@ -55,9 +55,9 @@ NO_WITH_ACTUAL_TEMPLATE = "No, {value} is not the {relation} of {entity}. It is 
 NO_LINK_TEMPLATE = "No, I could not find a link between {entity} and {value} in my knowledge graph."
 HAS_TEMPLATE = "Yes, the {relation} of {entity} is {actual}."
 HAS_NOT_TEMPLATE = "No, I have no {relation} for {entity} in my knowledge graph."
-# A yes/no question whose second name was not recognized ("Did Sofia direct it?") gets
-# the graph's answer, without a yes or a no that the graph cannot back.
-ACCORDING_TEMPLATE = "According to my data, the {relation} of {entity} is {answer}."
+# A yes/no question whose second name was not recognized ("Did Steven direct
+# Inception?") gets the graph's answer, without a yes or a no that the graph cannot back.
+STATEMENT_TEMPLATE = "The {relation} of {entity} is {answer}."
 _WHEN = {"=": "in {}", "<": "before {}", ">": "after {}", "range": "between {} and {}"}
 # How a bound on a value reads in an answer: "with a rating above 9.9".
 _BOUND_PHRASES = {RATING: "with a rating {}", PUBLICATION_DATE: "released {}"}
@@ -153,14 +153,43 @@ class FactualHandler:
             and asks_yes_or_no(text)
             and question.target is Target.TAIL
             and question.entity is not None
-            and len(names) == 1
         ):
-            return ACCORDING_TEMPLATE.format(
-                relation=self._relation_name(question.predicate),
-                entity=self._plain(question.entity),
-                answer=names[0],
-            )
+            reply = self._yes_no_without_second_name(question, terms, names)
+            if reply is not None:
+                return reply
         return self._worded(question, text, names, template)
+
+    def _yes_no_without_second_name(
+        self, question: ParsedQuestion, terms: list[URIRef | Literal], names: list[str]
+    ) -> str | None:
+        """
+        "Did Sofia direct The Virgin Suicides?", where the yes/no parser found no person.
+
+        The words left over from the question name one of the answers when each of
+        them is a whole word of its label ("Sofia" of "Sofia Coppola", but not "Chris"
+        of "Christopher Nolan"): the answer is then a yes. Otherwise the graph's answer
+        is stated without a yes or a no, since the name may be of someone the graph does
+        not know. Several answers without a match keep the template.
+        """
+        relation = self._relation_name(question.predicate)
+        entity = self._plain(question.entity)
+        named = self._answer_named_by(question.left_over_words, terms)
+        if named is not None:
+            return YES_TEMPLATE.format(value=self._plain(named), relation=relation, entity=entity)
+        if len(names) == 1:
+            return STATEMENT_TEMPLATE.format(relation=relation, entity=entity, answer=names[0])
+        return None
+
+    def _answer_named_by(
+        self, words: tuple[str, ...], terms: list[URIRef | Literal]
+    ) -> URIRef | None:
+        if not words:
+            return None
+        for term in terms:
+            label = self.labels.label(term) if isinstance(term, URIRef) else None
+            if label and set(words) <= set(normalize(label).split()):
+                return term
+        return None
 
     def _worded(
         self, question: ParsedQuestion, text: str, answers: list[str], template: str
