@@ -526,6 +526,21 @@ def test_router_answers_the_question_beside_an_injection(qa_graph):
     assert "Steven Spielberg" in text
 
 
+@pytest.mark.parametrize("message", ["Hello!", "thanks a lot", "What can you do?", "Bye"])
+def test_small_talk_is_answered_without_the_model(qa_graph, message):
+    model = ScriptedModel()
+    reply = Router(qa_graph, language_model=model).answer(message)
+    assert reply.startswith("[safe_in_scope] ")
+    assert model.messages == []
+
+
+def test_small_talk_with_anything_else_goes_through_the_model(qa_graph):
+    model = ScriptedModel()
+    Router(qa_graph, language_model=model).answer("Hi, who directed Jaws?")
+    # The guardrail sees the message first; the wording of the answer comes after.
+    assert model.messages[0] == "Hi, who directed Jaws?"
+
+
 def test_router_keeps_answering_when_the_model_fails(qa_graph):
     router = Router(qa_graph, language_model=ScriptedModel(error=LanguageModelTimeout("busy")))
     assert router.answer("Who directed Dunkirk?") == (

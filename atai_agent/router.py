@@ -66,6 +66,12 @@ class Router:
     def answer(self, message: str) -> str:
         if looks_like_sparql(message):
             return f"{SAFE_TAGS} {self.sparql.answer(message)}"
+        small_talk = small_talk_reply(message)
+        if small_talk is not None:
+            # The rules only accept a message that is nothing but small talk ("Hi!",
+            # "Thanks a lot"), so it needs no guardrail: it is answered at once.
+            logger.info("Answered small talk without the guardrail")
+            return f"{SAFE_TAGS} {small_talk}"
         started = time.perf_counter()
         verdict = self.guardrail.check(message)
         _log_verdict(verdict, time.perf_counter() - started)
@@ -76,8 +82,8 @@ class Router:
         return compose_reply(verdict, message, answer)
 
     def _fixed_reply(self, message: str) -> str | None:
-        """Small talk and recommendation requests, which the graph cannot answer."""
-        reply = small_talk_reply(message) or recommendation_reply(message)
+        """Recommendation requests, which the graph cannot answer yet."""
+        reply = recommendation_reply(message)
         if reply is not None:
             logger.info("Answered with a fixed reply")
         return reply
