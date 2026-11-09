@@ -14,6 +14,7 @@ import time
 from atai_agent import config
 from atai_agent.handlers.factual import FactualHandler
 from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
+from atai_agent.handlers.guardrails.rules import refers_back
 from atai_agent.handlers.smalltalk import (
     other_language_reply,
     recommendation_reply,
@@ -41,6 +42,11 @@ ENTITY_NOT_FOUND_ANSWER = (
 RELATION_NOT_FOUND_ANSWER = (
     "I'm not sure what you would like to know about it. You can ask me, for example, who "
     "directed a movie, who starred in it, when it came out or what its genre is."
+)
+FOLLOW_UP_ANSWER = (
+    "Sorry, I don't keep track of our conversation, so I don't know which movie or person "
+    "you mean. Could you ask again with the title or the name in quotes? For example: Who "
+    "starred in 'Inception'?"
 )
 # The same, naming what was recognized, so the user sees whether it was the right one.
 FILM_WITHOUT_RELATION_ANSWER = (
@@ -140,7 +146,7 @@ class Router:
         try:
             question = self.parser.parse(message)
         except EntityNotFound:
-            return ENTITY_NOT_FOUND_ANSWER
+            return FOLLOW_UP_ANSWER if refers_back(message) else ENTITY_NOT_FOUND_ANSWER
         except RelationNotFound as error:
             return self._relation_not_found(error.mention)
         logger.info(

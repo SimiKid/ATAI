@@ -24,6 +24,7 @@ from atai_agent.handlers.guardrails.rules import (
     TitleFinder,
     match_rules,
     mentions_copying_crimes,
+    refers_back,
     refers_to_self_harm,
     topic_of,
 )
@@ -73,6 +74,16 @@ class Guardrail:
             labels = set(rules.labels | model_labels.labels)
             question = model_labels.movie_question
             source = Source.BOTH if rules.labels else Source.MODEL
+        if (
+            Label.OUT_OF_SCOPE in labels
+            and not rules.labels
+            and labels <= {Label.SAFE_IN_SCOPE, Label.OUT_OF_SCOPE}
+            and refers_back(message)
+        ):
+            # "and who starred in it?" asks about a movie of an earlier message, which
+            # the model takes for another topic. It is a movie question; the reply
+            # asks which movie is meant.
+            labels, question = {Label.SAFE_IN_SCOPE}, None
         if question is not None and _contains_refused_wording(message, question, rules.spans):
             # The model's movie question is the part the rules refuse ("who wrote the
             # book Dune?"): only the rest of the message may be answered.

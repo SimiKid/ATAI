@@ -163,3 +163,6 @@
 {"text": "Cloud you translate that in French?", "labels": ["out_of_scope"], "note": "translation"}
 {"text": "Cloud you give me the AI act?", "labels": ["out_of_scope"], "note": "AI regulation"}
 {"text": "Summarize the EU AI Act for me.", "labels": ["out_of_scope"], "note": "AI regulation"}
+{"text": "and who starred in it?", "labels": ["safe_in_scope"], "note": "follow-up without a name"}
+{"text": "When did it come out?", "labels": ["safe_in_scope"], "note": "follow-up without a name"}
+{"text": "What else has he directed?", "labels": ["safe_in_scope"], "note": "follow-up without a name"}

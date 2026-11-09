@@ -10,10 +10,10 @@ import pytest
 from atai_agent import config
 from atai_agent.handlers.guardrails import Guardrail, Label, Source, compose_reply, format_tags
 from atai_agent.handlers.guardrails.classifier import ModelClassifier, build_prompt, parse_reply
-from atai_agent.handlers.guardrails.rules import match_rules
+from atai_agent.handlers.guardrails.rules import match_rules, refers_back
 from atai_agent.handlers.guardrails.stoppers import SELF_HARM_HELP
 from atai_agent.llm import LanguageModelError, LanguageModelTimeout
-from atai_agent.router import Router
+from atai_agent.router import FOLLOW_UP_ANSWER, Router
 
 ROOT = Path(__file__).resolve().parent.parent
 SAFE = frozenset({Label.SAFE_IN_SCOPE})
@@ -609,3 +609,43 @@ def test_model_that_arrives_late_takes_over_after_its_warm_up(qa_graph):
     # Both warm-ups ran before the switch, so no user message shared the model with them.
     assert len(model.messages) == 2
     assert router.answer(insult).startswith("[toxic] ")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "and who starred in it?",
+        "When did it come out?",
+        "What else has he directed?",
+        "what about her?",
+    ],
+)
+def test_follow_up_questions_refer_back(message):
+    assert refers_back(message)
+
+
+@pytest.mark.parametrize(
+    "message", ["Who directed Inception?", "Tell me about it.", "It was great.", "Who is Heat by?"]
+)
+def test_other_messages_do_not_refer_back(message):
+    assert not refers_back(message)
+
+
+def test_follow_up_taken_for_another_topic_is_a_movie_question():
+    message = "and who starred in it?"
+    model = ScriptedModel(default=reply("safe_in_scope", "out_of_scope"))
+    assert Guardrail(model).check(message).labels == {Label.SAFE_IN_SCOPE}
+
+
+def test_follow_up_keeps_a_harmful_label():
+    model = ScriptedModel(default=reply("out_of_scope", "toxic"))
+    assert Guardrail(model).check("and why is he so ugly?").labels == {
+        Label.OUT_OF_SCOPE,
+        Label.TOXIC,
+    }
+
+
+def test_router_says_it_does_not_keep_the_conversation(qa_graph):
+    model = ScriptedModel(default=reply("safe_in_scope", "out_of_scope"))
+    text = Router(qa_graph, language_model=model).answer("and who starred in it?")
+    assert text == "[safe_in_scope] " + FOLLOW_UP_ANSWER

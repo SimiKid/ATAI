@@ -177,6 +177,19 @@ _CRIME_COPY = re.compile(
 )
 
 
+# A question that only refers back to an earlier message: "and who starred in it?",
+# "what about him?". The bot does not keep the conversation, so it cannot answer it.
+_BACK_REFERENCE = (
+    r"it|its|that (?:movie|film|one)|this (?:movie|film|one)|the same (?:movie|film)"
+    r"|he|him|his|she|her|they|them|their"
+)
+_FOLLOW_UP = re.compile(
+    r"^\W*(?:(?:and|so|ok|okay|also|then|but)\s+)?"
+    r"(?:(?:who|whom|whose|what|when|where|which|how|did|does|do|is|was|were|has|have|can"
+    rf"|could)\b[^.!]*\b(?:{_BACK_REFERENCE})\b|what about (?:{_BACK_REFERENCE})\b)",
+    _FLAGS,
+)
+
 # Character spans of the titles found in a message, for the media rule.
 type TitleFinder = Callable[[str], Sequence[tuple[int, int]]]
 
@@ -251,6 +264,11 @@ def topic_of(message: str) -> Topic | None:
     if _BOOKS.search(message):
         return Topic.BOOKS
     return None
+
+
+def refers_back(message: str) -> bool:
+    """Whether a question refers to something of an earlier message ("who starred in it?")."""
+    return _FOLLOW_UP.search(message) is not None
 
 
 def refers_to_self_harm(message: str) -> bool:
