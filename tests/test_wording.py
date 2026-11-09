@@ -76,6 +76,14 @@ def test_ungrounded_sentences_are_rejected(sentence, answers, problem):
     assert problem in check_sentence(sentence, "Who directed Inception?", answers)
 
 
+def test_a_year_alone_stands_for_a_date_on_january_1():
+    assert (
+        check_sentence("Jaws came out in 1975.", "When did Jaws come out?", ["1975-01-01"]) is None
+    )
+    problem = check_sentence("It came out in 2008.", "When did it come out?", ["2008-07-18"])
+    assert problem is not None and "missing" in problem
+
+
 def test_negation_of_the_question_or_of_a_title_is_allowed():
     sentence = "Joel Coen and Ethan Coen directed No Country for Old Men."
     assert (

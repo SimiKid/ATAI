@@ -250,7 +250,11 @@ def _written_forms(answer: str) -> list[str]:
     if date is None or not 1 <= int(date[2]) <= 12:
         return [answer]
     year, month, day = date[1], _MONTHS[int(date[2]) - 1], str(int(date[3]))
-    return [answer, f"{month} {day}, {year}", f"{day} {month} {year}", f"{month} {day} {year}"]
+    forms = [answer, f"{month} {day}, {year}", f"{day} {month} {year}", f"{month} {day} {year}"]
+    if date[2] == date[3] == "01":
+        # The graph's form of a date known only by its year (see factual.display_literal).
+        forms.append(year)
+    return forms
 
 
 def _comparable(text: str) -> str:
