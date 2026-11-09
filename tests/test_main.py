@@ -46,3 +46,10 @@ def test_version_is_logged(tmp_path, monkeypatch, caplog, content, expected):
     with caplog.at_level(logging.INFO, logger="atai_agent"):
         entry.log_version()
     assert expected in caplog.text
+
+
+def test_prefetch_failure_does_not_stop_the_start(monkeypatch, caplog):
+    monkeypatch.setattr(config, "LLM_MODEL", "no-such-preset")
+    with caplog.at_level(logging.WARNING, logger="atai_agent"):
+        entry.prefetch_model_files()
+    assert "Could not pre-read" in caplog.text

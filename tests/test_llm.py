@@ -12,7 +12,7 @@ import threading
 import pytest
 
 from atai_agent import config
-from atai_agent.llm import LanguageModelError, LanguageModelTimeout, loader, open_model
+from atai_agent.llm import LanguageModelError, LanguageModelTimeout, loader, open_model, prefetch
 from atai_agent.llm.presets import PRESETS, resolve_model
 
 HAS_TORCH = importlib.util.find_spec("torch") is not None
@@ -503,6 +503,59 @@ def test_cached_prefix_gives_the_same_reply_as_the_whole_prompt(real_model):
     first = real_model.generate(messages, max_new_tokens=5)
     second = real_model.generate(messages, max_new_tokens=5)
     assert whole == first == second
+
+
+def test_prefetch_lists_package_files_largest_first(tmp_path, monkeypatch):
+    package = tmp_path / "heavy_package"
+    (package / "lib").mkdir(parents=True)
+    (package / "__init__.py").write_text("")
+    (package / "lib" / "big.so").write_bytes(b"x" * 1000)
+    monkeypatch.syspath_prepend(str(tmp_path))
+    files = prefetch.package_files(["heavy_package", "missing_package"])
+    assert files[0].name == "big.so" and len(files) == 2
+
+
+def test_prefetch_finds_the_cached_model_files(tmp_path):
+    blobs = tmp_path / "models--Org--Model" / "blobs"
+    blobs.mkdir(parents=True)
+    (blobs / "abc123").write_bytes(b"weights")
+    assert prefetch.model_files("Org/Model", tmp_path) == [blobs / "abc123"]
+    assert prefetch.model_files("Org/Other", tmp_path) == []
+
+
+def test_prefetch_reads_every_byte_of_every_file(tmp_path):
+    files = []
+    for index in range(20):
+        path = tmp_path / f"file{index}"
+        path.write_bytes(b"x" * 1000)
+        files.append(path)
+    assert prefetch.read_files([*files, tmp_path / "missing"], readers=3) == 20_000
+
+
+def test_prefetch_script_prints_a_summary(tmp_path, monkeypatch, capsys):
+    blobs = tmp_path / "models--Org--Model" / "blobs"
+    blobs.mkdir(parents=True)
+    (blobs / "weights").write_bytes(b"x" * 1000)
+    monkeypatch.setattr(prefetch, "PACKAGES", ())
+    monkeypatch.setattr(prefetch.os, "nice", lambda increment: 0)
+    prefetch.main(["Org/Model", str(tmp_path)])
+    assert capsys.readouterr().out.startswith("Pre-read 0.0 GB in 1 files in ")
+
+
+class FinishedProcess:
+    def __init__(self, returncode, output=""):
+        self.returncode, self.output = returncode, output
+
+    def communicate(self):
+        return self.output, None
+
+
+def test_prefetch_outcome_is_logged(caplog):
+    with caplog.at_level(logging.INFO, logger=prefetch.__name__):
+        prefetch._log_outcome(FinishedProcess(0, "Pre-read 4.1 GB in 900 files in 50.0s\n"))
+        prefetch._log_outcome(FinishedProcess(1))
+    assert "Pre-read 4.1 GB" in caplog.text
+    assert "failed with exit code 1" in caplog.text
 
 
 @needs_torch

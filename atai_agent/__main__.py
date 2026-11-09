@@ -8,7 +8,8 @@ import certifi
 
 from atai_agent import config
 from atai_agent.bot import Bot
-from atai_agent.llm import load_language_model
+from atai_agent.llm import load_language_model, resolve_model
+from atai_agent.llm.prefetch import start_prefetch
 from atai_agent.router import Router
 
 logger = logging.getLogger("atai_agent")
@@ -67,6 +68,9 @@ def main() -> None:
         sys.exit(1)
 
     logger.info("Data directory: %s", config.DATA_DIR)
+    if config.LLM_ENABLED:
+        # Another process reads the model's files from the disk while the graph loads.
+        prefetch_model_files()
     try:
         # Loaded before logging in, so the bot is only visible once it can answer.
         # Without a language model the bot still starts, with rule-based guardrails.
@@ -76,6 +80,14 @@ def main() -> None:
         sys.exit(1)
     router.warm_up()
     Bot(router).run()
+
+
+def prefetch_model_files() -> None:
+    """Start reading the model's files ahead (see atai_agent/llm/prefetch.py); never fails."""
+    try:
+        start_prefetch(resolve_model(config.LLM_MODEL).model_id, config.LLM_CACHE_DIR)
+    except Exception:
+        logger.warning("Could not pre-read the language model files.", exc_info=True)
 
 
 if __name__ == "__main__":
