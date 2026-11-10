@@ -18,7 +18,14 @@ from atai_agent.handlers.sentences import (
 )
 from atai_agent.handlers.wording import AnswerWriter, asks_yes_or_no
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
-from atai_agent.kg.labels import GENRE, INSTANCE_OF, LabelIndex, normalize, subclasses
+from atai_agent.kg.labels import (
+    GENRE,
+    HUMAN,
+    INSTANCE_OF,
+    LabelIndex,
+    normalize,
+    subclasses,
+)
 from atai_agent.nlu.question import (
     BOX_OFFICE,
     PUBLICATION_DATE,
@@ -343,18 +350,29 @@ class FactualHandler:
         named = self._answer_named_by(question.left_over_words, terms)
         if named is not None:
             return self._yes(question.predicate, question.entity, named, natural=True)
-        films = [
-            entity
-            for entity in self.labels.entities(" ".join(question.left_over_words))
-            if self.is_film(entity)
-        ]
-        if films and not any(
-            self._labelled(self.graph.objects(f, question.predicate)) for f in films
+        works = self._works_named_by(question)
+        if works and not any(
+            self._labelled(self.graph.objects(work, question.predicate)) for work in works
         ):
-            # "Did George direct Star Wars?": the film has no director at all, which
+            # "Did George direct Star Wars?": the work has no director at all, which
             # matters more than whoever "George" is.
-            return HAS_NOT_TEMPLATE.format(relation=relation, entity=self._shown(films[0]))
+            return HAS_NOT_TEMPLATE.format(relation=relation, entity=self._shown(works[0]))
         return CANNOT_CONFIRM_TEMPLATE.format(person=person, relation=relation)
+
+    def _works_named_by(self, question: ParsedQuestion) -> list[URIRef]:
+        """The works (not people) the left-over words name, when they are written as a name."""
+        words = question.left_over_words
+        if not words:
+            return []
+        pattern = r"\b" + r"\W+".join(re.escape(word) for word in words) + r"\b"
+        written = re.search(pattern, question.text, re.IGNORECASE)
+        if written is None or not written.group()[:1].isupper():
+            return []
+        return [
+            entity
+            for entity in self.labels.entities(" ".join(words))
+            if (entity, INSTANCE_OF, HUMAN) not in self.graph
+        ]
 
     def _answer_named_by(
         self, words: tuple[str, ...], terms: list[URIRef | Literal]
