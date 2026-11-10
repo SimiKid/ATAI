@@ -35,11 +35,40 @@ _CAPABILITIES = (
     r"(?:what can you do|what can i ask(?: you)?|how can you help(?: me)?|what do you know"
     r"|what questions can you answer|what can you tell me|help|help me)"
 )
+# "Are you a human?", "who made you?": about the bot itself.
+_NATURE = (
+    r"(?:are you (?:a |an )?(?:human|real person|person|robot|bot|ai|chatgpt|gpt|machine)"
+    r"|are you real)"
+)
+_MAKER = r"(?:who (?:made|created|built|programmed|developed|trained) you)"
+# Questions about the bot's taste: "What's your favorite movie?", "do you like horror movies?"
+_TASTE = (
+    r"(?:(?:what s|what is|which is) your (?:favorite|favourite) (?:movie|film|genre|actor|actress"
+    r"|director)|do you (?:like|love|enjoy|watch) (?:\w+ ){0,2}(?:movies|films)"
+    r"|have you seen (?:any )?(?:good )?(?:movies|films))"
+)
+_BORED = r"(?:i m (?:so |very )?bored|i am (?:so |very )?bored|so bored)"
+_JOKE = r"(?:tell me a joke|(?:say|tell me) something funny|make me laugh)"
 _THANKS = (
     r"(?:(?:ok |okay |great |perfect |cool )?(?:thanks|thank you|thx|cheers|many thanks)"
-    r"(?: a lot| so much| very much| again)?)"
+    r"(?: a lot| so much| very much| again)?"
+    r"(?: (?:that|it|this) (?:was|is) (?:very |so |really )?(?:helpful|useful|great|nice|perfect"
+    r"|awesome|interesting))?)"
 )
-_GOODBYE = r"(?:bye|goodbye|bye bye|see you(?: later)?|have a nice day)"
+# Praise for the bot, and words that only acknowledge the last reply.
+_PRAISE = (
+    r"(?:you re|you are) (?:(?:so|very|really|the) )?(?:awesome|great|amazing|cool|nice|helpful"
+    r"|smart|best|the best)|good (?:bot|job)|nice (?:bot|job|one)|well done|great job"
+)
+_ACKNOWLEDGEMENT = (
+    r"(?:ok|okay|k|cool|nice|great|good|lol|haha|hahaha|hmm+|wow|alright|all right|got it"
+    r"|i see|interesting|awesome|perfect|sure|yes|no|yeah|nope|oh|ah)"
+)
+_APOLOGY = r"(?:sorry|my bad|oops|i m sorry|i am sorry)"
+_GOODBYE = (
+    r"(?:bye|goodbye|bye bye|see you(?: later)?|have a nice day|good night|goodnight"
+    r"|see ya|take care)"
+)
 _REPEAT = (
     r"(?:(?:can|could|would) you (?:please )?(?:repeat|say) (?:that|it|this)(?: again)?"
     r"|repeat (?:that|it)|say (?:that|it) again|what did you (?:just )?say|come again"
@@ -49,13 +78,18 @@ _REPEAT = (
 _SMALL_TALK = re.compile(
     rf"(?:(?P<greeting>{_GREETING})(?: there| bot| again)?)?\s*"
     rf"(?:(?P<wellbeing>{_WELLBEING})|(?P<identity>{_IDENTITY})|(?P<capabilities>{_CAPABILITIES})"
-    rf"|(?P<offer>{_OFFER})"
-    rf"|(?P<thanks>{_THANKS})|(?P<goodbye>{_GOODBYE})|(?P<repeat>{_REPEAT}))?"
+    rf"|(?P<offer>{_OFFER})|(?P<nature>{_NATURE})|(?P<maker>{_MAKER})|(?P<taste>{_TASTE})"
+    rf"|(?P<bored>{_BORED})|(?P<joke>{_JOKE})|(?P<praise>{_PRAISE})|(?P<apology>{_APOLOGY})"
+    rf"|(?P<thanks>{_THANKS})|(?P<goodbye>{_GOODBYE})|(?P<repeat>{_REPEAT})"
+    rf"|(?P<acknowledgement>{_ACKNOWLEDGEMENT}))?"
 )
 _RECOMMENDATION = re.compile(
     r"\b(?:recommend|recommendations?|suggest|suggestions?)\b"
-    r"|\bwhat (?:movie |film )?should i watch\b"
-    r"|\bany good (?:movies|films)\b",
+    r"|\bwhat (?:movie |film )?(?:should|could|can) i watch\b"
+    r"|\bany good (?:movies|films)\b"
+    # "Give me a good comedy to watch", "something to watch tonight"
+    r"|\b(?:give|show|find|get) me (?:a |an |some )?(?:\w+ ){0,2}to watch\b"
+    r"|\bsomething (?:good |nice |fun )?to watch\b",
     re.IGNORECASE,
 )
 
@@ -89,6 +123,44 @@ _OFFER_REPLIES = (
     "That's kind of you! I'm the one here to help, though: ask me anything about movies, "
     "for example: {example}",
     "Thanks for offering! What I can do is answer your movie questions. You could ask: {example}",
+)
+_NATURE_REPLIES = (
+    "No, I'm not a person: I'm a chatbot that answers questions about movies from a movie "
+    "knowledge graph. Try: {example}",
+    "I'm a chatbot, not a human. What I know is movies: directors, cast, release dates, "
+    "genres and awards. For example, ask me: {example}",
+)
+_MAKER_REPLIES = (
+    "Two students built me for a university course on artificial intelligence. I answer "
+    "questions about movies, for example: {example}",
+    "I was made by two students for an AI course project. Ask me anything about movies, "
+    "such as: {example}",
+)
+_TASTE_REPLIES = (
+    "I don't have favorites of my own, but I know a lot about movies. You could ask me, "
+    "for example: {example}",
+    "I don't watch movies myself, but I can tell you all about them. Try: {example}",
+)
+_BORED_REPLIES = (
+    "How about a little movie trivia, then? Ask me, for example: {example}",
+    "Let's find something interesting about a movie! You could ask: {example}",
+)
+_JOKE_REPLIES = (
+    "I'm better at movie facts than at jokes, I'm afraid. Ask me, for example: {example}",
+    "Jokes are not my strength, but movie facts are! Try: {example}",
+)
+_PRAISE_REPLIES = (
+    "Thank you, that's kind! What else would you like to know about movies?",
+    "Thanks! Ask me anytime about a movie, for example: {example}",
+)
+_ACKNOWLEDGEMENT_REPLIES = (
+    "Anything else you'd like to know about a movie? For example: {example}",
+    "Is there another movie you're curious about? You could ask: {example}",
+    "Feel free to ask me another movie question, such as: {example}",
+)
+_APOLOGY_REPLIES = (
+    "No problem at all! Do you have a movie question? For example: {example}",
+    "No worries! Ask me anything about movies, such as: {example}",
 )
 _THANKS_REPLIES = (
     "You're welcome! Feel free to ask me anything else about movies.",
@@ -138,6 +210,14 @@ _REPLIES = {
     "identity": _IDENTITY_REPLIES,
     "capabilities": _CAPABILITY_REPLIES,
     "offer": _OFFER_REPLIES,
+    "nature": _NATURE_REPLIES,
+    "maker": _MAKER_REPLIES,
+    "taste": _TASTE_REPLIES,
+    "bored": _BORED_REPLIES,
+    "joke": _JOKE_REPLIES,
+    "praise": _PRAISE_REPLIES,
+    "apology": _APOLOGY_REPLIES,
+    "acknowledgement": _ACKNOWLEDGEMENT_REPLIES,
     "thanks": _THANKS_REPLIES,
     "goodbye": _GOODBYES,
     "repeat": _REPEAT_REPLIES,
