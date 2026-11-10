@@ -75,7 +75,8 @@ NOT_IN_DATA_TEMPLATE = "Sorry, I don't have '{name}' in my data."
 # Inception?") gets the graph's answer, without a yes or a no that the graph cannot back.
 STATEMENT_TEMPLATE = "The {relation} of {entity} is {answer}."
 CANNOT_CONFIRM_TEMPLATE = (
-    "I can't confirm that: I have no work called '{title}' with {person} as {relation}."
+    "I can't confirm that: none of the works I have with {person} as {relation} matches "
+    "your question."
 )
 _WHEN = {"=": "in {}", "<": "before {}", ">": "after {}", "range": "between {} and {}"}
 # How a bound on a value reads in an answer: "with a rating above 9.9".
@@ -202,7 +203,7 @@ class FactualHandler:
         listed = join_answers(self._plain_all(terms))
         if question.entity is None:
             return f"Here is what I found: {listed}."
-        if question.ordering or question.filters or question.year or question.thresholds:
+        if question.ordering or question.year or question.thresholds:
             return f"The answer is {listed}."
         entity = self._shown(question.entity)
         single = self._plain(terms[0]) if len(terms) == 1 else ""
@@ -267,7 +268,12 @@ class FactualHandler:
         name something the graph does not have ("Killers of the Flower Moon", matched to
         "Killers"). The lead says so when the names differ.
         """
-        shown = self._shown(question.entity)
+        # A release date already says the year.
+        shown = (
+            self._plain(question.entity)
+            if question.predicate == RELEASE_DATE
+            else self._shown(question.entity)
+        )
         written = question.named_as or question.mention
         if written:
             text = _replace_once(text, written, shown)
@@ -278,9 +284,21 @@ class FactualHandler:
         return text, ""
 
     def _shown(self, entity: URIRef) -> str:
-        """The label of an entity, with the year for a film whose title is shared."""
+        """
+        The label of an entity, with the year for a film whose title another film has.
+
+        "Halloween (1978)" tells the remakes apart; a novel or a soundtrack of the same
+        name does not need it.
+        """
         label = self._plain(entity)
-        if not self.is_film(entity) or len(self.labels.entities(normalize(label))) < 2:
+        if not self.is_film(entity):
+            return label
+        namesakes = [
+            other
+            for other in self.labels.entities(normalize(label))
+            if other != entity and self.is_film(other) and self.labels.label(other) == label
+        ]
+        if not namesakes:
             return label
         years = sorted(release_year(date) for date in self._dates(entity) if release_year(date))
         return f"{label} ({years[0]})" if years else label
@@ -325,8 +343,7 @@ class FactualHandler:
         named = self._answer_named_by(question.left_over_words, terms)
         if named is not None:
             return self._yes(question.predicate, question.entity, named, natural=True)
-        title = " ".join(question.left_over_words)
-        return CANNOT_CONFIRM_TEMPLATE.format(title=title, person=person, relation=relation)
+        return CANNOT_CONFIRM_TEMPLATE.format(person=person, relation=relation)
 
     def _answer_named_by(
         self, words: tuple[str, ...], terms: list[URIRef | Literal]
@@ -525,7 +542,9 @@ class FactualHandler:
     def _no_value(
         self, ordering: Ordering, terms: list[URIRef | Literal], natural: bool = False
     ) -> str:
-        value = _VALUE_NAMES.get(ordering.predicate) or self._relation_name(ordering.predicate)
+        value = _VALUE_NAMES.get(ordering.predicate) or self._relation_name(
+            ordering.predicate, natural
+        )
         names = self._plain_all(terms) if natural else self._render_all(terms)
         return NO_VALUE_TEMPLATE.format(value=value, names=join_answers(names))
 
@@ -857,8 +876,13 @@ def _name_words(text: str) -> tuple[str, ...]:
 
 
 def _replace_once(text: str, old: str, new: str) -> str:
-    """Replace the first occurrence of ``old`` in ``text``, ignoring case."""
-    found = re.search(re.escape(old), text, re.IGNORECASE)
+    """
+    Replace the first occurrence of ``old`` in ``text``, ignoring case.
+
+    Quotes around it go too, so that a year added to a title stays outside them
+    ("'Drive'" becomes "Drive (2011)", not "'Drive (2011)'").
+    """
+    found = re.search(rf"[\"'‘“]?{re.escape(old)}[\"'’”]?", text, re.IGNORECASE)
     return text if found is None else text[: found.start()] + new + text[found.end() :]
 
 

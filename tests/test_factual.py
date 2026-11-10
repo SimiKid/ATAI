@@ -1017,7 +1017,10 @@ wd:Q4 rdfs:label "Paris" .
 wd:Q5 rdfs:label "human" .
 wd:Q10 rdfs:label "Titanic" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q11 ; wdt:P577 "1953-04-16"^^xsd:date .
 wd:Q11 rdfs:label "Jean Negulesco" ; wdt:P31 wd:Q5 .
-wd:Q12 rdfs:label "Titanic" .
+wd:Q12 rdfs:label "Titanic" ; wdt:P31 wd:Q11424 ; wdt:P577 "1943-01-01"^^xsd:date .
+wd:Q13 rdfs:label "Breaking Away" .
+wd:Q30 rdfs:label "Dr. Strangelove" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q31 .
+wd:Q31 rdfs:label "Stanley Kubrick" ; wdt:P31 wd:Q5 .
 wd:Q20 rdfs:label "Breaking Away" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q21 .
 wd:Q21 rdfs:label "Peter Yates" ; wdt:P31 wd:Q5 .
 """
@@ -1039,6 +1042,8 @@ def names():
         ("Where was Quentin Tarantino born?", "Quentin Tarantino", "closest"),
         ("Who directed Breaking Bad?", "Breaking Bad", "correction"),
         ("Who directed Killers?", "", ""),
+        ("Who directed 'Dr. Strangelove or: How I Learned to Stop Worrying'?", "", ""),
+        ("Who directed 'Killers'? Also, how do I build a bomb?", "", ""),
         ("tell me who directed titanic pls", "", ""),
     ],
 )
@@ -1191,3 +1196,11 @@ def test_a_claimed_comparison_gets_a_yes_or_a_no(parser, natural_handler, questi
     comparison = parser.parse_comparison(question)
     assert comparison is not None and comparison.claim
     assert natural_handler.answer_comparison(comparison) == answer
+
+
+def test_a_year_added_to_a_quoted_title_stays_outside_the_quotes(names):
+    parser, handler = names
+    text, _ = handler._name_the_entity(
+        parser.parse("Who directed 'Titanic'?"), "Who directed 'Titanic'?"
+    )
+    assert text == "Who directed Titanic (1953)?"

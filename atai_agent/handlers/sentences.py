@@ -106,6 +106,9 @@ RELATION_NAMES = {
         "P1441": "work it appears in",
         "P800": "notable work",
         "P1657": "MPA rating",
+        "P156": "sequel",
+        "P155": "prequel",
+        "P144": "source",
         "ddis:rating": "rating",
         "ddis:tag": "tag",
     }.items()

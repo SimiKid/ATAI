@@ -516,7 +516,9 @@ def _named_as(
     start_char, end_char = tokens[mention.start].start, tokens[mention.end - 1].end
     if quoted is not None and quoted[0] <= start_char and end_char <= quoted[1]:
         inside = text[quoted[0] : quoted[1]].strip()
-        if normalize(inside) != normalize(label) and not mention.fuzzy:
+        # One quoted title, not quotes that span several sentences.
+        single_title = not re.search(r"[?!]|\.\s", inside)
+        if single_title and not _same_title(inside, label) and not mention.fuzzy:
             return inside, "closest"
     if mention.fuzzy:
         # A fuzzy mention can take in a word of the question ("Desperate Hours shot"):
@@ -531,6 +533,10 @@ def _named_as(
     position = mention.end
     while position < len(question.words):
         word = question.words[position]
+        gap = text[tokens[position - 1].end : tokens[position].start]
+        if re.search(r"[?!.;:\"'’”)]", gap):
+            # A name does not go on past the end of a sentence or a closing quote.
+            break
         if position not in covered:
             extra += 1
             end = position + 1
@@ -541,8 +547,22 @@ def _named_as(
         start = mention.start
         if start > 0 and question.words[start - 1] in _ARTICLES:
             start -= 1
-        return text[tokens[start].start : tokens[end - 1].end], "closest"
+        written = text[tokens[start].start : tokens[end - 1].end]
+        if not _same_title(written, label):
+            return written, "closest"
     return "", ""
+
+
+# A title and its subtitle: "Dr. Strangelove or: How I Learned to Stop Worrying...".
+_SUBTITLE_START = re.compile(r"\s*(?::|-|–|—|,|\bor\b\s*:)")
+
+
+def _same_title(written: str, label: str) -> bool:
+    """Whether the user's words are the label, or the label followed by a subtitle."""
+    if normalize(written) == normalize(label):
+        return True
+    at = written.casefold().find(label.casefold())
+    return at >= 0 and bool(_SUBTITLE_START.match(written[at + len(label) :]))
 
 
 def _left_over_words(mention: EntityMention, question: _Question) -> tuple[str, ...]:
