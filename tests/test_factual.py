@@ -2,13 +2,17 @@ import pytest
 from rdflib import XSD, Literal, URIRef
 
 from atai_agent.handlers.factual import (
+    NO_ANSWER_TEMPLATE,
     NO_LINK_TEMPLATE,
-    NO_YEAR_ANSWER_TEMPLATE,
+    NO_SELECTION_TEMPLATE,
     TIMEOUT_ANSWER,
     FactualHandler,
+    display_literal,
     join_answers,
     render_literal,
 )
+from atai_agent.handlers.wording import AnswerWriter
+from atai_agent.kg.graph import KnowledgeGraph
 from atai_agent.kg.labels import LabelIndex
 from atai_agent.nlu.question import QuestionParser
 
@@ -147,6 +151,140 @@ def test_superlative_keeps_every_tied_answer(parser, handler, question, answer):
     ],
 )
 def test_superlatives_after_the_verb(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # Evaluation 2, question 13, typo included.
+        (
+            "W4hich movie directed by 'Sofia Coppola' has the highest user rating?",
+            "The factual answer is: Lost in Translation (Q311)",
+        ),
+        (
+            "Which Sofia Coppola film has the lowest user rating?",
+            "The factual answer is: The Virgin Suicides (Q310)",
+        ),
+        (
+            "Which is the highest user rated movie by Sofia Coppola?",
+            "The factual answer is: Lost in Translation (Q311)",
+        ),
+        ("What is the user rating of The Virgin Suicides?", "The factual answer is: 7.2"),
+    ],
+)
+def test_the_rating_may_be_called_a_user_rating(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+# Ratings in the test graph: 9 (Q1700) 7.1, The Virgin Suicides 7.2, Dunkirk 7.8, The
+# Prestige 8.5 and Lost in Translation 10.0.
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # Evaluation 2, question 15: "9.9" is a bound, not the film "9".
+        (
+            "Which movies did not have a user rating below 9.9?",
+            "The factual answer is: Lost in Translation (Q311)",
+        ),
+        (
+            "Which movies have a rating above 8?",
+            "The factual answer is: Lost in Translation (Q311) and The Prestige (Q1403)",
+        ),
+        (
+            "Which films are rated at least 8.5?",
+            "The factual answer is: Lost in Translation (Q311) and The Prestige (Q1403)",
+        ),
+        (
+            "Which movies have a rating of 7.8 or less?",
+            "The factual answer is: 9 (Q1700), Dunkirk (Q1402), and The Virgin Suicides (Q310)",
+        ),
+        (
+            "Which movies have a higher rating than 9?",
+            "The factual answer is: Lost in Translation (Q311)",
+        ),
+        ("How many movies have a rating below 7,5?", "The factual answer is: 2"),
+        (
+            "Which Nolan movies have a rating higher than 8?",
+            "The factual answer is: The Prestige (Q1403)",
+        ),
+        (
+            "Which movies by Sofia Coppola didn't get a rating above 8?",
+            "The factual answer is: The Virgin Suicides (Q310)",
+        ),
+        (
+            "Which movies have a rating above 10?",
+            NO_SELECTION_TEMPLATE.format(conditions="with a rating above 10"),
+        ),
+        (
+            "Which Sofia Coppola movies are rated over 10?",
+            "None of the 2 I found for Sofia Coppola (director) match the rest of your question.",
+        ),
+    ],
+)
+def test_bounds_on_the_rating_select_the_films(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # Dunkirk came out on 2017-07-13: "after" leaves it out, "on or after" keeps it.
+        (
+            "Which movies were released after 2017-07-13?",
+            "The factual answer is: The Father (Q100)",
+        ),
+        (
+            "Which movies came out on or after 2017-07-13?",
+            "The factual answer is: Dunkirk (Q1402) and The Father (Q100)",
+        ),
+        (
+            "Which movies were released between 1975-01-01 and 1975-06-20?",
+            "The factual answer is: Deep Red (Q703) and Jaws (Q1405)",
+        ),
+        ("Which movies were released on March 7, 1975?", "The factual answer is: Deep Red (Q703)"),
+        # A dateTime compares by its day.
+        (
+            "Which movies came out before 1971-01-02?",
+            "The factual answer is: Four Flies on Grey Velvet (Q702) and The Cat o' Nine Tails "
+            "(Q700)",
+        ),
+        (
+            "Which Dario Argento movies were not released before 1975-01-01?",
+            "The factual answer is: Deep Red (Q703)",
+        ),
+        (
+            "Which movies were released after 2030-01-01?",
+            NO_SELECTION_TEMPLATE.format(conditions="released after 2030-01-01"),
+        ),
+    ],
+)
+def test_full_dates_are_conditions_on_the_release_day(parser, handler, question, answer):
+    assert handler.answer(parser.parse(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Which movie released after 2000 has the highest rating?",
+            "The factual answer is: Lost in Translation (Q311)",
+        ),
+        (
+            "Which movie with a rating above 7 came out first?",
+            "The factual answer is: The Virgin Suicides (Q310)",
+        ),
+        (
+            "Which movie with a rating above 7 has the lowest rating?",
+            "The factual answer is: 9 (Q1700)",
+        ),
+        (
+            "Which movie released after 2000-01-01 came out most recently?",
+            "The factual answer is: The Father (Q100)",
+        ),
+    ],
+)
+def test_films_selected_by_conditions_alone_keep_the_superlative(parser, handler, question, answer):
     assert handler.answer(parser.parse(question)) == answer
 
 
@@ -323,6 +461,36 @@ def test_a_genre_no_film_has_leaves_no_answer(parser, handler, question, answer)
     assert handler.answer(parser.parse(question)) == answer
 
 
+REMAKES = "The factual answer is: A Fistful of Dollars (Q1602) and Last Man Standing (Q1603)"
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # Evaluation 2, question 12.
+        ("What are the remakes of 'Yojimbo'?", REMAKES),
+        ("Which movies are remakes of Yojimbo?", REMAKES),
+        ("What are Yojimbo's remakes?", REMAKES),
+        (
+            "Which film is A Fistful of Dollars a remake of?",
+            "The factual answer is: Yojimbo (Q1600)",
+        ),
+        # Yojimbo is based on a novel and its remakes are based on it: the side of the
+        # name around "based on" says which of the two is asked for.
+        ("Which movies are based on Yojimbo?", REMAKES),
+        ("What is Yojimbo based on?", "The factual answer is: Red Harvest (Q1601)"),
+        ("What is the sequel of Yojimbo?", "The factual answer is: Sanjuro (Q1604)"),
+        ("What is Yojimbo followed by?", "The factual answer is: Sanjuro (Q1604)"),
+        ("Which movie is followed by Yojimbo?", "The factual answer is: Stray Dog (Q1605)"),
+        ("Which movie is Yojimbo the sequel of?", "The factual answer is: Stray Dog (Q1605)"),
+    ],
+)
+def test_word_order_says_which_end_of_a_film_to_film_relation_is_asked(
+    parser, handler, question, answer
+):
+    assert handler.answer(parser.parse(question)) == answer
+
+
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
@@ -338,7 +506,10 @@ def test_a_genre_no_film_has_leaves_no_answer(parser, handler, question, answer)
             "The factual answer is: Four Flies on Grey Velvet (Q702) and The Cat o' Nine Tails "
             "(Q700)",
         ),
-        ("Which movies were released in 1990?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 1990")),
+        (
+            "Which movies were released in 1990?",
+            NO_SELECTION_TEMPLATE.format(conditions="released in 1990"),
+        ),
         (
             "Which films by Dario Argento were released after 1972?",
             "The factual answer is: Deep Red (Q703)",
@@ -362,7 +533,10 @@ def test_a_genre_no_film_has_leaves_no_answer(parser, handler, question, answer)
             "Who is the director of the film '2012'?",
             "The factual answer is: Roland Emmerich (Q1201)",
         ),
-        ("Which movies came out in 2012?", NO_YEAR_ANSWER_TEMPLATE.format(when="in 2012")),
+        (
+            "Which movies came out in 2012?",
+            NO_SELECTION_TEMPLATE.format(conditions="released in 2012"),
+        ),
         # Ranges of years include both ends.
         (
             "Which Dario Argento movies came out between 1972 and 1980?",
@@ -376,7 +550,7 @@ def test_a_genre_no_film_has_leaves_no_answer(parser, handler, question, answer)
         ("How many Dario Argento movies came out in the 1960s?", "The factual answer is: 0"),
         (
             "Which movies came out between 1980 and 1985?",
-            NO_YEAR_ANSWER_TEMPLATE.format(when="between 1980 and 1985"),
+            NO_SELECTION_TEMPLATE.format(conditions="released between 1980 and 1985"),
         ),
     ],
 )
@@ -562,8 +736,8 @@ def test_filter_that_touches_no_answer_is_ignored(parser, handler):
 
 def test_missing_tail_is_reported(parser, handler):
     question = parser.parse("Who directed Star Wars?")
-    assert handler.answer(question) == (
-        "I could not find the director of Star Wars in my knowledge graph."
+    assert handler.answer(question) == NO_ANSWER_TEMPLATE.format(
+        relation="director", entity="Star Wars"
     )
 
 
@@ -647,3 +821,181 @@ def test_every_kind_of_answer_names_the_entity_with_its_qid(parser, handler):
     )
     comparison = parser.parse_comparison("Which came out first, Deep Red or Dunkirk?")
     assert handler.answer_comparison(comparison) == "The factual answer is: Deep Red (Q703)"
+
+
+# --- Answers written for a person, when the language model is in use -------------------
+
+
+@pytest.fixture(scope="module")
+def natural_handler(qa_graph, labels) -> FactualHandler:
+    # Any writer makes the handler write for a person; the model itself is not needed.
+    return FactualHandler(qa_graph, labels, writer=AnswerWriter(None))
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        ("Did Nolan direct Dunkirk?", "Yes, Christopher Nolan is the director of Dunkirk."),
+        (
+            "Did Sofia Coppola direct Deep Red?",
+            "No, Sofia Coppola is not the director of Deep Red. It is Dario Argento.",
+        ),
+        (
+            "Has Deep Red won an award?",
+            "No, I have no award received for Deep Red in my knowledge graph.",
+        ),
+    ],
+)
+def test_yes_no_answers_for_a_person_have_no_qids(parser, natural_handler, question, answer):
+    assert natural_handler.answer_yes_no(parser.parse_yes_no(question)) == answer
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Which came out first, Lost in Translation or The Virgin Suicides?",
+            "The Virgin Suicides came out first (Lost in Translation: 2003, The Virgin Suicides: "
+            "1999).",
+        ),
+        (
+            "Which is rated higher, Lost in Translation or The Virgin Suicides?",
+            "Lost in Translation has the higher rating (Lost in Translation: 10, The Virgin "
+            "Suicides: 7.2).",
+        ),
+        (
+            "Which is older, Four Flies on Grey Velvet or The Cat o' Nine Tails?",
+            "Four Flies on Grey Velvet and The Cat o' Nine Tails are tied (Four Flies on Grey "
+            "Velvet: 1971, The Cat o' Nine Tails: 1971).",
+        ),
+    ],
+)
+def test_comparisons_for_a_person_are_sentences(parser, natural_handler, question, answer):
+    assert natural_handler.answer_comparison(parser.parse_comparison(question)) == answer
+
+
+def test_factual_approach_keeps_the_qids_for_a_person(parser, natural_handler):
+    comparison = parser.parse_comparison("Which came out first, Deep Red or Dunkirk?")
+    assert natural_handler.answer_comparison(comparison, graded=True) == (
+        "The factual answer is: Deep Red (Q703)"
+    )
+    yes_no = parser.parse_yes_no("Did Nolan direct Dunkirk?")
+    assert natural_handler.answer_yes_no(yes_no, graded=True) == (
+        "Yes, Christopher Nolan (Q1400) is the director of Dunkirk (Q1402)."
+    )
+
+
+def test_two_films_for_a_relation_between_a_film_and_a_person_are_no_yes_no(parser, handler):
+    # "Is the pick up in the soundtrack of the godfather?" once answered that The
+    # Godfather is not the composer of Up.
+    yes_no = parser.parse_yes_no("Is Deep Red in the soundtrack of Dunkirk?")
+    assert yes_no is not None
+    assert handler.answer_yes_no(yes_no) is None
+
+
+def test_film_without_the_value_is_named_as_the_one_lacking_it(parser, handler):
+    # Not "Deep Red is not the composer of Sofia Coppola".
+    yes_no = parser.parse_yes_no("Did Sofia Coppola compose the music of Deep Red?")
+    assert handler.answer_yes_no(yes_no) == (
+        "No, I have no composer for Deep Red (Q703) in my knowledge graph."
+    )
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        # "Sofia" alone is not recognized, but it is a word of the director's name.
+        (
+            "Did Sofia direct The Virgin Suicides?",
+            "Yes, Sofia Coppola is the director of The Virgin Suicides.",
+        ),
+        # One of several answers is named.
+        (
+            "Did Jonathan write The Prestige?",
+            "Yes, Jonathan Nolan is the screenwriter of The Prestige.",
+        ),
+        # No answer is named: the graph's answer, without a "no" it cannot back.
+        ("Did Steven direct Dunkirk?", "The director of Dunkirk is Christopher Nolan."),
+        # A part of a word is not a word of the name.
+        ("Did Chris direct Dunkirk?", "The director of Dunkirk is Christopher Nolan."),
+    ],
+)
+def test_yes_no_question_without_its_second_name(parser, natural_handler, question, answer):
+    assert natural_handler.answer(parser.parse(question)) == answer
+
+
+def test_yes_no_question_naming_none_of_several_answers_keeps_the_template(parser, natural_handler):
+    answer = natural_handler.answer(parser.parse("Did Emma write The Prestige?"))
+    assert answer == "The factual answer is: Christopher Nolan and Jonathan Nolan"
+
+
+def test_left_over_words_are_the_unrecognized_name(parser):
+    assert parser.parse("Did Sofia direct The Virgin Suicides?").left_over_words == ("sofia",)
+
+
+def test_fully_recognized_yes_no_question_is_checked_as_before(parser, natural_handler):
+    yes_no = parser.parse_yes_no("Did Sofia Coppola direct The Virgin Suicides?")
+    assert natural_handler.answer_yes_no(yes_no) == (
+        "Yes, Sofia Coppola is the director of The Virgin Suicides."
+    )
+
+
+@pytest.mark.parametrize(
+    ("literal", "text"),
+    [
+        (Literal("1975-01-01", datatype=XSD.date), "1975"),
+        (Literal("1971-01-01T00:00:00", datatype=XSD.dateTime), "1971"),
+        (Literal("2008-07-18", datatype=XSD.date), "2008-07-18"),
+        (Literal("8430492.0", datatype=XSD.float), "8430492"),
+    ],
+)
+def test_a_date_known_only_by_its_year_is_shown_as_the_year(literal, text):
+    assert display_literal(literal) == text
+
+
+# "Steven" is the family name of one actor and the first name of two directors.
+STEVENS_TURTLE = """
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P57 rdfs:label "director" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Carl Steven" ; wdt:P31 wd:Q5 .
+wd:Q2 rdfs:label "Steven Spielberg" ; wdt:P31 wd:Q5 .
+wd:Q3 rdfs:label "Steven Soderbergh" ; wdt:P31 wd:Q5 .
+wd:Q4 rdfs:label "Christopher Nolan" ; wdt:P31 wd:Q5 .
+wd:Q10 rdfs:label "Jaws" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q2 .
+wd:Q11 rdfs:label "Inception" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q4 .
+"""
+
+
+@pytest.fixture(scope="module")
+def stevens():
+    graph = KnowledgeGraph()
+    graph.parse(data=STEVENS_TURTLE, format="turtle")
+    labels = LabelIndex(graph)
+    return (
+        labels,
+        QuestionParser(graph, labels),
+        FactualHandler(graph, labels, writer=AnswerWriter(None)),
+    )
+
+
+def test_a_word_mostly_used_as_a_first_name_is_not_a_family_name_in_yes_no_questions(stevens):
+    labels, parser, handler = stevens
+    assert labels.mostly_first_name("steven")
+    assert not labels.mostly_first_name("nolan")
+    assert parser.parse_yes_no("Did Steven direct Jaws?") is None
+    assert handler.answer(parser.parse("Did Steven direct Jaws?")) == (
+        "Yes, Steven Spielberg is the director of Jaws."
+    )
+    assert handler.answer(parser.parse("Did Steven direct Inception?")) == (
+        "The director of Inception is Christopher Nolan."
+    )
+
+
+def test_a_family_name_still_answers_no(stevens):
+    _, parser, handler = stevens
+    assert handler.answer_yes_no(parser.parse_yes_no("Did Nolan direct Jaws?")) == (
+        "No, Christopher Nolan is not the director of Jaws. It is Steven Spielberg."
+    )

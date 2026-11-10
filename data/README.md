@@ -10,4 +10,4 @@ Content of the Nuvolos folder:
 
 Not released yet: the pre-trained graph embeddings (stage 2) and the document collection on AI ethics and regulation (stage 5).
 
-Derived files such as caches and indexes go to `data/processed/` (`ATAI_CACHE_DIR`).
+Derived files such as caches and indexes go to `data/processed/` (`ATAI_CACHE_DIR`). Language model weights are downloaded to `data/processed/huggingface/` (about 3 GB for the default model) unless `HF_HOME` sets another Hugging Face cache.

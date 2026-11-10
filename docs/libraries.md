@@ -12,6 +12,11 @@ Every external library and pre-trained model used by the agent is listed below w
 | certifi | CA certificate bundle for verifying HTTPS connections to Speakeasy | 1 |
 | rdflib (with its dependency pyparsing) | Loading the knowledge graph into memory and evaluating SPARQL queries | 1 |
 | rapidfuzz | Fuzzy matching of misspelled entity names against the labels of the knowledge graph | 2 |
+| torch (PyTorch) | Tensor library that runs the language model on the CPU, an NVIDIA GPU (CUDA) or Apple silicon (MPS) | 3 |
+| transformers (with its dependencies huggingface_hub, tokenizers and safetensors) | Downloading and loading the chat model, applying its chat template and generating replies | 3 |
+| Qwen/Qwen2.5-1.5B-Instruct (Qwen team, Alibaba Cloud; Apache-2.0 licence) | Open-weight instruction-tuned chat model (1.5 billion parameters) for the guardrail labels and for wording answers | 3 |
+
+The other model presets of `atai_agent/llm/presets.py` are only loaded when `ATAI_LLM_MODEL` selects one; whichever model is used at an evaluation replaces the Qwen2.5-1.5B row above in the report.
 
 ## Development tools
 

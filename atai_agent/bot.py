@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
@@ -184,8 +185,12 @@ class Bot:
     every (re)connect and periodically while the stream is open.
     """
 
-    def __init__(self, router: Router) -> None:
+    def __init__(
+        self, router: Router, on_first_login: Callable[[bool], None] | None = None
+    ) -> None:
         self.router = router
+        # Called once, with whether it succeeded, when the first login attempt is over.
+        self._on_first_login = on_first_login
         self.executor = ThreadPoolExecutor(
             max_workers=config.MAX_WORKERS, thread_name_prefix="answer"
         )
@@ -250,7 +255,10 @@ class Bot:
             # attempt logs in again.
             if not (self._keep_session and self._client.session_token):
                 self._logout()
-                self._client.login()
+                try:
+                    self._client.login()
+                finally:
+                    self._first_login_over()
         self._keep_session = False
         # The stream is opened before the check for missed messages, so that no message
         # falls between the two. The client then listens on this stream.
@@ -273,6 +281,15 @@ class Bot:
             # Closed on every exit: after a failure while handling an event the
             # connection is still open and the server would keep sending to it.
             stream.close()
+
+    def _first_login_over(self) -> None:
+        callback, self._on_first_login = self._on_first_login, None
+        if callback is None:
+            return
+        try:
+            callback(bool(self._client.session_token))
+        except Exception:
+            logger.exception("The first-login callback failed.")
 
     def _logout(self) -> None:
         if not self._client.session_token:

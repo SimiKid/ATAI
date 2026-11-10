@@ -38,11 +38,13 @@ sys.path.insert(0, str(ROOT))
 from atai_agent import config  # noqa: E402
 from atai_agent.handlers.factual import ANSWER_TEMPLATE, MAX_ANSWERS, join_answers  # noqa: E402
 from atai_agent.kg.labels import FILM, INSTANCE_OF, PREDICATE_NAMESPACE  # noqa: E402
-from atai_agent.nlu.question import QuestionNotUnderstood, Target  # noqa: E402
+from atai_agent.nlu.question import QuestionNotUnderstood, Target, graded_format  # noqa: E402
 from atai_agent.nlu.relations import DDIS_NAMESPACE  # noqa: E402
 from atai_agent.router import Router  # noqa: E402
 
 FACTUAL_PREFIX = "Please answer this question with a factual approach: "
+_QID = re.compile(r" \(Q\d+\)$")
+_YEAR_ONLY = re.compile(r"^(\d{4})-01-01$")
 
 # Question templates per relation, asked about a film ("{}" is the title): core,
 # paraphrase and held-out phrasings.
@@ -300,6 +302,18 @@ def expected_answers(router: Router, case: Case) -> frozenset[str]:
     return case.fact.expected
 
 
+def expected_reply(router: Router, case: Case) -> str:
+    """
+    The template answer the case should get: with QIDs for a question in the course's
+    format (the graded form), as the bot writes it for a person for the others: the
+    labels alone, and a date the graph only knows by its year as the year.
+    """
+    answers = expected_answers(router, case)
+    if not graded_format(case.question):
+        answers = {_YEAR_ONLY.sub(r"\1", _QID.sub("", answer)) for answer in answers}
+    return ANSWER_TEMPLATE.format(join_answers(sorted(answers, key=str.casefold)))
+
+
 def diagnose(router: Router, case: Case) -> str:
     """Name the step that went wrong for a question answered incorrectly."""
     try:
@@ -323,11 +337,11 @@ def diagnose(router: Router, case: Case) -> str:
 def run(router: Router, cases: list[Case]) -> list[dict]:
     results = []
     for case in cases:
-        expected = ANSWER_TEMPLATE.format(
-            join_answers(sorted(expected_answers(router, case), key=str.casefold))
-        )
+        expected = expected_reply(router, case)
         started = time.perf_counter()
-        reply = router.answer(case.question)
+        # The question answering path behind the guardrail: these questions are all in
+        # scope, and the reply is compared without the guardrail's tags.
+        reply = router.answer_question(case.question)
         elapsed = time.perf_counter() - started
         correct = reply == expected
         results.append(

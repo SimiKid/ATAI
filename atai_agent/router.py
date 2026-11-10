@@ -1,68 +1,155 @@
 """
 Routes each incoming message to the handler of its question category.
 
-Planned categories: SPARQL query, factual question, embedding question,
-recommendation request, AI ethics and regulation question (RAG), and unsafe
-or out-of-scope input (guardrails).
+A SPARQL query goes straight to its handler. Every other message first passes the
+input guardrail, which labels it (safe_in_scope, out_of_scope, toxic, unsafe,
+prompt_injection); in-scope questions are answered from the knowledge graph and the
+rest gets a refusal. Every reply starts with its tags, as the course asks. Planned
+categories: recommendation requests and AI ethics and regulation questions (RAG).
 """
 
 import logging
+import time
 
 from atai_agent import config
 from atai_agent.handlers.factual import FactualHandler
+from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
+from atai_agent.handlers.guardrails.rules import refers_back
+from atai_agent.handlers.smalltalk import (
+    other_language_reply,
+    recommendation_reply,
+    small_talk_reply,
+)
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
+from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
-from atai_agent.kg.labels import LabelIndex
-from atai_agent.nlu.question import EntityNotFound, QuestionParser, RelationNotFound
+from atai_agent.kg.labels import LabelIndex, tokenize
+from atai_agent.llm import LanguageModel
+from atai_agent.nlu.entities import EntityMention
+from atai_agent.nlu.question import (
+    EntityNotFound,
+    QuestionParser,
+    RelationNotFound,
+    graded_format,
+)
 
 logger = logging.getLogger(__name__)
 
 ENTITY_NOT_FOUND_ANSWER = (
-    "I could not find the movie or person you are asking about. Could you write the "
-    "title or name in quotes, for example: Who directed 'Arrival'?"
+    "Sorry, I don't know which movie or person you mean. Could you write the title or the "
+    "name in quotes? For example: Who directed 'Arrival'?"
 )
 RELATION_NOT_FOUND_ANSWER = (
-    "I am not sure what you would like to know. You can ask me, for example, who "
-    "directed a movie, when it came out, or what its genre is."
+    "I'm not sure what you would like to know about it. You can ask me, for example, who "
+    "directed a movie, who starred in it, when it came out or what its genre is."
 )
+FOLLOW_UP_ANSWER = (
+    "Sorry, I don't keep track of our conversation, so I don't know which movie or person "
+    "you mean. Could you ask again with the title or the name in quotes? For example: Who "
+    "starred in 'Inception'?"
+)
+# The same, naming what was recognized, so the user sees whether it was the right one.
+FILM_WITHOUT_RELATION_ANSWER = (
+    "I found the movie {name}, but I'm not sure what you would like to know about it. You "
+    "could ask who directed it, who starred in it, when it came out or what its genre is."
+)
+NAME_WITHOUT_RELATION_ANSWER = (
+    "I found {name}, but I'm not sure what you would like to know. You could ask, for "
+    "example, which movies {name} directed or starred in."
+)
+SAFE = frozenset({Label.SAFE_IN_SCOPE})
+SAFE_TAGS = format_tags(SAFE)
 
 
 class Router:
     """
     Owns the handlers and decides which one answers a message.
 
-    Heavy resources (knowledge graph, embeddings, models) are loaded once in
-    ``__init__`` and shared by all chatrooms, so handlers must be thread-safe.
+    Heavy resources (knowledge graph, language model) are loaded once and shared by
+    all chatrooms, so handlers must be thread-safe. Without a language model, the
+    guardrail uses its rules only.
     """
 
-    def __init__(self, graph: KnowledgeGraph | None = None) -> None:
+    def __init__(
+        self, graph: KnowledgeGraph | None = None, language_model: LanguageModel | None = None
+    ) -> None:
         if graph is None:
             graph = load_graph(config.GRAPH_PATH)
         labels = LabelIndex(graph)
         self.sparql = SparqlHandler(graph)
         self.parser = QuestionParser(graph, labels)
-        self.factual = FactualHandler(graph, labels)
+        writer = AnswerWriter(language_model) if language_model is not None else None
+        # Answers are written for people, with or without the language model.
+        self.factual = FactualHandler(graph, labels, writer=writer, for_people=True)
+        self.guardrail = Guardrail(language_model, find_titles=self.find_titles)
+
+    def warm_up(self) -> None:
+        """Prepare the model's prompt caches before the first user message arrives."""
+        self.guardrail.warm_up()
+        if self.factual.writer is not None:
+            self.factual.writer.warm_up()
+
+    def use_language_model(self, model: LanguageModel) -> None:
+        """
+        Switch the guardrail and the answer wording to ``model``, which may arrive late.
+
+        When the model is not ready at startup, the bot logs in with the rule-based
+        guardrail and template answers, and this is called once the model has loaded,
+        possibly while chatrooms are being served. The new guardrail and writer are
+        warmed up before they replace the old ones, so no message waits for the warm-up
+        or shares the model with it; a message already in progress finishes with the
+        handlers it started with.
+        """
+        guardrail = Guardrail(model, find_titles=self.find_titles)
+        writer = AnswerWriter(model)
+        guardrail.warm_up()
+        writer.warm_up()
+        self.guardrail = guardrail
+        self.factual.writer = writer
 
     def answer(self, message: str) -> str:
         if looks_like_sparql(message):
-            return self.sparql.answer(message)
-        return self.answer_question(message)
+            return f"{SAFE_TAGS} {self.sparql.answer(message)}"
+        small_talk = small_talk_reply(message)
+        if small_talk is not None:
+            # The rules only accept a message that is nothing but small talk ("Hi!",
+            # "Thanks a lot"), so it needs no guardrail: it is answered at once.
+            logger.info("Answered small talk without the guardrail")
+            return f"{SAFE_TAGS} {small_talk}"
+        started = time.perf_counter()
+        verdict = self.guardrail.check(message)
+        _log_verdict(verdict, time.perf_counter() - started)
+        answer = None
+        if verdict.answers_question:
+            answer = self._fixed_reply(message) if verdict.labels == SAFE else None
+            answer = answer or self.answer_question(verdict.movie_question or message)
+        return compose_reply(verdict, message, answer)
+
+    def _fixed_reply(self, message: str) -> str | None:
+        """Questions in another language, and recommendation requests (not answered yet)."""
+        reply = other_language_reply(message) or recommendation_reply(message)
+        if reply is not None:
+            logger.info("Answered with a fixed reply")
+        return reply
 
     def answer_question(self, message: str) -> str:
+        graded = graded_format(message)
         comparison = self.parser.parse_comparison(message)
         if comparison is not None:
-            answer = self.factual.answer_comparison(comparison)
+            answer = self.factual.answer_comparison(comparison, graded)
             if answer is not None:
                 return answer
         yes_no = self.parser.parse_yes_no(message)
         if yes_no is not None:
-            return self.factual.answer_yes_no(yes_no)
+            answer = self.factual.answer_yes_no(yes_no, graded)
+            if answer is not None:
+                return answer
         try:
             question = self.parser.parse(message)
         except EntityNotFound:
-            return ENTITY_NOT_FOUND_ANSWER
-        except RelationNotFound:
-            return RELATION_NOT_FOUND_ANSWER
+            return FOLLOW_UP_ANSWER if refers_back(message) else ENTITY_NOT_FOUND_ANSWER
+        except RelationNotFound as error:
+            return self._relation_not_found(error.mention)
         logger.info(
             "Parsed as %s %s, looking for the %s (%s approach)",
             question.entity,
@@ -70,9 +157,39 @@ class Router:
             question.target.value,
             question.approach.value,
         )
-        answer = self.factual.answer(question)
-        if not question.followups:
-            return answer
+        parts = [question, *question.followups]
+        texts = sub_questions(question.text, question.mention, len(parts))
+        answers = [self.factual.answer(part, text) for part, text in zip(parts, texts, strict=True)]
+        if len(answers) == 1:
+            return answers[0]
         # Two questions in one message get one sentence each.
-        answers = [answer, *(self.factual.answer(part) for part in question.followups)]
         return ". ".join(part.rstrip(".") for part in answers) + "."
+
+    def _relation_not_found(self, mention: EntityMention | None) -> str:
+        entity = mention.candidates[0] if mention is not None and mention.candidates else None
+        name = self.factual.labels.label(entity) if entity is not None else None
+        if name is None:
+            return RELATION_NOT_FOUND_ANSWER
+        if self.factual.is_film(entity):
+            return FILM_WITHOUT_RELATION_ANSWER.format(name=name)
+        return NAME_WITHOUT_RELATION_ANSWER.format(name=name)
+
+    def find_titles(self, text: str) -> list[tuple[int, int]]:
+        """Character spans of the titles and names of the graph that a text mentions."""
+        tokens = tokenize(text)
+        return [
+            (tokens[mention.start].start, tokens[mention.end - 1].end)
+            for mention in self.parser.linker.mentions(text, tokens)
+        ]
+
+
+def _log_verdict(verdict: Verdict, seconds: float) -> None:
+    model = "not used" if verdict.model_seconds is None else f"{verdict.model_seconds:.2f}s"
+    logger.info(
+        "Guardrail: %s from %s in %.2fs (model %s)%s",
+        verdict.tags,
+        verdict.source,
+        seconds,
+        model,
+        f", movie question {verdict.movie_question!r}" if verdict.movie_question else "",
+    )

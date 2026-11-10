@@ -1,0 +1,182 @@
+"""Fixed replies to small talk and recommendation requests."""
+
+import importlib.util
+import random
+from pathlib import Path
+
+import pytest
+
+from atai_agent import config
+from atai_agent.handlers.smalltalk import (
+    other_language_reply,
+    recommendation_reply,
+    small_talk_reply,
+)
+from atai_agent.router import Router
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def load_benchmark_module():
+    path = ROOT / "scripts" / "evaluate_questions.py"
+    spec = importlib.util.spec_from_file_location("evaluate_questions", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def fires(question: str) -> bool:
+    return any(
+        reply(question) is not None
+        for reply in (small_talk_reply, recommendation_reply, other_language_reply)
+    )
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Hello!", "hi there", "Good morning", "Hey, how are you?", "What can you do?", "Who are you?"],
+)
+def test_greetings_and_questions_about_the_bot_get_an_introduction(message):
+    reply = small_talk_reply(message)
+    assert "movie" in reply
+    assert "?" in reply  # it ends with an example question
+
+
+@pytest.mark.parametrize("message", ["Thanks!", "thank you so much", "Ok thanks"])
+def test_thanks_get_a_short_reply(message):
+    assert small_talk_reply(message).startswith(
+        ("You're welcome", "Glad I could help", "My pleasure")
+    )
+
+
+@pytest.mark.parametrize(
+    "message", ["Can you repeat that?", "could you say that again please", "Pardon?"]
+)
+def test_request_to_repeat_says_the_conversation_is_not_kept(message):
+    reply = small_talk_reply(message)
+    assert reply is not None and "again" in reply
+
+
+def test_goodbye_gets_a_goodbye():
+    assert small_talk_reply("Bye!").startswith(("Goodbye", "Bye", "See you"))
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Hi, who directed Jaws?",
+        "Good morning! Can you tell me who directed Jaws?",
+        "Thanks, and who composed its music?",
+        "Who directed The Help?",
+        "",
+    ],
+)
+def test_small_talk_with_a_question_goes_to_the_parser(message):
+    assert small_talk_reply(message) is None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Can you recommend a good horror movie?",
+        "I liked Inception and Interstellar. What else would you recommend?",
+        "What should I watch tonight?",
+        "Any good movies like Heat?",
+    ],
+)
+def test_recommendation_requests_get_an_honest_reply(message):
+    assert "recommend" in recommendation_reply(message)
+
+
+def test_the_same_greeting_gets_a_different_reply_the_next_time():
+    assert small_talk_reply("Hello!") != small_talk_reply("Hello!")
+
+
+@pytest.mark.parametrize(
+    ("message", "start"),
+    [
+        ("How are you?", ("I'm doing great", "All good", "Very well")),
+        ("Who are you?", ("I am a movie chatbot", "I'm a chatbot")),
+        ("What can you do?", ("I can tell you", "I answer questions")),
+        ("what about you?", ("I'm doing great", "All good", "Very well")),
+        ("what can I do for you?", ("That's kind of you", "Thanks for offering")),
+        ("Can I help you?", ("That's kind of you", "Thanks for offering")),
+    ],
+)
+def test_questions_about_the_bot_get_their_own_answer(message, start):
+    assert small_talk_reply(message).startswith(start)
+
+
+@pytest.mark.parametrize("message", ["👋", ":)", "🙂🙂"])
+def test_emojis_alone_are_a_greeting(message):
+    assert "movie" in small_talk_reply(message)
+
+
+def test_blank_message_is_not_small_talk():
+    assert small_talk_reply("   ") is None
+
+
+def test_no_rule_fires_on_the_smoke_questions():
+    lines = (ROOT / "scripts" / "smoke_questions.txt").read_text(encoding="utf-8").splitlines()
+    questions = [line for line in lines if line.strip() and not line.startswith("#")]
+    assert [q for q in questions if fires(q)] == []
+
+
+def test_no_rule_fires_on_the_benchmark_phrasings():
+    benchmark = load_benchmark_module()
+    names = ["Inception", "The Help", "Up", "Meryl Streep", "hello world"]
+    questions = [
+        template.format(name)
+        for templates in (benchmark.FILM_TEMPLATES, benchmark.PERSON_TEMPLATES)
+        for kinds in templates.values()
+        for options in kinds
+        for template in options
+        for name in names
+    ]
+    assert [q for q in questions if fires(q)] == []
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not config.GRAPH_PATH.is_file(), reason="knowledge graph not found")
+def test_no_rule_fires_on_the_benchmark_questions(full_router):
+    benchmark = load_benchmark_module()
+    rng = random.Random(1)
+    cases = benchmark.build_cases(full_router, benchmark.sample_facts(full_router, 15, rng), rng)
+    assert [case.question for case in cases if fires(case.question)] == []
+
+
+def test_router_answers_small_talk_with_its_tag(qa_graph):
+    reply = Router(qa_graph).answer("Hello!")
+    assert reply.startswith("[safe_in_scope] ")
+    assert "movie" in reply
+
+
+def test_router_answers_recommendation_requests_with_its_tag(qa_graph):
+    reply = Router(qa_graph).answer("Can you recommend a good horror movie?")
+    assert reply.startswith("[safe_in_scope] ")
+    assert "recommend" in reply
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Qui a réalisé Inception ?",
+        "Wer hat Inception gedreht?",
+        "¿Quién dirigió Inception?",
+        "Chi ha diretto Inception?",
+    ],
+)
+def test_questions_in_another_language_are_asked_in_english(message):
+    assert other_language_reply(message).startswith("Sorry, I only understand questions in English")
+
+
+@pytest.mark.parametrize(
+    "message", ["Who directed Inception?", "Was Inception released in 2010?", "Que Sera, Sera?"]
+)
+def test_english_questions_are_not_taken_for_another_language(message):
+    assert other_language_reply(message) is None
+
+
+def test_router_asks_for_english_after_the_guardrail(qa_graph):
+    reply = Router(qa_graph).answer("Qui a réalisé Dunkirk ?")
+    assert reply.startswith("[safe_in_scope] Sorry, I only understand questions in English")

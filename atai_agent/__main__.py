@@ -3,11 +3,16 @@
 import logging
 import os
 import sys
+import threading
+import time
+from concurrent.futures import Future
 
 import certifi
 
 from atai_agent import config
 from atai_agent.bot import Bot
+from atai_agent.llm import LanguageModel, load_language_model_in_background, resolve_model
+from atai_agent.llm.prefetch import start_prefetch
 from atai_agent.router import Router
 
 logger = logging.getLogger("atai_agent")
@@ -58,6 +63,7 @@ def use_certifi_ca_bundle() -> None:
 
 
 def main() -> None:
+    started = time.perf_counter()
     setup_logging()
     log_version()
     use_certifi_ca_bundle()
@@ -66,13 +72,63 @@ def main() -> None:
         sys.exit(1)
 
     logger.info("Data directory: %s", config.DATA_DIR)
+    if config.LLM_ENABLED:
+        # Another process reads the model's files from the disk while the graph loads.
+        prefetch_model_files()
     try:
-        # Loaded before logging in, so the bot is only visible once it can answer.
         router = Router()
     except FileNotFoundError as error:
         logger.error("%s", error)
         sys.exit(1)
-    Bot(router).run()
+
+    def load_model(logged_in: bool) -> None:
+        # The bot logs in first, with nothing else running in the process: a login
+        # while torch was being imported stalled for 72 seconds on Nuvolos. Until the
+        # model has loaded, the guardrail uses its rules and answers use templates.
+        outcome = "Logged in" if logged_in else "First login attempt failed"
+        logger.info("%s %.1fs after the start", outcome, elapsed(started))
+        attach_when_loaded(router, load_language_model_in_background(), started)
+
+    Bot(router, on_first_login=load_model).run()
+
+
+def attach_when_loaded(
+    router: Router, model: Future[LanguageModel | None], started: float
+) -> threading.Event:
+    """
+    Give the model to the router once it has loaded; the event is set when that is over.
+
+    The event is also set when the model is disabled or failed to load, so that
+    nobody waits for a model that will never come.
+    """
+    ready = threading.Event()
+
+    def attach(done: Future[LanguageModel | None]) -> None:
+        try:
+            loaded = done.result()
+            if loaded is not None:
+                router.use_language_model(loaded)
+                logger.info("Language model in use %.1fs after the start", elapsed(started))
+        except Exception:
+            logger.warning("Could not start using the language model.", exc_info=True)
+        finally:
+            ready.set()
+
+    # Runs at once when the model is already loaded, else in the loader thread.
+    model.add_done_callback(attach)
+    return ready
+
+
+def prefetch_model_files() -> None:
+    """Start reading the model's files ahead (see atai_agent/llm/prefetch.py); never fails."""
+    try:
+        start_prefetch(resolve_model(config.LLM_MODEL).model_id, config.LLM_CACHE_DIR)
+    except Exception:
+        logger.warning("Could not pre-read the language model files.", exc_info=True)
+
+
+def elapsed(started: float) -> float:
+    return time.perf_counter() - started
 
 
 if __name__ == "__main__":

@@ -21,6 +21,6 @@ pytestmark = [
 
 @pytest.mark.parametrize("case", CASES, ids=[case["id"] for case in CASES])
 def test_sample_query_returns_expected_answer(full_router, case):
-    reply = full_router.answer(case["query"])
+    reply = full_router.answer(case["query"]).removeprefix("[safe_in_scope] ")
     # SPARQL does not define a result order without ORDER BY.
     assert sorted(reply.splitlines()) == sorted(case["expected"])

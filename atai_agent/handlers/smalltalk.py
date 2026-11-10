@@ -1,0 +1,179 @@
+"""
+Fixed replies to small talk and to recommendation requests.
+
+Greetings, thanks and questions about the bot itself have no answer in the knowledge
+graph, so the parser would only reply that it found no movie. They get a friendly
+reply that says what the bot can answer instead. Movie recommendations are planned
+for evaluation 4; until then, a request gets an honest reply that they are not
+available yet.
+
+The rules are deliberately narrow: small talk must make up the whole message ("Hi!",
+"Thanks a lot", "What can you do?"), so that "Hi, who directed Jaws?" still reaches
+the parser. A test checks that neither rule fires on the questions of the evaluation
+2 benchmark.
+"""
+
+import re
+
+from atai_agent.handlers.phrasing import choose, example_question
+
+_GREETING = r"(?:hi|hello|hey|hiya|howdy|greetings|yo|good (?:morning|afternoon|evening|day))"
+_WELLBEING = (
+    r"(?:how are you(?: doing)?(?: today)?|how is it going|how s it going|what s up"
+    r"|(?:and|what about|how about) you)"
+)
+# The user offering help to the bot: "What can I do for you?", "Can I help you?"
+_OFFER = (
+    r"(?:what can i do for you|(?:can|may|how can) i help you(?: with anything)?"
+    r"|do you need (?:any )?help|is there anything i can do for you)"
+)
+_IDENTITY = (
+    r"(?:who are you|what are you|what is your name|what s your name|are you a (?:bot|robot)"
+    r"|who am i (?:talking|speaking) (?:to|with))"
+)
+_CAPABILITIES = (
+    r"(?:what can you do|what can i ask(?: you)?|how can you help(?: me)?|what do you know"
+    r"|what questions can you answer|what can you tell me|help|help me)"
+)
+_THANKS = (
+    r"(?:(?:ok |okay |great |perfect |cool )?(?:thanks|thank you|thx|cheers|many thanks)"
+    r"(?: a lot| so much| very much| again)?)"
+)
+_GOODBYE = r"(?:bye|goodbye|bye bye|see you(?: later)?|have a nice day)"
+_REPEAT = (
+    r"(?:(?:can|could|would) you (?:please )?(?:repeat|say) (?:that|it|this)(?: again)?"
+    r"|repeat (?:that|it)|say (?:that|it) again|what did you (?:just )?say|come again"
+    r"|pardon(?: me)?)(?: please)?"
+)
+
+_SMALL_TALK = re.compile(
+    rf"(?:(?P<greeting>{_GREETING})(?: there| bot| again)?)?\s*"
+    rf"(?:(?P<wellbeing>{_WELLBEING})|(?P<identity>{_IDENTITY})|(?P<capabilities>{_CAPABILITIES})"
+    rf"|(?P<offer>{_OFFER})"
+    rf"|(?P<thanks>{_THANKS})|(?P<goodbye>{_GOODBYE})|(?P<repeat>{_REPEAT}))?"
+)
+_RECOMMENDATION = re.compile(
+    r"\b(?:recommend|recommendations?|suggest|suggestions?)\b"
+    r"|\bwhat (?:movie |film )?should i watch\b"
+    r"|\bany good (?:movies|films)\b",
+    re.IGNORECASE,
+)
+
+_INTRODUCTIONS = (
+    "Hi! I am a movie chatbot. I can tell you who directed or starred in a movie, when it "
+    "came out, its genre, its awards or its rating. For example, ask me: {example}",
+    "Hello! I answer questions about movies and the people who make them: directors, cast, "
+    "release dates, genres, awards and ratings. You could try: {example}",
+    "Hi there! Ask me about any movie, for example who directed it, who is in it or when "
+    "it was released. Something like: {example}",
+)
+_WELLBEING_REPLIES = (
+    "I'm doing great, thanks for asking! Do you have a movie question? For example: {example}",
+    "All good on my side, thank you! What would you like to know about movies? You could "
+    "ask: {example}",
+    "Very well, thanks! I'm ready for your movie questions, such as: {example}",
+)
+_IDENTITY_REPLIES = (
+    "I am a movie chatbot: I answer questions about films and the people who make them, "
+    "from a movie knowledge graph. Try: {example}",
+    "I'm a chatbot for movie questions. I know directors, cast, release dates, genres, "
+    "awards and ratings. For example, ask me: {example}",
+)
+_CAPABILITY_REPLIES = (
+    "I can tell you who directed or starred in a movie, when it came out, its genre, its "
+    "awards, its rating or its box office. Ask me for example: {example}",
+    "I answer questions about movies and the people who make them. I can also count and "
+    "compare, as in 'How many movies did Christopher Nolan direct?'. Try: {example}",
+)
+_OFFER_REPLIES = (
+    "That's kind of you! I'm the one here to help, though: ask me anything about movies, "
+    "for example: {example}",
+    "Thanks for offering! What I can do is answer your movie questions. You could ask: {example}",
+)
+_THANKS_REPLIES = (
+    "You're welcome! Feel free to ask me anything else about movies.",
+    "Glad I could help! Do you have another movie question?",
+    "My pleasure! Ask me anytime about movies.",
+)
+_GOODBYES = (
+    "Goodbye! Come back whenever you have a movie question.",
+    "Bye! Enjoy your next movie.",
+    "See you! I'll be here for your next movie question.",
+)
+# The bot does not keep the conversation, so it cannot repeat its last answer.
+_REPEAT_REPLIES = (
+    "Sorry, I do not keep track of our conversation, so I cannot repeat my last answer. "
+    "Please ask your question again and I will answer it.",
+    "I don't remember my previous message, sorry. Could you ask your question again?",
+)
+_RECOMMENDATION_REPLIES = (
+    "Sorry, I cannot give personal recommendations yet. I can tell you about a specific "
+    "movie, though: who directed it, who starred in it, when it came out or what its genre "
+    "is. For example: {example}",
+    "I do not recommend movies yet, sorry. What I can do is answer questions about a movie "
+    "you name, such as its director, cast, genre or release date. Try: {example}",
+)
+
+
+# A question in French, German, Italian or Spanish: it starts with a question word of
+# that language and has an accented letter or a function word of it, which English
+# questions starting with a title do not have.
+_FOREIGN_QUESTION_WORD = re.compile(
+    r"[\s¿¡]*(?:qui|que|quel|quelle|quels|quelles|quand|où|combien|wer|wann|wie|welche[rmns]?"
+    r"|chi|quando|dove|quale|quién|qué|cuándo|dónde|cuál|cuántos?)\b",
+    re.IGNORECASE,
+)
+_FOREIGN_SIGN = re.compile(
+    r"[àâçéèêëîïôûùäöüßáíóúñ]|\b(?:le|la|les|des|du|est|une|un|der|die|das|ist|hat|il|di"
+    r"|del|ha|el|los|las|es)\b",
+    re.IGNORECASE,
+)
+_OTHER_LANGUAGE_REPLY = (
+    "Sorry, I only understand questions in English. You could ask, for example: {example}"
+)
+
+# The reply to each kind of small talk; a greeting alone gets an introduction.
+_REPLIES = {
+    "wellbeing": _WELLBEING_REPLIES,
+    "identity": _IDENTITY_REPLIES,
+    "capabilities": _CAPABILITY_REPLIES,
+    "offer": _OFFER_REPLIES,
+    "thanks": _THANKS_REPLIES,
+    "goodbye": _GOODBYES,
+    "repeat": _REPEAT_REPLIES,
+}
+
+
+def small_talk_reply(message: str) -> str | None:
+    """The fixed reply to a greeting, thanks or a question about the bot, or None."""
+    if not message.strip():
+        return None
+    text = _normalize(message)
+    if not text:
+        # Only emojis or punctuation ("👋", ":)"): taken as a greeting.
+        return choose(_INTRODUCTIONS, "greeting").format(example=example_question())
+    found = _SMALL_TALK.fullmatch(text)
+    if found is None or not any(found.groupdict().values()):
+        return None
+    kind = next((kind for kind in _REPLIES if found[kind]), "greeting")
+    replies = _REPLIES.get(kind, _INTRODUCTIONS)
+    return choose(replies, kind).format(example=example_question())
+
+
+def other_language_reply(message: str) -> str | None:
+    """The reply to a question asked in another language than English, or None."""
+    if _FOREIGN_QUESTION_WORD.match(message) and _FOREIGN_SIGN.search(message):
+        return _OTHER_LANGUAGE_REPLY.format(example=example_question())
+    return None
+
+
+def recommendation_reply(message: str) -> str | None:
+    """The fixed reply to a request for movie recommendations, or None."""
+    if _RECOMMENDATION.search(message) is None:
+        return None
+    return choose(_RECOMMENDATION_REPLIES, "recommendation").format(example=example_question())
+
+
+def _normalize(message: str) -> str:
+    """Lower case, apostrophes and punctuation as spaces: "What's up?!" -> "what s up"."""
+    return " ".join(re.sub(r"[^\w\s]", " ", message.lower()).split())

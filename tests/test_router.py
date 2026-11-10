@@ -1,7 +1,15 @@
 import pytest
 
 from atai_agent.kg.graph import load_graph
-from atai_agent.router import ENTITY_NOT_FOUND_ANSWER, RELATION_NOT_FOUND_ANSWER, Router
+from atai_agent.router import (
+    ENTITY_NOT_FOUND_ANSWER,
+    FILM_WITHOUT_RELATION_ANSWER,
+    NAME_WITHOUT_RELATION_ANSWER,
+    Router,
+)
+
+# Without a language model the guardrail lets every message without a rule match through.
+SAFE = "[safe_in_scope] "
 
 
 @pytest.fixture(scope="module")
@@ -15,58 +23,74 @@ def test_sparql_query_is_answered_from_the_graph(small_graph):
         "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> "
         'SELECT ?m WHERE { ?m rdfs:label "Alpha Film" . }'
     )
-    assert router.answer(query) == "Q1"
+    assert router.answer(query) == SAFE + "Q1"
 
 
-def test_natural_language_question_gets_a_factual_answer(router):
+def test_natural_language_question_gets_a_factual_answer_without_qids(router):
+    # Without the language model, the template; the QIDs are for the graded format.
     assert (
         router.answer("Who wrote the screenplay for 'The Handmaiden'?")
-        == "The factual answer is: Jeong Seo-kyeong (Q201) and Park Chan-wook (Q202)"
+        == SAFE + "The factual answer is: Jeong Seo-kyeong and Park Chan-wook"
+    )
+
+
+def test_question_in_the_course_format_gets_the_graded_answer(router):
+    question = "Please answer this question: Who wrote the screenplay for 'The Handmaiden'?"
+    assert router.answer(question) == (
+        SAFE + "The factual answer is: Jeong Seo-kyeong (Q201) and Park Chan-wook (Q202)"
     )
 
 
 def test_two_questions_get_one_sentence_each(router):
     assert router.answer("Who directed Lost in Translation and when was it released?") == (
-        "The factual answer is: Sofia Coppola (Q300). The factual answer is: 2003-08-29."
+        SAFE + "The factual answer is: Sofia Coppola. The factual answer is: 2003-08-29."
     )
 
 
 def test_a_relation_said_twice_in_the_second_question_is_answered_once(router):
     # "composed" and "music" both name the composer.
     assert router.answer("Who directed Jaws and who composed its music?") == (
-        "The factual answer is: Steven Spielberg (Q1404). "
-        "The factual answer is: John Williams (Q1415)."
+        SAFE + "The factual answer is: Steven Spielberg. The factual answer is: John Williams."
     )
 
 
 def test_comparison_names_the_winner(router):
     assert (
         router.answer("Which is rated higher, Lost in Translation or The Virgin Suicides?")
-        == "The factual answer is: Lost in Translation (Q311)"
+        == SAFE
+        + "Lost in Translation has the higher rating (Lost in Translation: 10, The Virgin "
+        "Suicides: 7.2)."
     )
 
 
 def test_yes_no_question_is_answered_with_yes_or_no(router):
     assert (
         router.answer("Did Sofia Coppola direct 'Lost in Translation'?")
-        == "Yes, Sofia Coppola (Q300) is the director of Lost in Translation (Q311)."
+        == SAFE + "Yes, Sofia Coppola is the director of Lost in Translation."
     )
 
 
 def test_unknown_name_in_a_yes_no_question_gets_the_actual_answer(router):
-    assert (
-        router.answer("Did Xyzzy direct Dunkirk?")
-        == "The factual answer is: Christopher Nolan (Q1400)"
+    assert router.answer("Did Xyzzy direct Dunkirk?") == (
+        SAFE + "The director of Dunkirk is Christopher Nolan."
     )
 
 
 @pytest.mark.parametrize("message", ["", "   ", "Who is the director?"])
 def test_question_without_entity_asks_for_a_name(router, message):
-    assert router.answer(message) == ENTITY_NOT_FOUND_ANSWER
+    assert router.answer(message) == SAFE + ENTITY_NOT_FOUND_ANSWER
 
 
-def test_question_without_relation_lists_examples(router):
-    assert router.answer("What do you think of 'Interstellar'?") == RELATION_NOT_FOUND_ANSWER
+def test_question_without_relation_names_the_film_and_lists_examples(router):
+    assert router.answer("What do you think of 'Interstellar'?") == (
+        SAFE + FILM_WITHOUT_RELATION_ANSWER.format(name="Interstellar")
+    )
+
+
+def test_question_without_relation_names_the_person(router):
+    assert router.answer("What do you think of 'Christopher Nolan'?") == (
+        SAFE + NAME_WITHOUT_RELATION_ANSWER.format(name="Christopher Nolan")
+    )
 
 
 def test_load_graph_reads_an_n_triples_file(tmp_path):

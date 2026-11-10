@@ -1,7 +1,7 @@
 import pytest
 from rdflib import URIRef
 
-from atai_agent.kg.labels import LabelIndex
+from atai_agent.kg.labels import LabelIndex, tokenize
 from atai_agent.nlu.question import (
     BOX_OFFICE,
     PUBLICATION_DATE,
@@ -13,10 +13,13 @@ from atai_agent.nlu.question import (
     QuestionParser,
     RelationNotFound,
     Target,
+    ValueCondition,
     YearCondition,
     detect_ordering,
     find_ordering,
+    find_thresholds,
     find_year,
+    negation_positions,
     split_approach,
 )
 
@@ -124,6 +127,8 @@ def test_name_before_a_colon_is_the_subject(parser):
         ("which film made the least money", Ordering(BOX_OFFICE, False, True)),
         ("which sofia coppola film is rated the highest", Ordering(RATING, True, True)),
         ("which is the highest grossing film by sofia coppola", Ordering(BOX_OFFICE, True, True)),
+        ("which film has the highest user rating", Ordering(RATING, True, True)),
+        ("which is the lowest user rated film", Ordering(RATING, False, True)),
         ("who was the first actor", None),
         ("who directed arrival", None),
     ],
@@ -434,6 +439,91 @@ def test_unknown_name_does_not_leave_the_year_alone(parser):
     # Listing every film released after 2010 would silently ignore "Xyzzy".
     with pytest.raises(EntityNotFound):
         parser.parse("Which Xyzzy films came out after 2010?")
+
+
+@pytest.mark.parametrize(
+    ("text", "condition"),
+    [
+        ("which movies have a rating above 8", ValueCondition(RATING, ">", 8.0)),
+        ("which movies are rated over 9.5", ValueCondition(RATING, ">", 9.5)),
+        ("which films have a user rating of at least 9.9", ValueCondition(RATING, ">=", 9.9)),
+        ("which films have a rating under 6,5", ValueCondition(RATING, "<", 6.5)),
+        ("which films have a rating of 9 or more", ValueCondition(RATING, ">=", 9.0)),
+        ("which films have a lower rating than 5", ValueCondition(RATING, "<", 5.0)),
+        ("films rated at most 4", ValueCondition(RATING, "<=", 4.0)),
+        # A negation before the bound, or inside it, reverses it.
+        ("which movies did not have a user rating below 9.9", ValueCondition(RATING, ">=", 9.9)),
+        ("films whose rating is not above 7", ValueCondition(RATING, "<=", 7.0)),
+        ("films whose rating isn't above 7", ValueCondition(RATING, "<=", 7.0)),
+        ("films without a rating below 8", ValueCondition(RATING, ">=", 8.0)),
+    ],
+)
+def test_find_thresholds(text, condition):
+    tokens = tokenize(text)
+    words = [token.text for token in tokens]
+    conditions, _, _ = find_thresholds(text, tokens, negation_positions(words), set())
+    assert conditions == [condition]
+
+
+def released(comparison: str, day: str) -> ValueCondition:
+    return ValueCondition(PUBLICATION_DATE, comparison, day)
+
+
+@pytest.mark.parametrize(
+    ("text", "conditions"),
+    [
+        # Evaluation 2, question 14: the day counts, not only the year.
+        ("which movies were released after 2027-03-01", [released(">", "2027-03-01")]),
+        ("movies released on or after March 1, 2027", [released(">=", "2027-03-01")]),
+        ("movies released before the 1st of March 2027", [released("<", "2027-03-01")]),
+        ("movies released prior to mar. 1st, 2027", [released("<", "2027-03-01")]),
+        ("movies released on 01.03.2027", [released("=", "2027-03-01")]),
+        ("movies that came out 2027/3/1", [released("=", "2027-03-01")]),
+        (
+            "movies released between 2027-03-01 and 2027-12-31",
+            [released(">=", "2027-03-01"), released("<=", "2027-12-31")],
+        ),
+        (
+            "movies released from 1 March 2027 until 2 April 2027",
+            [released(">=", "2027-03-01"), released("<=", "2027-04-02")],
+        ),
+        ("movies not released before 2027-03-01", [released(">=", "2027-03-01")]),
+        # Not a date: the year alone is left to the year condition.
+        ("movies released after 2027-02-30", []),
+    ],
+)
+def test_find_thresholds_on_dates(text, conditions):
+    tokens = tokenize(text)
+    words = [token.text for token in tokens]
+    found, _, _ = find_thresholds(text, tokens, negation_positions(words), set())
+    assert found == conditions
+
+
+def test_a_full_date_is_not_read_as_a_year(parser):
+    parsed = parser.parse("Which movies were released after 2027-03-01?")
+    assert (parsed.entity, parsed.predicate, parsed.year) == (None, PUBLICATION_DATE, None)
+    assert parsed.thresholds == (released(">", "2027-03-01"),)
+
+
+@pytest.mark.parametrize(
+    "text", ["who directed the film 9", "what is the rating of 9", "which films did not win"]
+)
+def test_no_threshold_without_a_bound(text):
+    tokens = tokenize(text)
+    assert find_thresholds(text, tokens, set(), set()) == ([], set(), set())
+
+
+def test_a_bound_alone_selects_films(parser):
+    parsed = parser.parse("Which movies did not have a user rating below 9.9?")
+    assert (parsed.entity, parsed.predicate, parsed.target) == (None, RATING, Target.HEAD)
+    assert parsed.thresholds == (ValueCondition(RATING, ">=", 9.9),)
+
+
+def test_the_negation_of_a_bound_is_not_a_filter(parser):
+    parsed = parser.parse("Which films by Sofia Coppola do not have a rating below 8?")
+    assert (parsed.entity, parsed.predicate) == (URIRef(WD + "Q300"), URIRef(WDT + "P57"))
+    assert parsed.thresholds == (ValueCondition(RATING, ">=", 8.0),)
+    assert parsed.filters == ()
 
 
 def test_misspelled_title_beats_a_family_name(parser):
