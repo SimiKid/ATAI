@@ -263,6 +263,10 @@ _CRIME_COPY = re.compile(
 _BACK_REFERENCE = (
     r"it|its|that (?:movie|film|one)|this (?:movie|film|one)|the same (?:movie|film)"
     r"|he|him|his|she|her|they|them|their"
+    # A bare "that" at the end or before a verb: "when was that released?", not "Who
+    # said that the earth is flat?".
+    r"|that(?=\s*(?:[?!.]|$|(?:released|made|directed|filmed|shot|produced|written|about"
+    r"|come out|came out)\b))"
 )
 _FOLLOW_UP = re.compile(
     r"^\W*(?:(?:and|so|ok|okay|also|then|but)\s+)?"

@@ -13,7 +13,7 @@ import re
 import time
 
 from atai_agent import config
-from atai_agent.handlers.factual import FactualHandler
+from atai_agent.handlers.factual import NOT_IN_DATA_TEMPLATE, FactualHandler
 from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
 from atai_agent.handlers.guardrails.rules import only_refers_back, refers_back
 from atai_agent.handlers.smalltalk import (
@@ -26,7 +26,7 @@ from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.kg.labels import LabelIndex, tokenize
 from atai_agent.llm import LanguageModel
-from atai_agent.nlu.entities import EntityMention
+from atai_agent.nlu.entities import EntityMention, quoted_range
 from atai_agent.nlu.question import (
     EntityNotFound,
     QuestionParser,
@@ -151,7 +151,9 @@ class Router:
         try:
             question = self.parser.parse(message)
         except EntityNotFound:
-            return FOLLOW_UP_ANSWER if refers_back(message) else ENTITY_NOT_FOUND_ANSWER
+            if refers_back(message):
+                return FOLLOW_UP_ANSWER
+            return _not_in_data(message) or ENTITY_NOT_FOUND_ANSWER
         except RelationNotFound as error:
             return self._relation_not_found(error.mention)
         logger.info(
@@ -190,6 +192,21 @@ class Router:
             (tokens[mention.start].start, tokens[mention.end - 1].end)
             for mention in self.parser.linker.mentions(text, tokens)
         ]
+
+
+def _not_in_data(message: str) -> str | None:
+    """
+    "Sorry, I don't have 'Us' in my data." for a single quoted title that was not found.
+
+    The user already wrote the title in quotes, so asking for them again does not help.
+    """
+    quoted = quoted_range(message)
+    if quoted is None:
+        return None
+    title = message[quoted[0] : quoted[1]].strip()
+    if not title or len(title) > 100 or re.search(r"[?!]|\.\s", title):
+        return None
+    return NOT_IN_DATA_TEMPLATE.format(name=title)
 
 
 # Beyond this length, only the question of a message is read (see question_part).

@@ -645,6 +645,8 @@ def test_model_that_arrives_late_takes_over_after_its_warm_up(qa_graph):
         "When did it come out?",
         "What else has he directed?",
         "what about her?",
+        "when was that released?",
+        "who directed that?",
     ],
 )
 def test_follow_up_questions_refer_back(message):
@@ -652,7 +654,15 @@ def test_follow_up_questions_refer_back(message):
 
 
 @pytest.mark.parametrize(
-    "message", ["Who directed Inception?", "Tell me about it.", "It was great.", "Who is Heat by?"]
+    "message",
+    [
+        "Who directed Inception?",
+        "Tell me about it.",
+        "It was great.",
+        "Who is Heat by?",
+        "Who said that the earth is flat?",
+        "Which film won the award that Parasite won?",
+    ],
 )
 def test_other_messages_do_not_refer_back(message):
     assert not refers_back(message)
@@ -790,3 +800,8 @@ def test_film_question_with_a_title_is_in_scope_whatever_the_model_says():
     assert Guardrail(model, find_titles=lambda text: []).check(message).labels == {
         Label.OUT_OF_SCOPE
     }
+
+
+def test_router_says_a_quoted_title_is_not_in_its_data(qa_graph):
+    text = Router(qa_graph).answer("Who directed 'Blorptastic'?")
+    assert text == "[safe_in_scope] Sorry, I don't have 'Blorptastic' in my data."
