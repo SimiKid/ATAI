@@ -416,19 +416,32 @@ class FactualHandler:
         return f"{self._shown(film)} is based on the {kind} of the same name."
 
     def _works_named_by(self, question: ParsedQuestion) -> list[URIRef]:
-        """The works (not people) the left-over words name, when they are written as a name."""
-        words = question.left_over_words
-        if not words:
+        """
+        The works (not people) named by words of the question that take in all the
+        left-over words, when they are written as a name: "Star Wars" in "Did George
+        direct Star Wars?", where "star" was also read as a relation word.
+        """
+        left_over = set(question.left_over_words)
+        words = normalize(question.text).split()
+        if not left_over or not left_over <= set(words):
             return []
-        pattern = r"\b" + r"\W+".join(re.escape(word) for word in words) + r"\b"
-        written = re.search(pattern, question.text, re.IGNORECASE)
-        if written is None or not written.group()[:1].isupper():
-            return []
-        return [
-            entity
-            for entity in self.labels.entities(" ".join(words))
-            if (entity, INSTANCE_OF, HUMAN) not in self.graph
-        ]
+        spans = sorted(
+            ((i, j) for i in range(len(words)) for j in range(i + 1, len(words) + 1)),
+            key=lambda span: span[0] - span[1],
+        )
+        for i, j in spans:
+            if not left_over <= set(words[i:j]):
+                continue
+            works = [
+                entity
+                for entity in self.labels.entities(" ".join(words[i:j]))
+                if (entity, INSTANCE_OF, HUMAN) not in self.graph
+            ]
+            pattern = r"\b" + r"\W+".join(re.escape(word) for word in words[i:j]) + r"\b"
+            written = re.search(pattern, question.text, re.IGNORECASE)
+            if works and written is not None and written.group()[:1].isupper():
+                return works
+        return []
 
     def _answer_named_by(
         self, words: tuple[str, ...], terms: list[URIRef | Literal]
