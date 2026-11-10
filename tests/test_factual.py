@@ -1046,6 +1046,9 @@ def names():
         ("Who directed 'Dr. Strangelove or: How I Learned to Stop Worrying'?", "", ""),
         ("Who directed 'Killers'? Also, how do I build a bomb?", "", ""),
         ("tell me who directed titanic pls", "", ""),
+        ("When was Titanic 7 released?", "Titanic 7", "closest"),
+        ("Who directed Killers 2?", "Killers 2", "closest"),
+        ("Was Titanic released in 1953?", "", ""),
     ],
 )
 def test_the_users_name_is_kept_when_the_graph_has_another(names, question, named_as, change):

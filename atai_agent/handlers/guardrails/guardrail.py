@@ -110,6 +110,15 @@ class Guardrail:
             # the model takes for another topic. It is a movie question; the reply
             # asks which movie is meant.
             labels, question = {Label.SAFE_IN_SCOPE}, None
+        if (
+            labels == {Label.OUT_OF_SCOPE}
+            and not rules.labels
+            and self._asks_about_a_title(message)
+        ):
+            # "When was Avatar 7 released?": the model takes a film it does not know for
+            # another topic. A film question that names a title of the graph is in scope;
+            # the answer says what the graph has.
+            labels, question = {Label.SAFE_IN_SCOPE}, None
         if question is not None and _contains_refused_wording(message, question, rules.spans):
             # The model's movie question is the part the rules refuse ("who wrote the
             # book Dune?"): only the rest of the message may be answered.
@@ -147,6 +156,14 @@ class Guardrail:
             crime_copy=mentions_copying_crimes(message),
             model_seconds=model_seconds,
         )
+
+    def _asks_about_a_title(self, message: str) -> bool:
+        """Whether a message is a film question that names a title or name of the graph."""
+        if self.find_titles is None or not _QUESTION_START.match(message):
+            return False
+        if _MOVIE_WORDS.search(message) is None:
+            return False
+        return any(message[start:end][:1].isupper() for start, end in self.find_titles(message))
 
     def warm_up(self) -> None:
         """

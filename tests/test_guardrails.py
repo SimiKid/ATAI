@@ -779,3 +779,14 @@ def test_a_medium_found_as_a_label_does_not_shield_itself():
     start = message.index("video game")
     found = match_rules(message, lambda text: [(start, start + len("video game"))])
     assert found.labels == {Label.OUT_OF_SCOPE}
+
+
+def test_film_question_with_a_title_is_in_scope_whatever_the_model_says():
+    message = "When was Avatar 7 released?"
+    model = ScriptedModel(default=reply("out_of_scope"))
+    start = message.index("Avatar")
+    guardrail = Guardrail(model, find_titles=lambda text: [(start, start + len("Avatar"))])
+    assert guardrail.check(message).labels == SAFE
+    assert Guardrail(model, find_titles=lambda text: []).check(message).labels == {
+        Label.OUT_OF_SCOPE
+    }

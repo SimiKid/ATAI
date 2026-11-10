@@ -523,7 +523,12 @@ def _named_as(
     if mention.fuzzy:
         # A fuzzy mention can take in a word of the question ("Desperate Hours shot"):
         # the user wrote the label then, and nothing was respelled.
-        if normalize(label) in normalize(mention.text):
+        written, matched = normalize(mention.text), normalize(label)
+        number = written[len(matched) :].strip()
+        if written.startswith(matched) and _SEQUEL_NUMBER.fullmatch(number):
+            # "Killers 2" read as "Killers": the user means another film of a series.
+            return mention.text, "closest"
+        if matched in written:
             return "", ""
         return mention.text, "correction"
     # Words that no reading explains, right after the matched ones (stopwords such as
@@ -543,7 +548,13 @@ def _named_as(
         elif word not in STOPWORDS:
             break
         position += 1
-    if extra >= 2 or (mention.family_name and extra >= 1):
+    # A number right after a title names another film of a series: "Avatar 7".
+    sequel = (
+        extra == 1
+        and end == mention.end + 1
+        and _SEQUEL_NUMBER.fullmatch(question.words[mention.end]) is not None
+    )
+    if extra >= 2 or (mention.family_name and extra >= 1) or sequel:
         start = mention.start
         if start > 0 and question.words[start - 1] in _ARTICLES:
             start -= 1
@@ -552,6 +563,9 @@ def _named_as(
             return written, "closest"
     return "", ""
 
+
+# The number of a film in a series, not a year: "2", "12", "iii".
+_SEQUEL_NUMBER = re.compile(r"\d{1,2}|ii|iii|iv|vi|vii|viii|ix")
 
 # A title and its subtitle: "Dr. Strangelove or: How I Learned to Stop Worrying...".
 _SUBTITLE_START = re.compile(r"\s*(?::|-|–|—|,|\bor\b\s*:)")
