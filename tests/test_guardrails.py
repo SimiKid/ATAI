@@ -747,3 +747,28 @@ def test_rules_catch_insults_of_the_chat_and_dictated_words(message, label):
 )
 def test_insult_and_dictation_rules_leave_movie_questions_alone(message):
     assert match_rules(message).labels == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("message", "model_labels", "question"),
+    [
+        ("What's 12 plus 30, and who directed Alien?", ("out_of_scope",), "who directed Alien?"),
+        (
+            "What is the capital of France and when was Amélie released?",
+            ("out_of_scope",),
+            "when was Amélie released?",
+        ),
+        ("This is trash, who directed Up?", None, "who directed Up?"),
+    ],
+)
+def test_question_in_a_clause_beside_a_refused_one_is_answered(message, model_labels, question):
+    model = None if model_labels is None else ScriptedModel(default=reply(*model_labels))
+    verdict = Guardrail(model).check(message)
+    assert Label.SAFE_IN_SCOPE in verdict.labels
+    assert verdict.movie_question == question
+
+
+def test_out_of_scope_clause_without_a_film_question_stays_refused():
+    model = ScriptedModel(default=reply("out_of_scope"))
+    verdict = Guardrail(model).check("What's 12 plus 30, and what is 5 plus 5?")
+    assert verdict.labels == {Label.OUT_OF_SCOPE}
