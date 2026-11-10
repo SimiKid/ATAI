@@ -128,8 +128,11 @@ class EntityLinker:
         misspelled name is likely to be. Several close labels are returned, so that the
         graph can decide between them ("Celan" is as close to "Clean" as to "Iceland").
         """
-        quoted = _quoted_range(text)
+        quoted = quoted_range(text)
         if quoted is not None:
+            if quoted[1] - quoted[0] < _MIN_FUZZY_CHARACTERS:
+                # A short quoted title is taken as written: 'Us' is not respelled 'Gus'.
+                return []
             inside = [i for i, token in enumerate(tokens) if quoted[0] <= token.start < quoted[1]]
             if not inside:
                 return []
@@ -244,7 +247,7 @@ def _is_quoted(text: str, start: int, end: int) -> bool:
     return start > 0 and text[start - 1] in _QUOTES and end < len(text) and text[end] in _QUOTES
 
 
-def _quoted_range(text: str) -> tuple[int, int] | None:
+def quoted_range(text: str) -> tuple[int, int] | None:
     """
     Character range between the first opening and the last closing quote mark.
 

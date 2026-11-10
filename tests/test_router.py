@@ -1,11 +1,16 @@
+from types import SimpleNamespace
+
 import pytest
 
 from atai_agent.kg.graph import load_graph
 from atai_agent.router import (
     ENTITY_NOT_FOUND_ANSWER,
     FILM_WITHOUT_RELATION_ANSWER,
+    FOLLOW_UP_ANSWER,
     NAME_WITHOUT_RELATION_ANSWER,
+    RELATION_NOT_FOUND_ANSWER,
     Router,
+    _inside_a_longer_name,
 )
 
 # Without a language model the guardrail lets every message without a rule match through.
@@ -30,7 +35,7 @@ def test_natural_language_question_gets_a_factual_answer_without_qids(router):
     # Without the language model, the template; the QIDs are for the graded format.
     assert (
         router.answer("Who wrote the screenplay for 'The Handmaiden'?")
-        == SAFE + "The factual answer is: Jeong Seo-kyeong and Park Chan-wook"
+        == SAFE + "The Handmaiden was written by Park Chan-wook and Jeong Seo-kyeong."
     )
 
 
@@ -43,14 +48,15 @@ def test_question_in_the_course_format_gets_the_graded_answer(router):
 
 def test_two_questions_get_one_sentence_each(router):
     assert router.answer("Who directed Lost in Translation and when was it released?") == (
-        SAFE + "The factual answer is: Sofia Coppola. The factual answer is: 2003-08-29."
+        SAFE + "Lost in Translation was directed by Sofia Coppola. Lost in Translation came out on "
+        "August 29, 2003."
     )
 
 
 def test_a_relation_said_twice_in_the_second_question_is_answered_once(router):
     # "composed" and "music" both name the composer.
     assert router.answer("Who directed Jaws and who composed its music?") == (
-        SAFE + "The factual answer is: Steven Spielberg. The factual answer is: John Williams."
+        SAFE + "Jaws was directed by Steven Spielberg. Jaws has music composed by John Williams."
     )
 
 
@@ -66,13 +72,13 @@ def test_comparison_names_the_winner(router):
 def test_yes_no_question_is_answered_with_yes_or_no(router):
     assert (
         router.answer("Did Sofia Coppola direct 'Lost in Translation'?")
-        == SAFE + "Yes, Sofia Coppola is the director of Lost in Translation."
+        == SAFE + "Yes, Sofia Coppola directed Lost in Translation."
     )
 
 
 def test_unknown_name_in_a_yes_no_question_gets_the_actual_answer(router):
     assert router.answer("Did Xyzzy direct Dunkirk?") == (
-        SAFE + "The director of Dunkirk is Christopher Nolan."
+        SAFE + "Dunkirk was directed by Christopher Nolan."
     )
 
 
@@ -105,3 +111,43 @@ def test_load_graph_reads_an_n_triples_file(tmp_path):
 def test_load_graph_reports_a_missing_file(tmp_path):
     with pytest.raises(FileNotFoundError, match="ATAI_GRAPH_PATH"):
         load_graph(tmp_path / "missing.nt")
+
+
+def test_a_common_word_found_as_a_title_is_not_repeated_back(router):
+    # The user wrote the title in lower case: it may be an ordinary word ("good night").
+    assert router.answer("dunkirk") == SAFE + RELATION_NOT_FOUND_ANSWER
+    assert router.answer("Dunkirk") == SAFE + FILM_WITHOUT_RELATION_ANSWER.format(name="Dunkirk")
+
+
+def test_a_long_message_is_answered_from_its_last_question(router):
+    message = "I really love movies. " * 30 + "Anyway, who directed Dunkirk?"
+    assert router.answer_question(message) == "Dunkirk was directed by Christopher Nolan."
+
+
+@pytest.mark.parametrize(
+    "message", ["what about the sequel?", "And the cast?", "how about the director"]
+)
+def test_a_reference_to_an_earlier_movie_asks_which_one(router, message):
+    assert router.answer_question(message) == FOLLOW_UP_ANSWER
+
+
+def test_two_titles_joined_by_and_are_each_looked_up(qa_graph):
+    text = Router(qa_graph).answer("Who directed The Virgin Suicides and Lost in Translation?")
+    assert text == (
+        "[safe_in_scope] The Virgin Suicides was directed by Sofia Coppola. "
+        "Lost in Translation was directed by Sofia Coppola."
+    )
+
+
+@pytest.mark.parametrize(
+    ("message", "first", "last", "longer"),
+    [
+        ("Steven Spielberg", 0, 2, False),
+        ("Who played Walter White?", 3, 4, True),
+        ("Ask about Bill Murray", 3, 4, True),
+        ("Why did Jack die in Titanic?", 5, 6, False),
+    ],
+)
+def test_not_sure_reply_names_only_a_whole_name(message, first, last, longer):
+    mention = SimpleNamespace(start=first, end=last)
+    assert _inside_a_longer_name(message, mention) is longer

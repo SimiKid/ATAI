@@ -1,15 +1,31 @@
 """Factual answers: a parsed question becomes a SPARQL query on the knowledge graph."""
 
 import logging
+import re
 
 from rdflib import XSD, Literal, URIRef
 from rdflib.plugins.sparql import prepareQuery
 from rdflib.query import Result
 
 from atai_agent import config
+from atai_agent.handlers.sentences import (
+    LINK_PREFERENCE,
+    PHRASES,
+    RELATION_NAMES,
+    RELEASE_DATE,
+    head_sentence,
+    tail_sentence,
+)
 from atai_agent.handlers.wording import AnswerWriter, asks_yes_or_no
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
-from atai_agent.kg.labels import GENRE, INSTANCE_OF, LabelIndex, normalize, subclasses
+from atai_agent.kg.labels import (
+    GENRE,
+    HUMAN,
+    INSTANCE_OF,
+    LabelIndex,
+    normalize,
+    subclasses,
+)
 from atai_agent.nlu.question import (
     BOX_OFFICE,
     PUBLICATION_DATE,
@@ -29,6 +45,10 @@ logger = logging.getLogger(__name__)
 
 TIME_LIMIT_SECONDS = 10.0
 MAX_ANSWERS = config.MAX_ANSWERS
+# Answers written for a person: a list of up to MAX_LISTED names is given in full, a
+# longer one names its LISTED_BEFORE_COUNT best-known answers and counts the others.
+MAX_LISTED = 10
+LISTED_BEFORE_COUNT = 8
 
 ANSWER_TEMPLATE = "The factual answer is: {}"
 # Replies without an answer say honestly what is missing and suggest a rephrasing; the
@@ -54,9 +74,47 @@ NO_WITH_ACTUAL_TEMPLATE = "No, {value} is not the {relation} of {entity}. It is 
 NO_LINK_TEMPLATE = "No, I could not find a link between {entity} and {value} in my knowledge graph."
 HAS_TEMPLATE = "Yes, the {relation} of {entity} is {actual}."
 HAS_NOT_TEMPLATE = "No, I have no {relation} for {entity} in my knowledge graph."
+# When the graph names the entity of a question otherwise than the user did.
+CLOSEST_LEAD = "I don't have '{name}' in my data; the closest I have is {shown}. "
+CORRECTION_LEAD = "If you mean {shown}: "
+NOT_IN_DATA_TEMPLATE = "Sorry, I don't have '{name}' in my data."
 # A yes/no question whose second name was not recognized ("Did Steven direct
 # Inception?") gets the graph's answer, without a yes or a no that the graph cannot back.
 STATEMENT_TEMPLATE = "The {relation} of {entity} is {answer}."
+CANNOT_CONFIRM_TEMPLATE = (
+    "I can't confirm that: none of the works I have with {person} as {relation} matches "
+    "your question."
+)
+# "Who is the main character of Joker?": the graph has the characters, not the lead one.
+MAIN_CHARACTER_TEMPLATE = (
+    "My data does not say which character is the main one. The characters of {entity} in my "
+    "data include {characters}."
+)
+CHARACTERS = URIRef("http://www.wikidata.org/prop/direct/P674")
+CAST_MEMBER = URIRef("http://www.wikidata.org/prop/direct/P161")
+BASED_ON = URIRef("http://www.wikidata.org/prop/direct/P144")
+# How the kind of a film's source reads in "based on the book of the same name".
+_SOURCE_KINDS = {
+    "literary work": "book",
+    "written work": "book",
+    "novel": "novel",
+    "short story": "short story",
+    "play": "play",
+    "dramatico-musical work": "stage work",
+    "musical": "musical",
+    "opera": "opera",
+    "film": "film",
+    "animated film": "film",
+    "television series": "TV series",
+    "comic book": "comic",
+    "comics": "comic",
+    "video game": "video game",
+}
+_MAIN_ROLE = re.compile(
+    r"\b(?:main|lead(?:ing)?|central|principal)\s+(?:character|role|hero)s?\b|\bprotagonists?\b",
+    re.IGNORECASE,
+)
+_TAG_WORDS = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)+")
 _WHEN = {"=": "in {}", "<": "before {}", ">": "after {}", "range": "between {} and {}"}
 # How a bound on a value reads in an answer: "with a rating above 9.9".
 _BOUND_PHRASES = {RATING: "with a rating {}", PUBLICATION_DATE: "released {}"}
@@ -143,25 +201,154 @@ class FactualHandler:
             logger.warning("Factual query stopped after %.0fs.", self.time_limit_seconds)
             return TIMEOUT_ANSWER
         text = wording_question or question.text
+        natural = self.natural(question.graded)
+        lead = ""
+        if natural and question.entity is not None:
+            text, lead = self._name_the_entity(question, text)
+            if not terms and question.name_change == "closest":
+                return NOT_IN_DATA_TEMPLATE.format(name=question.named_as)
         if question.count:
             count = len(terms)
-            return self._worded(question, text, [str(count)], ANSWER_TEMPLATE.format(count))
+            template = (
+                self._count_sentence(question, count) if natural else ANSWER_TEMPLATE.format(count)
+            )
+            return lead + self._worded(question, text, [str(count)], template)
         if not terms:
             return self._no_answer(question)
-        natural = self.natural(question.graded)
-        listed = self._plain_all(terms) if natural else self._render_all(terms)
-        template = ANSWER_TEMPLATE.format(join_answers(listed))
+        if natural and question.predicate == CHARACTERS and _MAIN_ROLE.search(text):
+            # The graph lists the characters without saying which one leads, and the
+            # first of the list is only the best known.
+            return lead + MAIN_CHARACTER_TEMPLATE.format(
+                entity=self._shown(question.entity), characters=join_answers(self._plain_all(terms))
+            )
+        if natural and question.predicate == BASED_ON and len(terms) == 1:
+            sentence = self._source_of_the_same_name(question.entity, terms[0])
+            if sentence:
+                return lead + sentence
+        if natural:
+            template = self._sentence(question, terms)
+        else:
+            template = ANSWER_TEMPLATE.format(join_answers(self._render_all(terms)))
         names = self._display_names(terms)
-        if (
-            natural
-            and asks_yes_or_no(text)
-            and question.target is Target.TAIL
-            and question.entity is not None
-        ):
-            reply = self._yes_no_without_second_name(question, terms, names)
+        if natural and asks_yes_or_no(text) and question.entity is not None:
+            if question.target is Target.TAIL:
+                reply = self._yes_no_without_second_name(question, terms, names)
+            else:
+                reply = self._yes_no_about_works(question, terms)
             if reply is not None:
-                return reply
-        return self._worded(question, text, names, template)
+                return lead + reply
+        return lead + self._worded(question, text, names, template)
+
+    def _sentence(self, question: ParsedQuestion, terms: list[URIRef | Literal]) -> str:
+        """
+        The answer as a fixed sentence for a person, when the model does not word it.
+
+        "Jaws was directed by Steven Spielberg.", "Steven Spielberg directed Jaws, ...".
+        A question that selects or ranks ("the oldest movie by ...") gets "The answer is
+        ...", as the plain relation would not say why these answers were chosen.
+        """
+        listed = join_answers(self._plain_all(terms))
+        if question.entity is None:
+            return f"Here is what I found: {listed}."
+        if question.ordering or question.year or question.thresholds:
+            return f"The answer is {listed}."
+        entity = self._shown(question.entity)
+        single = self._plain(terms[0]) if len(terms) == 1 else ""
+        if question.target is Target.TAIL:
+            sentence = tail_sentence(question.predicate, entity, listed, single)
+        else:
+            sentence = head_sentence(question.predicate, entity, listed)
+        if sentence:
+            return sentence
+        relation = self._relation_name(question.predicate, natural=True)
+        if question.target is Target.TAIL and single:
+            return STATEMENT_TEMPLATE.format(relation=relation, entity=entity, answer=single)
+        if question.target is Target.TAIL:
+            return f"Here is what I have for the {relation} of {entity}: {listed}."
+        return f"Here is what I have with {entity} as {relation}: {listed}."
+
+    def _count_sentence(self, question: ParsedQuestion, count: int) -> str:
+        if question.entity is None:
+            return f"I count {count} in my data."
+        entity = self._shown(question.entity)
+        phrase = PHRASES.get(question.predicate)
+        if question.target is Target.HEAD and phrase is not None and phrase.head is not None:
+            return f"{entity} {phrase.head} {count} {'film' if count == 1 else 'films'}."
+        relation = self._relation_name(question.predicate, natural=True)
+        return f"I count {count} in my data for the {relation} of {entity}."
+
+    def _yes(self, predicate: URIRef, value, entity, natural: bool) -> str:
+        """The yes to a link from ``entity`` to ``value`` through ``predicate``."""
+        name = self._plain if natural else self.render
+        phrase = PHRASES.get(predicate) if natural else None
+        if phrase is not None and phrase.head is not None and not self.is_film(value):
+            return f"Yes, {name(value)} {phrase.head} {self._shown(entity)}."
+        if phrase is not None:
+            return f"Yes, {self._shown(entity)} {phrase.tail} {name(value)}."
+        return YES_TEMPLATE.format(
+            value=name(value), relation=self._relation_name(predicate, natural), entity=name(entity)
+        )
+
+    def _no_with_actual(self, predicate: URIRef, value, entity, actual, natural: bool) -> str:
+        """The no to a link from ``entity`` to ``value``, with the graph's actual values."""
+        name = self._plain if natural else self.render
+        names = self._plain_all if natural else self._render_all
+        if natural:
+            shown = self._plain(entity) if predicate == RELEASE_DATE else self._shown(entity)
+            single = self._plain(actual[0]) if len(actual) == 1 else ""
+            sentence = tail_sentence(predicate, shown, join_answers(names(actual)), single)
+            if sentence:
+                return f"No, {sentence}"
+        return NO_WITH_ACTUAL_TEMPLATE.format(
+            value=name(value),
+            relation=self._relation_name(predicate, natural),
+            entity=name(entity),
+            actual=join_answers(names(actual)),
+        )
+
+    def _name_the_entity(self, question: ParsedQuestion, text: str) -> tuple[str, str]:
+        """
+        The question text with the entity under its own name, and a lead for the answer.
+
+        An answer is worded from the entity's label, with the year of a film whose title
+        other entities share ("Titanic (1953)"), never from the user's words: these may
+        name something the graph does not have ("Killers of the Flower Moon", matched to
+        "Killers"). The lead says so when the names differ.
+        """
+        # A release date already says the year.
+        shown = (
+            self._plain(question.entity)
+            if question.predicate == RELEASE_DATE
+            else self._shown(question.entity)
+        )
+        written = question.named_as or question.mention
+        if written:
+            text = _replace_once(text, written, shown)
+        if question.name_change == "closest":
+            return text, CLOSEST_LEAD.format(name=question.named_as, shown=shown)
+        if question.name_change == "correction":
+            return text, CORRECTION_LEAD.format(shown=shown)
+        return text, ""
+
+    def _shown(self, entity: URIRef) -> str:
+        """
+        The label of an entity, with the year for a film whose title another film has.
+
+        "Halloween (1978)" tells the remakes apart; a novel or a soundtrack of the same
+        name does not need it.
+        """
+        label = self._plain(entity)
+        if not self.is_film(entity):
+            return label
+        namesakes = [
+            other
+            for other in self.labels.entities(normalize(label))
+            if other != entity and self.is_film(other) and self.labels.label(other) == label
+        ]
+        if not namesakes:
+            return label
+        years = sorted(release_year(date) for date in self._dates(entity) if release_year(date))
+        return f"{label} ({years[0]})" if years else label
 
     def _yes_no_without_second_name(
         self, question: ParsedQuestion, terms: list[URIRef | Literal], names: list[str]
@@ -175,25 +362,100 @@ class FactualHandler:
         is stated without a yes or a no, since the name may be of someone the graph does
         not know. Several answers without a match keep the template.
         """
-        relation = self._relation_name(question.predicate)
-        entity = self._plain(question.entity)
         named = self._answer_named_by(question.left_over_words, terms)
         if named is not None:
-            return YES_TEMPLATE.format(value=self._plain(named), relation=relation, entity=entity)
+            return self._yes(question.predicate, named, question.entity, natural=True)
         if len(names) == 1:
-            return STATEMENT_TEMPLATE.format(relation=relation, entity=entity, answer=names[0])
+            entity = self._shown(question.entity)
+            sentence = tail_sentence(question.predicate, entity, names[0], names[0])
+            relation = self._relation_name(question.predicate, natural=True)
+            return sentence or STATEMENT_TEMPLATE.format(
+                relation=relation, entity=entity, answer=names[0]
+            )
         return None
+
+    def _yes_no_about_works(
+        self, question: ParsedQuestion, terms: list[URIRef | Literal]
+    ) -> str | None:
+        """
+        "Did Cameron direct Avatar?", read as the films of James Cameron.
+
+        The answer is a yes when the words left over name one of the films; otherwise
+        the bot says it cannot confirm, rather than listing the person's films.
+        """
+        if not question.left_over_words:
+            return None
+        relation = self._relation_name(question.predicate, natural=True)
+        person = self._plain(question.entity)
+        named = self._answer_named_by(question.left_over_words, terms)
+        if named is not None:
+            return self._yes(question.predicate, question.entity, named, natural=True)
+        works = self._works_named_by(question)
+        if works and not any(
+            self._labelled(self.graph.objects(work, question.predicate)) for work in works
+        ):
+            # "Did George direct Star Wars?": the work has no director at all, which
+            # matters more than whoever "George" is.
+            return HAS_NOT_TEMPLATE.format(relation=relation, entity=self._shown(works[0]))
+        return CANNOT_CONFIRM_TEMPLATE.format(person=person, relation=relation)
+
+    def _source_of_the_same_name(self, film: URIRef, source: URIRef | Literal) -> str:
+        """
+        "Fight Club is based on the book of the same name." when the source has the
+        film's title: "Fight Club is based on Fight Club." reads as if it were itself.
+        """
+        if not isinstance(source, URIRef):
+            return ""
+        title = self.labels.label(film)
+        if not title or self.labels.label(source) != title:
+            return ""
+        kinds = (self.labels.label(kind) for kind in self.graph.objects(source, INSTANCE_OF))
+        kind = next((_SOURCE_KINDS[k] for k in kinds if k in _SOURCE_KINDS), None)
+        if kind is None:
+            return f"{self._shown(film)} is based on {title}, which has the same name."
+        return f"{self._shown(film)} is based on the {kind} of the same name."
+
+    def _works_named_by(self, question: ParsedQuestion) -> list[URIRef]:
+        """
+        The works (not people) named by words of the question that take in all the
+        left-over words, when they are written as a name: "Star Wars" in "Did George
+        direct Star Wars?", where "star" was also read as a relation word.
+        """
+        left_over = set(question.left_over_words)
+        words = normalize(question.text).split()
+        if not left_over or not left_over <= set(words):
+            return []
+        spans = sorted(
+            ((i, j) for i in range(len(words)) for j in range(i + 1, len(words) + 1)),
+            key=lambda span: span[0] - span[1],
+        )
+        for i, j in spans:
+            if not left_over <= set(words[i:j]):
+                continue
+            works = [
+                entity
+                for entity in self.labels.entities(" ".join(words[i:j]))
+                if (entity, INSTANCE_OF, HUMAN) not in self.graph
+            ]
+            pattern = r"\b" + r"\W+".join(re.escape(word) for word in words[i:j]) + r"\b"
+            written = re.search(pattern, question.text, re.IGNORECASE)
+            if works and written is not None and written.group()[:1].isupper():
+                return works
+        return []
 
     def _answer_named_by(
         self, words: tuple[str, ...], terms: list[URIRef | Literal]
     ) -> URIRef | None:
+        """The answer whose label has all ``words`` as whole words, the closest one first."""
         if not words:
             return None
+        matches = []
         for term in terms:
             label = self.labels.label(term) if isinstance(term, URIRef) else None
-            if label and set(words) <= set(normalize(label).split()):
-                return term
-        return None
+            tokens = normalize(label).split() if label else []
+            if tokens and set(words) <= set(tokens):
+                matches.append((len(tokens), str(term), term))
+        return min(matches)[2] if matches else None
 
     def _worded(
         self, question: ParsedQuestion, text: str, answers: list[str], template: str
@@ -237,15 +499,18 @@ class FactualHandler:
         ordering = comparison.ordering
         keyed, missing = [], []
         for mention in comparison.mentions:
-            values = ((self._value_of(entity, ordering), entity) for entity in mention.candidates)
+            # Films only, when the name has any: "Star Wars" is also a video game of 1983.
+            films = [entity for entity in mention.candidates if self.is_film(entity)]
+            values = (
+                (self._value_of(entity, ordering), entity) for entity in films or mention.candidates
+            )
             found = next(((value, entity) for value, entity in values if value is not None), None)
             if found is not None:
                 keyed.append(found)
                 continue
-            film = next((entity for entity in mention.candidates if self.is_film(entity)), None)
-            if not ordering.numeric or film is None:
+            if not films:
                 return None
-            missing.append(film)
+            missing.append(films[0])
         if missing:
             return self._no_value(ordering, missing, self.natural(graded))
         best = (
@@ -263,9 +528,14 @@ class FactualHandler:
             for value, entity in keyed
         )
         if len(winners) > 1:
-            return f"{join_answers(self._plain_all(winners))} are tied ({details})."
+            sentence = f"{join_answers(self._plain_all(winners))} are tied ({details})."
+            return f"No, {sentence}" if comparison.claim else sentence
         sentence = _COMPARISON_SENTENCES[ordering.predicate, ordering.descending]
-        return f"{sentence.format(winner=self._plain(winners[0]))} ({details})."
+        sentence = f"{sentence.format(winner=self._plain(winners[0]))} ({details})."
+        if comparison.claim:
+            # The first name was claimed to win: "Is Avatar newer than Titanic?"
+            return f"{'Yes' if winners[0] == keyed[0][1] else 'No'}, {sentence}"
+        return sentence
 
     def answer_yes_no(self, question: YesNoQuestion, graded: bool = False) -> str | None:
         """
@@ -278,74 +548,101 @@ class FactualHandler:
         taken for the film Up. When nothing fits, the result is None and the message
         is read as an ordinary question instead.
         """
-        name = self._plain if self.natural(graded) else self.render
-        names = self._plain_all if self.natural(graded) else self._render_all
+        natural = self.natural(graded)
+        name = self._plain if natural else self.render
         subject, other = question.subject, question.object
         if other is None:
-            return self._has_relation(subject, question.predicates, name, names)
+            return self._has_relation(subject, question.predicates, natural)
         for a in subject.candidates:
             for b in other.candidates:
-                for first, second in ((a, b), (b, a)):
-                    predicates = question.predicates or tuple(self.graph.predicates(first, second))
-                    for predicate in predicates:
-                        if (first, predicate, second) in self.graph:
-                            return YES_TEMPLATE.format(
-                                value=name(second),
-                                relation=self._relation_name(predicate),
-                                entity=name(first),
-                            )
+                links = [
+                    (first, predicate, second)
+                    for first, second in ((a, b), (b, a))
+                    for predicate in (
+                        question.predicates or tuple(self.graph.predicates(first, second))
+                    )
+                    if (first, predicate, second) in self.graph
+                ]
+                if links:
+                    first, predicate, second = min(links, key=_link_rank)
+                    return self._yes(predicate, second, first, natural)
         a, b = subject.candidates[0], other.candidates[0]
         if not question.predicates:
             return NO_LINK_TEMPLATE.format(entity=name(a), value=name(b))
+        written = {a: subject.text, b: other.text}
         # The name that has the relation is the one the question is about.
         for first, second in ((a, b), (b, a)):
             for predicate in question.predicates:
                 actual = self._labelled(self.graph.objects(first, predicate))
                 if actual and self._same_kind(second, actual):
-                    return NO_WITH_ACTUAL_TEMPLATE.format(
-                        value=name(second),
-                        relation=self._relation_name(predicate),
-                        entity=name(first),
-                        actual=join_answers(names(actual)),
-                    )
+                    # "Did Ridley direct Alien?": "Ridley" was linked to Daisy Ridley, but
+                    # the user's word is a word of the actual director's name.
+                    named = self._answer_named_by(_name_words(written[second]), actual)
+                    if named is not None:
+                        return self._yes(predicate, named, first, natural)
+                    return self._no_with_actual(predicate, second, first, actual, natural)
         if self.is_film(a) and self.is_film(b):
             return None
         if self.is_film(a) or self.is_film(b):
             # Neither ordering has a value: the film has no (labelled) value at all.
             film = a if self.is_film(a) else b
             return HAS_NOT_TEMPLATE.format(
-                relation=self._relation_name(question.predicates[0]), entity=name(film)
+                relation=self._relation_name(question.predicates[0], natural), entity=name(film)
             )
         return NO_TEMPLATE.format(
-            value=name(b), relation=self._relation_name(question.predicates[0]), entity=name(a)
+            value=name(b),
+            relation=self._relation_name(question.predicates[0], natural),
+            entity=name(a),
         )
 
-    def _has_relation(self, subject, predicates: tuple[URIRef, ...], name, names) -> str:
+    def _has_relation(self, subject, predicates: tuple[URIRef, ...], natural: bool) -> str:
         """ "Has Interstellar won an award?": whether the entity has any value for the relation."""
+        name = self._plain if natural else self.render
+        names = self._plain_all if natural else self._render_all
         for entity in subject.candidates:
             for predicate in predicates:
                 actual = self._labelled(self.graph.objects(entity, predicate))
-                if actual:
-                    return HAS_TEMPLATE.format(
-                        relation=self._relation_name(predicate),
-                        entity=name(entity),
-                        actual=join_answers(names(actual)),
-                    )
+                if not actual:
+                    continue
+                if natural:
+                    single = self._plain(actual[0]) if len(actual) == 1 else ""
+                    listed = join_answers(names(actual))
+                    sentence = tail_sentence(predicate, self._shown(entity), listed, single)
+                    if sentence:
+                        return f"Yes, {sentence}"
+                return HAS_TEMPLATE.format(
+                    relation=self._relation_name(predicate, natural),
+                    entity=name(entity),
+                    actual=join_answers(names(actual)),
+                )
         return HAS_NOT_TEMPLATE.format(
-            relation=self._relation_name(predicates[0]), entity=name(subject.candidates[0])
+            relation=self._relation_name(predicates[0], natural),
+            entity=name(subject.candidates[0]),
         )
 
     def _same_kind(self, value: URIRef, actual: list[URIRef | Literal]) -> bool:
         """Whether ``value`` could be one of ``actual``: both films, or both not films."""
         return self.is_film(value) == any(self.is_film(term) for term in actual)
 
-    def _relation_name(self, predicate: URIRef) -> str:
-        return self.labels.label(predicate) or predicate.rsplit("/", 1)[-1]
+    def _relation_name(self, predicate: URIRef, natural: bool = False) -> str:
+        """
+        The relation as a sentence names it: the graph's label, or a readable name.
+
+        Answers for a person prefer the readable names ("release date" for "publication
+        date"); a predicate without a label in the graph gets one in any case (P569).
+        """
+        readable = RELATION_NAMES.get(predicate)
+        label = self.labels.label(predicate)
+        if natural:
+            return readable or label or predicate.rsplit("/", 1)[-1]
+        return label or readable or predicate.rsplit("/", 1)[-1]
 
     def _no_value(
         self, ordering: Ordering, terms: list[URIRef | Literal], natural: bool = False
     ) -> str:
-        value = _VALUE_NAMES.get(ordering.predicate) or self._relation_name(ordering.predicate)
+        value = _VALUE_NAMES.get(ordering.predicate) or self._relation_name(
+            ordering.predicate, natural
+        )
         names = self._plain_all(terms) if natural else self._render_all(terms)
         return NO_VALUE_TEMPLATE.format(value=value, names=join_answers(names))
 
@@ -359,7 +656,7 @@ class FactualHandler:
         if question.entity is None:
             return NO_SELECTION_TEMPLATE.format(conditions=" and ".join(_conditions(question)))
         entity = self.labels.label(question.entity) or question.mention
-        relation = self.labels.label(question.predicate) or question.predicate.rsplit("/", 1)[-1]
+        relation = self._relation_name(question.predicate, self.natural(question.graded))
         if question.filters or question.year is not None or question.thresholds:
             # The filters may have removed every answer the graph has.
             unfiltered = len(self._candidates(question))
@@ -610,12 +907,35 @@ class FactualHandler:
         return f"{label} ({identifier})" if label else identifier
 
     def _display_names(self, terms: list[URIRef | Literal]) -> list[str]:
-        """Answers as a person reads them: labels without the QID, values as rendered."""
-        names = {
+        """Answers as a person reads them: labels without the QID, the best known first."""
+        names = [
             display_literal(term) if isinstance(term, Literal) else self.labels.label(term)
-            for term in terms
-        }
-        return sorted((name for name in names if name), key=str.casefold)
+            for term in self._by_prominence(terms)
+        ]
+        return list(dict.fromkeys(name for name in names if name))
+
+    def _by_prominence(self, terms: list[URIRef | Literal]) -> list[URIRef | Literal]:
+        """
+        The best known first: people with the most acting credits, then entities with
+        the most statements about and pointing to them.
+
+        The cast of Forrest Gump starts with Tom Hanks, not with an extra whose name
+        comes first in the alphabet. Acting credits come first because cameos and
+        archive footage give people many statements of other kinds: counted by
+        statements, The Avengers started with Stan Lee and Forrest Gump had John Lennon
+        second. Values and ties keep their alphabetical order.
+        """
+
+        def key(term: URIRef | Literal) -> tuple[int, int, str]:
+            if isinstance(term, Literal):
+                return 0, 0, render_literal(term).casefold()
+            roles = sum(1 for _ in self.graph.subjects(CAST_MEMBER, term))
+            statements = sum(1 for _ in self.graph.predicate_objects(term)) + sum(
+                1 for _ in self.graph.subject_predicates(term)
+            )
+            return -roles, -statements, (self.labels.label(term) or "").casefold()
+
+        return sorted(set(terms), key=key)
 
     def _plain(self, term: URIRef | Literal) -> str:
         """A name as a person reads it: the label without the QID."""
@@ -624,10 +944,16 @@ class FactualHandler:
         return self.labels.label(term) or term.rsplit("/", 1)[-1]
 
     def _plain_all(self, terms: list[URIRef | Literal]) -> list[str]:
-        names = sorted({self._plain(term) for term in terms}, key=str.casefold)
-        if len(names) > MAX_ANSWERS:
-            hidden = len(names) - MAX_ANSWERS
-            names = names[:MAX_ANSWERS] + [f"{hidden} more"]
+        """
+        Answers for a person, the best known first; a long list is cut with a count.
+
+        Up to MAX_LISTED names are given in full; a longer list names the first
+        LISTED_BEFORE_COUNT and counts the others ("and 111 others").
+        """
+        names = list(dict.fromkeys(self._plain(term) for term in self._by_prominence(terms)))
+        if len(names) > MAX_LISTED:
+            hidden = len(names) - LISTED_BEFORE_COUNT
+            names = names[:LISTED_BEFORE_COUNT] + [f"{hidden} others"]
         return names
 
     def _render_all(self, terms: list[URIRef | Literal]) -> list[str]:
@@ -636,6 +962,32 @@ class FactualHandler:
             hidden = len(names) - MAX_ANSWERS
             names = names[:MAX_ANSWERS] + [f"{hidden} more"]
         return names
+
+
+def _link_rank(link: tuple[URIRef, URIRef, URIRef]) -> int:
+    """The rank of a found link among LINK_PREFERENCE; any other link comes last."""
+    _, predicate, _ = link
+    return (
+        LINK_PREFERENCE.index(predicate) if predicate in LINK_PREFERENCE else len(LINK_PREFERENCE)
+    )
+
+
+def _name_words(text: str) -> tuple[str, ...]:
+    """The normalized words of a name as the user wrote it, without articles."""
+    return tuple(word for word in normalize(text).split() if word not in ("the", "a", "an"))
+
+
+def _replace_once(text: str, old: str, new: str) -> str:
+    """
+    Replace the first occurrence of ``old`` in ``text``, ignoring case.
+
+    Quotes around it go too, so that a year added to a title stays outside them
+    ("'Drive'" becomes "Drive (2011)", not "'Drive (2011)'").
+    """
+    found = re.search(rf"[\"'‘“]{re.escape(old)}[\"'’”]", text, re.IGNORECASE) or re.search(
+        re.escape(old), text, re.IGNORECASE
+    )
+    return text if found is None else text[: found.start()] + new + text[found.end() :]
 
 
 def _comparison_value(value: float | str, ordering: Ordering) -> str:
@@ -672,6 +1024,12 @@ def display_literal(literal: Literal) -> str:
     text = render_literal(literal)
     if literal.datatype in (XSD.date, XSD.dateTime) and text.endswith("-01-01"):
         return text[:4]
+    if literal.datatype in (XSD.float, XSD.double, XSD.decimal, XSD.integer) and text.isdigit():
+        # Amounts such as a box office are easier to read with separators.
+        return f"{int(text):,}" if len(text) > 4 else text
+    if literal.datatype is None and _TAG_WORDS.fullmatch(text):
+        # User tags join their words with underscores: "alternate_reality".
+        return text.replace("_", " ")
     return text
 
 

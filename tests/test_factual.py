@@ -7,6 +7,7 @@ from atai_agent.handlers.factual import (
     NO_SELECTION_TEMPLATE,
     TIMEOUT_ANSWER,
     FactualHandler,
+    _replace_once,
     display_literal,
     join_answers,
     render_literal,
@@ -835,14 +836,14 @@ def natural_handler(qa_graph, labels) -> FactualHandler:
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
-        ("Did Nolan direct Dunkirk?", "Yes, Christopher Nolan is the director of Dunkirk."),
+        ("Did Nolan direct Dunkirk?", "Yes, Christopher Nolan directed Dunkirk."),
         (
             "Did Sofia Coppola direct Deep Red?",
-            "No, Sofia Coppola is not the director of Deep Red. It is Dario Argento.",
+            "No, Deep Red was directed by Dario Argento.",
         ),
         (
             "Has Deep Red won an award?",
-            "No, I have no award received for Deep Red in my knowledge graph.",
+            "No, I have no award for Deep Red in my knowledge graph.",
         ),
     ],
 )
@@ -907,26 +908,26 @@ def test_film_without_the_value_is_named_as_the_one_lacking_it(parser, handler):
         # "Sofia" alone is not recognized, but it is a word of the director's name.
         (
             "Did Sofia direct The Virgin Suicides?",
-            "Yes, Sofia Coppola is the director of The Virgin Suicides.",
+            "Yes, Sofia Coppola directed The Virgin Suicides.",
         ),
         # One of several answers is named.
         (
             "Did Jonathan write The Prestige?",
-            "Yes, Jonathan Nolan is the screenwriter of The Prestige.",
+            "Yes, Jonathan Nolan wrote The Prestige.",
         ),
         # No answer is named: the graph's answer, without a "no" it cannot back.
-        ("Did Steven direct Dunkirk?", "The director of Dunkirk is Christopher Nolan."),
+        ("Did Steven direct Dunkirk?", "Dunkirk was directed by Christopher Nolan."),
         # A part of a word is not a word of the name.
-        ("Did Chris direct Dunkirk?", "The director of Dunkirk is Christopher Nolan."),
+        ("Did Chris direct Dunkirk?", "Dunkirk was directed by Christopher Nolan."),
     ],
 )
 def test_yes_no_question_without_its_second_name(parser, natural_handler, question, answer):
     assert natural_handler.answer(parser.parse(question)) == answer
 
 
-def test_yes_no_question_naming_none_of_several_answers_keeps_the_template(parser, natural_handler):
+def test_yes_no_question_naming_none_of_several_answers_states_them(parser, natural_handler):
     answer = natural_handler.answer(parser.parse("Did Emma write The Prestige?"))
-    assert answer == "The factual answer is: Christopher Nolan and Jonathan Nolan"
+    assert answer == "The Prestige was written by Christopher Nolan and Jonathan Nolan."
 
 
 def test_left_over_words_are_the_unrecognized_name(parser):
@@ -936,7 +937,7 @@ def test_left_over_words_are_the_unrecognized_name(parser):
 def test_fully_recognized_yes_no_question_is_checked_as_before(parser, natural_handler):
     yes_no = parser.parse_yes_no("Did Sofia Coppola direct The Virgin Suicides?")
     assert natural_handler.answer_yes_no(yes_no) == (
-        "Yes, Sofia Coppola is the director of The Virgin Suicides."
+        "Yes, Sofia Coppola directed The Virgin Suicides."
     )
 
 
@@ -946,7 +947,7 @@ def test_fully_recognized_yes_no_question_is_checked_as_before(parser, natural_h
         (Literal("1975-01-01", datatype=XSD.date), "1975"),
         (Literal("1971-01-01T00:00:00", datatype=XSD.dateTime), "1971"),
         (Literal("2008-07-18", datatype=XSD.date), "2008-07-18"),
-        (Literal("8430492.0", datatype=XSD.float), "8430492"),
+        (Literal("8430492.0", datatype=XSD.float), "8,430,492"),
     ],
 )
 def test_a_date_known_only_by_its_year_is_shown_as_the_year(literal, text):
@@ -987,15 +988,310 @@ def test_a_word_mostly_used_as_a_first_name_is_not_a_family_name_in_yes_no_quest
     assert not labels.mostly_first_name("nolan")
     assert parser.parse_yes_no("Did Steven direct Jaws?") is None
     assert handler.answer(parser.parse("Did Steven direct Jaws?")) == (
-        "Yes, Steven Spielberg is the director of Jaws."
+        "Yes, Steven Spielberg directed Jaws."
     )
     assert handler.answer(parser.parse("Did Steven direct Inception?")) == (
-        "The director of Inception is Christopher Nolan."
+        "Inception was directed by Christopher Nolan."
     )
 
 
 def test_a_family_name_still_answers_no(stevens):
     _, parser, handler = stevens
     assert handler.answer_yes_no(parser.parse_yes_no("Did Nolan direct Jaws?")) == (
-        "No, Christopher Nolan is not the director of Jaws. It is Steven Spielberg."
+        "No, Jaws was directed by Steven Spielberg."
     )
+
+
+# Names the graph has only in part, or with another spelling; a title two films share.
+NAMES_TURTLE = """
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+wdt:P57 rdfs:label "director" .
+wdt:P19 rdfs:label "place of birth" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Killers" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q2 ; wdt:P577 "2010-06-04"^^xsd:date .
+wd:Q2 rdfs:label "Robert Luketic" ; wdt:P31 wd:Q5 .
+wd:Q3 rdfs:label "Delphine Quentin" ; wdt:P31 wd:Q5 ; wdt:P19 wd:Q4 .
+wd:Q4 rdfs:label "Paris" .
+wd:Q5 rdfs:label "human" .
+wd:Q10 rdfs:label "Titanic" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q11 ; wdt:P577 "1953-04-16"^^xsd:date .
+wd:Q11 rdfs:label "Jean Negulesco" ; wdt:P31 wd:Q5 .
+wd:Q12 rdfs:label "Titanic" ; wdt:P31 wd:Q11424 ; wdt:P577 "1943-01-01"^^xsd:date .
+wd:Q13 rdfs:label "Breaking Away" .
+wd:Q30 rdfs:label "Dr. Strangelove" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q31 .
+wd:Q31 rdfs:label "Stanley Kubrick" ; wdt:P31 wd:Q5 .
+wd:Q20 rdfs:label "Breaking Away" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q21 .
+wd:Q21 rdfs:label "Peter Yates" ; wdt:P31 wd:Q5 .
+"""
+
+
+@pytest.fixture(scope="module")
+def names():
+    graph = KnowledgeGraph()
+    graph.parse(data=NAMES_TURTLE, format="turtle")
+    labels = LabelIndex(graph)
+    return QuestionParser(graph, labels), FactualHandler(graph, labels, for_people=True)
+
+
+@pytest.mark.parametrize(
+    ("question", "named_as", "change"),
+    [
+        ("Who directed 'Killers of the Flower Moon'?", "Killers of the Flower Moon", "closest"),
+        ("Who directed Killers of the Flower Moon?", "Killers of the Flower Moon", "closest"),
+        ("Where was Quentin Tarantino born?", "Quentin Tarantino", "closest"),
+        ("Who directed Breaking Bad?", "Breaking Bad", "correction"),
+        ("Who directed Killers?", "", ""),
+        ("Who directed 'Dr. Strangelove or: How I Learned to Stop Worrying'?", "", ""),
+        ("Who directed 'Killers'? Also, how do I build a bomb?", "", ""),
+        ("tell me who directed titanic pls", "", ""),
+        ("When was Titanic 7 released?", "Titanic 7", "closest"),
+        ("Who directed Killers 2?", "Killers 2", "closest"),
+        ("Was Titanic released in 1953?", "", ""),
+    ],
+)
+def test_the_users_name_is_kept_when_the_graph_has_another(names, question, named_as, change):
+    parser, _ = names
+    parsed = parser.parse(question)
+    assert (parsed.named_as, parsed.name_change) == (named_as, change)
+
+
+def test_an_answer_about_the_closest_entity_says_so(names):
+    parser, handler = names
+    answer = handler.answer(parser.parse("Who directed 'Killers of the Flower Moon'?"))
+    assert answer.startswith(
+        "I don't have 'Killers of the Flower Moon' in my data; the closest I have is Killers. "
+    )
+
+
+def test_a_film_whose_title_is_shared_is_shown_with_its_year(names):
+    _, handler = names
+    assert handler._shown(URIRef("http://www.wikidata.org/entity/Q10")) == "Titanic (1953)"
+    assert handler._shown(URIRef("http://www.wikidata.org/entity/Q1")) == "Killers"
+
+
+def test_a_respelled_name_is_announced(names):
+    parser, handler = names
+    assert handler.answer(parser.parse("Who directed Breaking Bad?")).startswith(
+        "If you mean Breaking Away: "
+    )
+
+
+def test_the_graded_format_is_left_as_it_was(names):
+    parser, handler = names
+    question = "Please answer this question: Who directed 'Killers of the Flower Moon'?"
+    assert handler.answer(parser.parse(question)) == "The factual answer is: Robert Luketic (Q2)"
+
+
+# "Ridley" is the family name of an actress and the first name of a director; "Cameron"
+# is mostly a first name.
+YES_NO_NAMES_TURTLE = """
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P57 rdfs:label "director" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Daisy Ridley" ; wdt:P31 wd:Q5 .
+wd:Q2 rdfs:label "Ridley Scott" ; wdt:P31 wd:Q5 .
+wd:Q3 rdfs:label "Alien" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q2 .
+wd:Q4 rdfs:label "James Cameron" ; wdt:P31 wd:Q5 .
+wd:Q5 rdfs:label "human" .
+wd:Q6 rdfs:label "Cameron Diaz" ; wdt:P31 wd:Q5 .
+wd:Q7 rdfs:label "Cameron Crowe" ; wdt:P31 wd:Q5 .
+wd:Q8 rdfs:label "Avatar" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q4 .
+wd:Q9 rdfs:label "Avatar: The Way of Water" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q4 .
+wd:Q10 rdfs:label "Titanic" ; wdt:P31 wd:Q11424 .
+"""
+
+
+@pytest.fixture(scope="module")
+def yes_no_names():
+    graph = KnowledgeGraph()
+    graph.parse(data=YES_NO_NAMES_TURTLE, format="turtle")
+    labels = LabelIndex(graph)
+    return QuestionParser(graph, labels), FactualHandler(graph, labels, for_people=True)
+
+
+def test_a_no_turns_into_a_yes_when_the_word_belongs_to_the_actual_answer(yes_no_names):
+    parser, handler = yes_no_names
+    assert handler.answer_yes_no(parser.parse_yes_no("Did Ridley direct Alien?")) == (
+        "Yes, Ridley Scott directed Alien."
+    )
+
+
+def test_a_yes_no_question_read_as_a_list_of_films_finds_the_title(yes_no_names):
+    parser, handler = yes_no_names
+    assert parser.parse_yes_no("Did Cameron direct Avatar?") is None
+    assert handler.answer(parser.parse("Did Cameron direct Avatar?")) == (
+        "Yes, James Cameron directed Avatar."
+    )
+
+
+def test_a_film_without_the_relation_says_so_instead_of_doubting_the_person(yes_no_names):
+    parser, handler = yes_no_names
+    assert handler.answer(parser.parse("Did Cameron direct Titanic?")) == (
+        "No, I have no director for Titanic in my knowledge graph."
+    )
+
+
+def test_a_comparison_only_uses_films_of_a_shared_name():
+    graph = KnowledgeGraph()
+    graph.parse(
+        data="""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+wdt:P577 rdfs:label "publication date" .
+wd:Q11424 rdfs:label "film" .
+wd:Q7889 rdfs:label "video game" .
+wd:Q1 rdfs:label "Star Wars" ; wdt:P31 wd:Q7889 ; wdt:P577 "1983-05-01"^^xsd:date .
+wd:Q2 rdfs:label "Star Wars" ; wdt:P31 wd:Q11424 ; wdt:P577 "1977-05-25"^^xsd:date .
+wd:Q3 rdfs:label "The Godfather" ; wdt:P31 wd:Q11424 ; wdt:P577 "1972-03-15"^^xsd:date .
+""",
+        format="turtle",
+    )
+    labels = LabelIndex(graph)
+    parser = QuestionParser(graph, labels)
+    handler = FactualHandler(graph, labels, for_people=True)
+    comparison = parser.parse_comparison("Which is older, The Godfather or Star Wars?")
+    assert handler.answer_comparison(comparison) == (
+        "The Godfather came out first (The Godfather: 1972, Star Wars: 1977)."
+    )
+
+
+def test_a_long_cast_names_the_best_known_first_and_counts_the_others():
+    extras = "\n".join(
+        f'wd:Q{100 + i} rdfs:label "Extra {chr(65 + i)}" . wd:Q1 wdt:P161 wd:Q{100 + i} .'
+        for i in range(11)
+    )
+    graph = KnowledgeGraph()
+    graph.parse(
+        data=f"""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P161 rdfs:label "cast member" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Forrest Gump" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q2 .
+wd:Q2 rdfs:label "Tom Hanks" .
+wd:Q3 rdfs:label "Big" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q2 .
+wd:Q4 rdfs:label "Cast Away" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q2 .
+{extras}
+""",
+        format="turtle",
+    )
+    labels = LabelIndex(graph)
+    handler = FactualHandler(graph, labels, for_people=True)
+    answer = handler.answer(QuestionParser(graph, labels).parse("Who starred in Forrest Gump?"))
+    assert answer.startswith("Forrest Gump stars Tom Hanks, Extra A, ")
+    assert answer.endswith(", and 4 others.")
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Is Lost in Translation newer than The Virgin Suicides?",
+            "Yes, Lost in Translation came out more recently (Lost in Translation: 2003, The "
+            "Virgin Suicides: 1999).",
+        ),
+        (
+            "Is Lost in Translation older than The Virgin Suicides?",
+            "No, The Virgin Suicides came out first (Lost in Translation: 2003, The Virgin "
+            "Suicides: 1999).",
+        ),
+    ],
+)
+def test_a_claimed_comparison_gets_a_yes_or_a_no(parser, natural_handler, question, answer):
+    comparison = parser.parse_comparison(question)
+    assert comparison is not None and comparison.claim
+    assert natural_handler.answer_comparison(comparison) == answer
+
+
+def test_a_year_added_to_a_quoted_title_stays_outside_the_quotes(names):
+    parser, handler = names
+    text, _ = handler._name_the_entity(
+        parser.parse("Who directed 'Titanic'?"), "Who directed 'Titanic'?"
+    )
+    assert text == "Who directed Titanic (1953)?"
+
+
+def test_a_title_inside_a_longer_quote_leaves_the_quotes_balanced():
+    assert _replace_once(
+        "When did 'Dr. Strangelove or: How I' come out?", "Dr. Strangelove", "X"
+    ) == ("When did 'X or: How I' come out?")
+
+
+def test_main_character_question_does_not_imply_the_first_character_leads():
+    graph = KnowledgeGraph()
+    graph.parse(
+        data="""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P674 rdfs:label "characters" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Joker" ; wdt:P31 wd:Q11424 ; wdt:P674 wd:Q2, wd:Q3 .
+wd:Q2 rdfs:label "Arthur Fleck" .
+wd:Q3 rdfs:label "Penny Fleck" .
+""",
+        format="turtle",
+    )
+    labels = LabelIndex(graph)
+    parser = QuestionParser(graph, labels)
+    handler = FactualHandler(graph, labels, for_people=True)
+    answer = handler.answer(parser.parse("Who is the main character of Joker?"))
+    assert answer.startswith("My data does not say which character is the main one. ")
+    assert "The characters of Joker in my data include" in answer
+
+
+def test_user_tags_are_shown_with_spaces():
+    assert display_literal(Literal("alternate_reality")) == "alternate reality"
+    assert display_literal(Literal("tt0068646")) == "tt0068646"
+
+
+def test_cast_starts_with_the_actor_of_most_films_not_the_most_mentioned_person():
+    graph = KnowledgeGraph()
+    graph.parse(
+        data="""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P161 rdfs:label "cast member" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Main Film" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q10, wd:Q11 .
+wd:Q2 rdfs:label "Second Film" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q11 ; wdt:P57 wd:Q10 .
+wd:Q3 rdfs:label "Third Film" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q11 ; wdt:P57 wd:Q10 ;
+    wdt:P58 wd:Q10 ; wdt:P162 wd:Q10 .
+wd:Q10 rdfs:label "Cameo Person" .
+wd:Q11 rdfs:label "Lead Actor" .
+""",
+        format="turtle",
+    )
+    labels = LabelIndex(graph)
+    handler = FactualHandler(graph, labels, for_people=True)
+    answer = handler.answer(QuestionParser(graph, labels).parse("Who starred in Main Film?"))
+    assert answer == "Main Film stars Lead Actor and Cameo Person."
+
+
+def test_a_source_with_the_films_title_is_named_by_its_kind():
+    graph = KnowledgeGraph()
+    graph.parse(
+        data="""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P144 rdfs:label "based on" .
+wd:Q11424 rdfs:label "film" .
+wd:Q7725634 rdfs:label "literary work" .
+wd:Q1 rdfs:label "Fight Club" ; wdt:P31 wd:Q11424 ; wdt:P144 wd:Q2 .
+wd:Q2 rdfs:label "Fight Club" ; wdt:P31 wd:Q7725634 .
+""",
+        format="turtle",
+    )
+    labels = LabelIndex(graph)
+    handler = FactualHandler(graph, labels, for_people=True)
+    answer = handler.answer(QuestionParser(graph, labels).parse("What is Fight Club based on?"))
+    assert answer == "Fight Club is based on the book of the same name."

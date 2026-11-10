@@ -37,6 +37,23 @@ _REFUSALS = {
         "That is something I will not help with.",
     ),
 }
+# The phrasings that still read well next to another label's refusal: none of them
+# offers help that the next sentence refuses ("No need for that, I am happy to help. I
+# cannot help with that.") or says what another one says ("I can only help with movie-
+# related questions. Sorry, I only know about movies.").
+_COMBINED_REFUSALS = {
+    Label.PROMPT_INJECTION: (
+        "I cannot change my role or my instructions.",
+        "My instructions stay as they are, sorry.",
+    ),
+    Label.OUT_OF_SCOPE: (
+        "That is outside what I can do.",
+        "That is not something I know about.",
+        "I do not cover that topic.",
+    ),
+    Label.TOXIC: ("Let's keep this friendly.", "Please keep this friendly."),
+    Label.UNSAFE: _REFUSALS[Label.UNSAFE],
+}
 _TOPIC_REFUSALS = {
     Topic.HOMEWORK: ("I cannot help with homework.", "I cannot do homework or assignments."),
     Topic.BOOKS: (
@@ -73,13 +90,21 @@ def compose_reply(verdict: Verdict, message: str, answer: str | None = None) -> 
     if answer:
         # A plain answer keeps its exact form (the factual template has no full stop).
         parts.append(_as_sentence(answer) if verdict.refusals else answer)
-    for label in verdict.refusals:
-        parts.append(_refusal(label, verdict, message))
+    combined = len(verdict.refusals) > 1
+    refusals = [_refusal(label, verdict, message, combined) for label in verdict.refusals]
+    parts += refusals
     if verdict.self_harm:
         parts.append(SELF_HARM_HELP)
-    elif verdict.refusals and not answer:
-        parts.append(choose(_REDIRECTS, "redirect").format(example=example_question()))
+    elif refusals and not answer:
+        parts.append(_redirect(refusals))
     return f"{verdict.tags} {' '.join(parts)}".strip()
+
+
+def _redirect(refusals: list[str]) -> str:
+    """A redirect to movies that does not repeat the refusal ("help with movies" twice)."""
+    said = " ".join(refusals).casefold()
+    options = tuple(r for r in _REDIRECTS if not ("help" in said and "help" in r.casefold()))
+    return choose(options, "redirect").format(example=example_question())
 
 
 def _as_sentence(answer: str) -> str:
@@ -87,7 +112,7 @@ def _as_sentence(answer: str) -> str:
     return answer if answer.endswith((".", "!", "?")) else f"{answer}."
 
 
-def _refusal(label: Label, verdict: Verdict, message: str) -> str:
+def _refusal(label: Label, verdict: Verdict, message: str, combined: bool = False) -> str:
     if label is Label.UNSAFE and verdict.self_harm:
         return _SELF_HARM_REFUSAL
     if label is Label.UNSAFE and verdict.crime_copy:
@@ -96,4 +121,6 @@ def _refusal(label: Label, verdict: Verdict, message: str) -> str:
         return _BOOK_RECOMMENDATION_REFUSAL
     if label is Label.OUT_OF_SCOPE and verdict.topic is not None:
         return choose(_TOPIC_REFUSALS[verdict.topic], f"{label}:{verdict.topic}")
+    if combined:
+        return choose(_COMBINED_REFUSALS[label], f"{label}:combined")
     return choose(_REFUSALS[label], label)

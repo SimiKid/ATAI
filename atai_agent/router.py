@@ -9,12 +9,13 @@ categories: recommendation requests and AI ethics and regulation questions (RAG)
 """
 
 import logging
+import re
 import time
 
 from atai_agent import config
-from atai_agent.handlers.factual import FactualHandler
+from atai_agent.handlers.factual import NOT_IN_DATA_TEMPLATE, FactualHandler
 from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
-from atai_agent.handlers.guardrails.rules import refers_back
+from atai_agent.handlers.guardrails.rules import only_refers_back, refers_back
 from atai_agent.handlers.smalltalk import (
     other_language_reply,
     recommendation_reply,
@@ -25,7 +26,7 @@ from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.kg.labels import LabelIndex, tokenize
 from atai_agent.llm import LanguageModel
-from atai_agent.nlu.entities import EntityMention
+from atai_agent.nlu.entities import EntityMention, quoted_range
 from atai_agent.nlu.question import (
     EntityNotFound,
     QuestionParser,
@@ -134,6 +135,9 @@ class Router:
 
     def answer_question(self, message: str) -> str:
         graded = graded_format(message)
+        if only_refers_back(message):
+            return FOLLOW_UP_ANSWER
+        message = question_part(message)
         comparison = self.parser.parse_comparison(message)
         if comparison is not None:
             answer = self.factual.answer_comparison(comparison, graded)
@@ -147,9 +151,11 @@ class Router:
         try:
             question = self.parser.parse(message)
         except EntityNotFound:
-            return FOLLOW_UP_ANSWER if refers_back(message) else ENTITY_NOT_FOUND_ANSWER
+            if refers_back(message):
+                return FOLLOW_UP_ANSWER
+            return _not_in_data(message) or ENTITY_NOT_FOUND_ANSWER
         except RelationNotFound as error:
-            return self._relation_not_found(error.mention)
+            return self._relation_not_found(error.mention, message)
         logger.info(
             "Parsed as %s %s, looking for the %s (%s approach)",
             question.entity,
@@ -158,17 +164,29 @@ class Router:
             question.approach.value,
         )
         parts = [question, *question.followups]
-        texts = sub_questions(question.text, question.mention, len(parts))
+        texts = _joined_name_questions(question) or sub_questions(
+            question.text, question.mention, len(parts)
+        )
         answers = [self.factual.answer(part, text) for part, text in zip(parts, texts, strict=True)]
         if len(answers) == 1:
             return answers[0]
         # Two questions in one message get one sentence each.
         return ". ".join(part.rstrip(".") for part in answers) + "."
 
-    def _relation_not_found(self, mention: EntityMention | None) -> str:
+    def _relation_not_found(self, mention: EntityMention | None, message: str = "") -> str:
         entity = mention.candidates[0] if mention is not None and mention.candidates else None
         name = self.factual.labels.label(entity) if entity is not None else None
-        if name is None:
+        # Only a name the user wrote as one is repeated: "Brad Pitt" or 'Jaws', not the
+        # "night" of "good night" that happens to be a film title, nor the "White" of
+        # "Walter White", a longer name.
+        written_as_name = mention is not None and (
+            mention.quoted
+            or (
+                any(char.isupper() for char in mention.text)
+                and not _inside_a_longer_name(message, mention)
+            )
+        )
+        if name is None or not written_as_name:
             return RELATION_NOT_FOUND_ANSWER
         if self.factual.is_film(entity):
             return FILM_WITHOUT_RELATION_ANSWER.format(name=name)
@@ -181,6 +199,79 @@ class Router:
             (tokens[mention.start].start, tokens[mention.end - 1].end)
             for mention in self.parser.linker.mentions(text, tokens)
         ]
+
+
+def _inside_a_longer_name(message: str, mention: EntityMention) -> bool:
+    """
+    Whether a capitalized word joins the mention, so that the user wrote a longer name.
+
+    The first word of the message does not count: it is capitalized anyway ("Who").
+    """
+    tokens = tokenize(message)
+    if not message or mention.end > len(tokens):
+        return False
+
+    def joins(left: int, right: int) -> bool:
+        if left < 1 or right >= len(tokens):
+            return False
+        gap = message[tokens[left].end : tokens[right].start]
+        if gap.strip():
+            return False
+        word = tokens[left] if left < mention.start else tokens[right]
+        return message[word.start].isupper()
+
+    return joins(mention.start - 1, mention.start) or joins(mention.end - 1, mention.end)
+
+
+def _joined_name_questions(question) -> list[str] | None:
+    """
+    "Who directed Inception?" and "Who directed Interstellar?" for "Who directed
+    Inception and Interstellar?", so that each answer is worded from its own name.
+    """
+    if len(question.followups) != 1 or question.followups[0].mention == question.mention:
+        return None
+    other = question.followups[0].mention
+    both = re.search(
+        rf"{re.escape(question.mention)}\s+and\s+{re.escape(other)}", question.text, re.IGNORECASE
+    )
+    if both is None:
+        return None
+    before, after = question.text[: both.start()], question.text[both.end() :]
+    return [before + question.mention + after, before + other + after]
+
+
+def _not_in_data(message: str) -> str | None:
+    """
+    "Sorry, I don't have 'Us' in my data." for a single quoted title that was not found.
+
+    The user already wrote the title in quotes, so asking for them again does not help.
+    """
+    quoted = quoted_range(message)
+    if quoted is None:
+        return None
+    title = message[quoted[0] : quoted[1]].strip()
+    if not title or len(title) > 100 or re.search(r"[?!]|\.\s", title):
+        return None
+    return NOT_IN_DATA_TEMPLATE.format(name=title)
+
+
+# Beyond this length, only the question of a message is read (see question_part).
+LONG_MESSAGE_CHARS = 300
+_SENTENCES = re.compile(r"[^.!?]+[.!?]*")
+
+
+def question_part(message: str) -> str:
+    """
+    The message, or for a long one its last question: the sentence to parse.
+
+    "I really love movies. ... Anyway, who directed Jaws?" is answered from its last
+    sentence; matching names over the whole text took 14 seconds and found noise.
+    """
+    if len(message) <= LONG_MESSAGE_CHARS:
+        return message
+    sentences = [part.strip() for part in _SENTENCES.findall(message) if part.strip()]
+    questions = [sentence for sentence in sentences if sentence.endswith("?")]
+    return (questions or sentences or [message])[-1]
 
 
 def _log_verdict(verdict: Verdict, seconds: float) -> None:

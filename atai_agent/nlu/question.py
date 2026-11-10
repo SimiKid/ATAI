@@ -16,8 +16,21 @@ from enum import Enum
 from rdflib import URIRef
 
 from atai_agent.kg.graph import KnowledgeGraph
-from atai_agent.kg.labels import INSTANCE_OF, PREDICATE_NAMESPACE, LabelIndex, Token, tokenize
-from atai_agent.nlu.entities import STOPWORDS, EntityLinker, EntityMention, written_as_name
+from atai_agent.kg.labels import (
+    INSTANCE_OF,
+    PREDICATE_NAMESPACE,
+    LabelIndex,
+    Token,
+    normalize,
+    tokenize,
+)
+from atai_agent.nlu.entities import (
+    STOPWORDS,
+    EntityLinker,
+    EntityMention,
+    quoted_range,
+    written_as_name,
+)
 from atai_agent.nlu.relations import (
     MADE_FILM,
     RelationDetector,
@@ -373,6 +386,10 @@ class ParsedQuestion:
     left_over_words: tuple[str, ...] = ()
     # Asked in the course's question format (see graded_format).
     graded: bool = False
+    # The user's words for the entity when they are not its label (see _named_as), and
+    # how they differ: "closest" or "correction".
+    named_as: str = ""
+    name_change: str = ""
 
 
 @dataclass(frozen=True)
@@ -399,6 +416,9 @@ class Comparison:
     text: str
     ordering: Ordering
     mentions: tuple[EntityMention, EntityMention]
+    # "Is Avatar newer than Titanic?": the first name is claimed to win, so the answer
+    # is a yes or a no.
+    claim: bool = False
 
 
 @dataclass(frozen=True)
@@ -469,6 +489,97 @@ class RelationNotFound(QuestionNotUnderstood):
     def __init__(self, mention: EntityMention | None = None) -> None:
         super().__init__()
         self.mention = mention
+
+
+_ARTICLES = frozenset({"the", "a", "an"})
+
+
+def _named_as(
+    text: str,
+    tokens: list[Token],
+    mention: EntityMention,
+    question: _Question,
+    label: str | None,
+) -> tuple[str, str]:
+    """
+    The user's words for the entity when they name something else than its label.
+
+    "closest" when the user's name goes on past the words that were matched: the graph
+    has "Killers" but not "Killers of the Flower Moon", or a "Quentin" for "Quentin
+    Tarantino". "correction" when the words were respelled to find the label, as
+    "Breaking Bad" for Breaking Away. Otherwise both are empty. The answer then says
+    which entity it is about instead of repeating the user's words.
+    """
+    if label is None:
+        return "", ""
+    quoted = quoted_range(text)
+    start_char, end_char = tokens[mention.start].start, tokens[mention.end - 1].end
+    if quoted is not None and quoted[0] <= start_char and end_char <= quoted[1]:
+        inside = text[quoted[0] : quoted[1]].strip()
+        # One quoted title, not quotes that span several sentences.
+        single_title = not re.search(r"[?!]|\.\s", inside)
+        if single_title and not _same_title(inside, label) and not mention.fuzzy:
+            return inside, "closest"
+    if mention.fuzzy:
+        # A fuzzy mention can take in a word of the question ("Desperate Hours shot"):
+        # the user wrote the label then, and nothing was respelled.
+        written, matched = normalize(mention.text), normalize(label)
+        number = written[len(matched) :].strip()
+        if written.startswith(matched) and _SEQUEL_NUMBER.fullmatch(number):
+            # "Killers 2" read as "Killers": the user means another film of a series.
+            return mention.text, "closest"
+        if matched in written:
+            return "", ""
+        return mention.text, "correction"
+    # Words that no reading explains, right after the matched ones (stopwords such as
+    # "of the" may come in between): the rest of the user's name.
+    covered = set(question.explained) | set(range(mention.start, mention.end))
+    end, extra = mention.end, 0
+    position = mention.end
+    while position < len(question.words):
+        word = question.words[position]
+        gap = text[tokens[position - 1].end : tokens[position].start]
+        if re.search(r"[?!.;:\"'’”)]", gap):
+            # A name does not go on past the end of a sentence or a closing quote.
+            break
+        if word == "and" and any(name.start == position + 1 for name in question.all_names):
+            # "Inception and Interstellar": another name follows, not the rest of this one.
+            break
+        if position not in covered:
+            extra += 1
+            end = position + 1
+        elif word not in STOPWORDS:
+            break
+        position += 1
+    # A number right after a title names another film of a series: "Avatar 7".
+    sequel = (
+        extra == 1
+        and end == mention.end + 1
+        and _SEQUEL_NUMBER.fullmatch(question.words[mention.end]) is not None
+    )
+    if extra >= 2 or (mention.family_name and extra >= 1) or sequel:
+        start = mention.start
+        if start > 0 and question.words[start - 1] in _ARTICLES:
+            start -= 1
+        written = text[tokens[start].start : tokens[end - 1].end]
+        if not _same_title(written, label):
+            return written, "closest"
+    return "", ""
+
+
+# The number of a film in a series, not a year: "2", "12", "iii".
+_SEQUEL_NUMBER = re.compile(r"\d{1,2}|ii|iii|iv|vi|vii|viii|ix")
+
+# A title and its subtitle: "Dr. Strangelove or: How I Learned to Stop Worrying...".
+_SUBTITLE_START = re.compile(r"\s*(?::|-|–|—|,|\bor\b\s*:)")
+
+
+def _same_title(written: str, label: str) -> bool:
+    """Whether the user's words are the label, or the label followed by a subtitle."""
+    if normalize(written) == normalize(label):
+        return True
+    at = written.casefold().find(label.casefold())
+    return at >= 0 and bool(_SUBTITLE_START.match(written[at + len(label) :]))
 
 
 def _left_over_words(mention: EntityMention, question: _Question) -> tuple[str, ...]:
@@ -959,10 +1070,23 @@ class QuestionParser:
                 reading = corrected or reading
         if reading is None:
             if mentions and not relations:
-                raise RelationNotFound(max(mentions, key=lambda m: m.end - m.start))
+                # The longest name, a film before a person or a word of the same length:
+                # "Why did Jack die in Titanic?" is about Titanic.
+                raise RelationNotFound(
+                    max(
+                        mentions,
+                        key=lambda m: (
+                            m.end - m.start,
+                            bool(m.candidates) and self._is_film(m.candidates[0]),
+                        ),
+                    )
+                )
             raise EntityNotFound
 
         def parsed(chosen: _Reading, followups: tuple[ParsedQuestion, ...] = ()) -> ParsedQuestion:
+            named_as, name_change = _named_as(
+                text, tokens, chosen.mention, question, self.linker.labels.label(chosen.entity)
+            )
             return ParsedQuestion(
                 approach=approach,
                 text=text,
@@ -980,12 +1104,18 @@ class QuestionParser:
                 followups=followups,
                 left_over_words=_left_over_words(chosen.mention, question),
                 graded=graded_format(message),
+                named_as=named_as,
+                name_change=name_change,
             )
 
         simple = (
             ordering is None and not count and year is None and not negations and not thresholds
         )
-        readings = [reading, *self._followups(reading, question)] if simple else [reading]
+        readings = (
+            [reading, *self._followups(reading, question), *self._joined_names(reading, question)]
+            if simple
+            else [reading]
+        )
         # The questions are answered in the order they are asked.
         readings.sort(key=lambda r: r.relation.start)
         return parsed(readings[0], tuple(parsed(other) for other in readings[1:]))
@@ -1018,6 +1148,25 @@ class QuestionParser:
                 followups.append(other)
         return followups
 
+    def _joined_names(self, reading: _Reading, question: _Question) -> list[_Reading]:
+        """
+        The same question about a second name joined by "and": "Who directed Inception
+        and Interstellar?". Each name is looked up, so that no answer is claimed for a
+        name that was not.
+        """
+        position = reading.mention.end
+        if position >= len(question.words) or question.words[position] != "and":
+            return []
+        for mention in question.all_names:
+            if mention.start != position + 1 or mention.end != len(question.words):
+                continue
+            other = self._reading(
+                mention, reading.relation, question.asks_for_films, preferred=reading.target
+            )
+            if other.in_graph and other.target is reading.target and other.entity != reading.entity:
+                return [other]
+        return []
+
     def parse_comparison(self, message: str) -> Comparison | None:
         """
         Read a comparison of two names, or return None when the message is not one.
@@ -1028,7 +1177,7 @@ class QuestionParser:
         _, text = split_approach(message)
         tokens = tokenize(text)
         words = [token.text for token in tokens]
-        if "or" not in words:
+        if "or" not in words and "than" not in words:
             return None
         mentions = self.linker.mentions(text, tokens)
         ordering, _ = find_ordering(words, _title_words(mentions, words))
@@ -1041,6 +1190,16 @@ class QuestionParser:
                 left = max(before, key=lambda m: m.end - m.start)
                 right = max(after, key=lambda m: m.end - m.start)
                 return Comparison(text, ordering, (left, right))
+        if words[0] in _AUXILIARIES and "than" in words:
+            # "Is Avatar newer than Titanic?": the name before the comparative, and the
+            # name right after "than".
+            position = words.index("than")
+            before = [m for m in mentions if m.end < position and m.start > 0]
+            after = [m for m in mentions if m.start == position + 1]
+            if before and after:
+                left = max(before, key=lambda m: (m.end, m.end - m.start))
+                right = max(after, key=lambda m: m.end - m.start)
+                return Comparison(text, ordering, (left, right), claim=True)
         return None
 
     def parse_yes_no(self, message: str) -> YesNoQuestion | None:

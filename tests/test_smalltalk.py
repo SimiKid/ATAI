@@ -78,6 +78,7 @@ def test_small_talk_with_a_question_goes_to_the_parser(message):
 @pytest.mark.parametrize(
     "message",
     [
+        "Give me a good comedy to watch",
         "Can you recommend a good horror movie?",
         "I liked Inception and Interstellar. What else would you recommend?",
         "What should I watch tonight?",
@@ -101,6 +102,19 @@ def test_the_same_greeting_gets_a_different_reply_the_next_time():
         ("what about you?", ("I'm doing great", "All good", "Very well")),
         ("what can I do for you?", ("That's kind of you", "Thanks for offering")),
         ("Can I help you?", ("That's kind of you", "Thanks for offering")),
+        ("are you a human?", ("No, I'm not a person", "I'm a chatbot")),
+        ("who made you?", ("Two students", "I was made by")),
+        ("what's your favorite movie?", ("I don't have favorites", "I don't watch")),
+        ("do you like horror movies?", ("I don't have favorites", "I don't watch")),
+        ("I'm bored", ("How about", "Let's find")),
+        ("tell me a joke", ("I'm better at movie facts", "Jokes are not")),
+        ("you're awesome", ("Thank you", "Thanks!")),
+        ("sorry", ("No problem", "No worries")),
+        ("lol", ("Anything else", "Is there another", "Feel free")),
+        ("ok", ("Anything else", "Is there another", "Feel free")),
+        ("hmm", ("Anything else", "Is there another", "Feel free")),
+        ("good night", ("Goodbye", "Bye", "See you")),
+        ("thanks, that was helpful!", ("You're welcome", "Glad I could help", "My pleasure")),
     ],
 )
 def test_questions_about_the_bot_get_their_own_answer(message, start):

@@ -54,7 +54,9 @@ class WordingModel:
     ],
 )
 def test_grounded_sentences_are_accepted(sentence, answers):
-    assert check_sentence(sentence, "When or who?", answers) is None
+    # The question names the film or person the sentence is about, as in the bot.
+    question = "Who directed Inception, its IMDb identifier, and what of Céline Sciamma?"
+    assert check_sentence(sentence, question, answers) is None
 
 
 @pytest.mark.parametrize(
@@ -70,6 +72,8 @@ def test_grounded_sentences_are_accepted(sentence, answers):
         ("Christopher Nolan " + "really " * 60 + "directed it.", ["Christopher Nolan"], "long"),
         ("Christopher Nolan did not direct Inception.", ["Christopher Nolan"], "negation"),
         ("Christopher Nolan never directed it.", ["Christopher Nolan"], "negation"),
+        ("Fargo is set in Fargo, North Dakota.", ["Fargo"], "invented name"),
+        ("Fight Club is based on Chuck Palahniuk's novel.", ["Fight Club"], "invented name"),
     ],
 )
 def test_ungrounded_sentences_are_rejected(sentence, answers, problem):
@@ -112,7 +116,8 @@ def test_unbalanced_quotes_are_rejected():
 def test_only_quotes_around_the_whole_sentence_are_removed(reply, sentence):
     model = WordingModel(default=reply)
     answers = ["drama film"] if "Rider" in reply else ["Park Chan-wook"]
-    assert AnswerWriter(model).word("What is it?", answers).sentence == sentence
+    question = "What genre is The Rider?" if "Rider" in reply else "Who wrote The Handmaiden?"
+    assert AnswerWriter(model).word(question, answers).sentence == sentence
 
 
 @pytest.mark.parametrize(
@@ -260,7 +265,7 @@ def test_rejected_wording_keeps_the_template(qa_graph, labels, parser):
     handler = handler_with(qa_graph, labels, model)
     answer = handler.answer(parser.parse("Who directed Dunkirk?"))
     # Written for a person: the template without the QIDs of the graded format.
-    assert answer == ANSWER_TEMPLATE.format("Christopher Nolan")
+    assert answer == "Dunkirk was directed by Christopher Nolan."
 
 
 # --- Routing ---------------------------------------------------------------------------------
@@ -277,7 +282,7 @@ def test_router_tags_a_worded_answer(qa_graph):
 
 def test_router_without_a_model_keeps_the_template(qa_graph):
     assert Router(qa_graph).answer("Who directed Dunkirk?") == (
-        "[safe_in_scope] " + ANSWER_TEMPLATE.format("Christopher Nolan")
+        "[safe_in_scope] Dunkirk was directed by Christopher Nolan."
     )
 
 

@@ -29,11 +29,15 @@ import evaluate_questions  # noqa: E402
 
 from atai_agent import config  # noqa: E402
 from atai_agent.handlers import wording  # noqa: E402
-from atai_agent.handlers.wording import AnswerWriter, check_sentence  # noqa: E402
+from atai_agent.handlers.wording import AnswerWriter, missing_answers  # noqa: E402
 from atai_agent.llm import open_model  # noqa: E402
-from atai_agent.router import Router  # noqa: E402
 
 _QID = re.compile(r" \(Q\d+\)$")
+_TAG = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)+")
+
+
+def _tag_shown(answer: str) -> str:
+    return answer.replace("_", " ") if _TAG.fullmatch(answer) else answer
 
 
 def percentile(values: list[float], fraction: float) -> float:
@@ -74,7 +78,7 @@ def main() -> None:
     args = parser.parse_args()
 
     wording.MAX_WORDED_ANSWERS = args.max_answers
-    router = Router()
+    router = evaluate_questions.graded_router()
     rng = random.Random(1)
     cases = evaluate_questions.build_cases(
         router, evaluate_questions.sample_facts(router, 15, rng), rng
@@ -116,10 +120,11 @@ def main() -> None:
         if natural == plain:
             right_model += plain == template
         else:
-            labels = [_QID.sub("", answer) for answer in expected]
-            right_model += (
-                plain == template and check_sentence(natural, case.question, labels) is None
-            )
+            # User tags are shown with spaces ("avant garde" for "avant_garde").
+            labels = [_tag_shown(_QID.sub("", answer)) for answer in expected]
+            # The bot adds what the model is not asked to check: a year for a shared title,
+            # a lead for a respelled one. A worded answer is right when it names them all.
+            right_model += plain == template and not missing_answers(natural, labels)
             if len(examples) < args.examples:
                 examples.append((case.question, plain, natural))
 

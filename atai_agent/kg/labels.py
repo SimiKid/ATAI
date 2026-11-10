@@ -116,6 +116,9 @@ def subtitle_aliases(label: str) -> list[str]:
     if len(parts) < 2:
         return []
     aliases = [f"{parts[0]} {parts[-1]}"]
+    if len(parts) > 2:
+        # "Star Wars Episode IV": the title and its numbering, without the last part.
+        aliases.append(f"{parts[0]} {parts[1]}")
     subtitle = parts[-1]
     if len(tokenize(subtitle)) > 1 and not _NUMBERING.fullmatch(subtitle):
         aliases.append(subtitle)
@@ -164,6 +167,9 @@ class LabelIndex:
         self._labels: dict[URIRef, str] = {}
         entities: dict[str, list[URIRef]] = {}
         aliases: dict[str, list[URIRef]] = {}
+        # Titles without their leading article ("Godfather" for The Godfather), which
+        # compete with the exact labels on prominence (see "_rank").
+        unarticled: dict[str, list[URIRef]] = {}
         self._predicates: dict[str, URIRef] = {}
         # Every entity some film is tagged with as its genre.
         self.genres = frozenset(graph.objects(None, GENRE))
@@ -177,6 +183,9 @@ class LabelIndex:
                 continue
             if term.startswith(ENTITY_NAMESPACE):
                 _add(entities, key, term)
+                article, _, rest = key.partition(" ")
+                if article in ("the", "a", "an") and rest:
+                    _add(unarticled, rest, term)
                 for alias in subtitle_aliases(str(label)):
                     _add(aliases, normalize(alias), term)
                 for alias in film_aliases(key, term in self.genres):
@@ -187,8 +196,10 @@ class LabelIndex:
         self.film_classes = film_classes(graph)
         self._entities = {}
         # Insertion order rather than a set keeps fuzzy matching over the keys fast.
-        for key in [*entities, *(key for key in aliases if key not in entities)]:
+        keys = dict.fromkeys([*entities, *aliases, *unarticled])
+        for key in keys:
             exact = entities.get(key, [])
+            exact = exact + [term for term in unarticled.get(key, []) if term not in exact]
             shorter = [term for term in aliases.get(key, []) if term not in exact]
             candidates = exact + shorter
             if len(candidates) > 1:
