@@ -1170,3 +1170,24 @@ wd:Q4 rdfs:label "Cast Away" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q2 .
     answer = handler.answer(QuestionParser(graph, labels).parse("Who starred in Forrest Gump?"))
     assert answer.startswith("Forrest Gump stars Tom Hanks, Extra A, ")
     assert answer.endswith(", and 4 others.")
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Is Lost in Translation newer than The Virgin Suicides?",
+            "Yes, Lost in Translation came out more recently (Lost in Translation: 2003, The "
+            "Virgin Suicides: 1999).",
+        ),
+        (
+            "Is Lost in Translation older than The Virgin Suicides?",
+            "No, The Virgin Suicides came out first (Lost in Translation: 2003, The Virgin "
+            "Suicides: 1999).",
+        ),
+    ],
+)
+def test_a_claimed_comparison_gets_a_yes_or_a_no(parser, natural_handler, question, answer):
+    comparison = parser.parse_comparison(question)
+    assert comparison is not None and comparison.claim
+    assert natural_handler.answer_comparison(comparison) == answer

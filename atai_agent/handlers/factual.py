@@ -413,9 +413,14 @@ class FactualHandler:
             for value, entity in keyed
         )
         if len(winners) > 1:
-            return f"{join_answers(self._plain_all(winners))} are tied ({details})."
+            sentence = f"{join_answers(self._plain_all(winners))} are tied ({details})."
+            return f"No, {sentence}" if comparison.claim else sentence
         sentence = _COMPARISON_SENTENCES[ordering.predicate, ordering.descending]
-        return f"{sentence.format(winner=self._plain(winners[0]))} ({details})."
+        sentence = f"{sentence.format(winner=self._plain(winners[0]))} ({details})."
+        if comparison.claim:
+            # The first name was claimed to win: "Is Avatar newer than Titanic?"
+            return f"{'Yes' if winners[0] == keyed[0][1] else 'No'}, {sentence}"
+        return sentence
 
     def answer_yes_no(self, question: YesNoQuestion, graded: bool = False) -> str | None:
         """

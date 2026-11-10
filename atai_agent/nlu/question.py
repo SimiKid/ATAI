@@ -416,6 +416,9 @@ class Comparison:
     text: str
     ordering: Ordering
     mentions: tuple[EntityMention, EntityMention]
+    # "Is Avatar newer than Titanic?": the first name is claimed to win, so the answer
+    # is a yes or a no.
+    claim: bool = False
 
 
 @dataclass(frozen=True)
@@ -1104,7 +1107,7 @@ class QuestionParser:
         _, text = split_approach(message)
         tokens = tokenize(text)
         words = [token.text for token in tokens]
-        if "or" not in words:
+        if "or" not in words and "than" not in words:
             return None
         mentions = self.linker.mentions(text, tokens)
         ordering, _ = find_ordering(words, _title_words(mentions, words))
@@ -1117,6 +1120,16 @@ class QuestionParser:
                 left = max(before, key=lambda m: m.end - m.start)
                 right = max(after, key=lambda m: m.end - m.start)
                 return Comparison(text, ordering, (left, right))
+        if words[0] in _AUXILIARIES and "than" in words:
+            # "Is Avatar newer than Titanic?": the name before the comparative, and the
+            # name right after "than".
+            position = words.index("than")
+            before = [m for m in mentions if m.end < position and m.start > 0]
+            after = [m for m in mentions if m.start == position + 1]
+            if before and after:
+                left = max(before, key=lambda m: (m.end, m.end - m.start))
+                right = max(after, key=lambda m: m.end - m.start)
+                return Comparison(text, ordering, (left, right), claim=True)
         return None
 
     def parse_yes_no(self, message: str) -> YesNoQuestion | None:
