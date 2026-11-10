@@ -98,3 +98,28 @@ def test_a_short_quoted_title_is_not_respelled():
     linker = EntityLinker(LabelIndex(graph))
     text = "Who directed 'Us'?"
     assert linker.fuzzy_mentions(text, tokenize(text)) == []
+
+
+def test_a_quoted_title_means_the_entity_with_exactly_that_label():
+    graph = KnowledgeGraph()
+    graph.parse(
+        data="""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wd:Q1 rdfs:label "Godfather" ; wdt:P31 wd:Q11424 .
+wd:Q2 rdfs:label "The Godfather" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q9 ; wdt:P161 wd:Q9 ;
+    wdt:P86 wd:Q9 ; wdt:P58 wd:Q9 .
+wd:Q9 rdfs:label "Francis Ford Coppola" .
+""",
+        format="turtle",
+    )
+    linker = EntityLinker(LabelIndex(graph))
+
+    def first(text: str) -> URIRef:
+        return linker.mentions(text, tokenize(text))[0].candidates[0]
+
+    # Without quotes the better-known film wins; in quotes the title is taken as written.
+    assert first("Who directed Godfather?") == URIRef(WD + "Q2")
+    assert first("Who directed 'Godfather'?") == URIRef(WD + "Q1")
+    assert first("Who directed 'The Godfather'?") == URIRef(WD + "Q2")

@@ -12,6 +12,8 @@ import logging
 import re
 import time
 
+from rdflib import URIRef
+
 from atai_agent import config
 from atai_agent.handlers.factual import NOT_IN_DATA_TEMPLATE, FactualHandler
 from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
@@ -26,7 +28,7 @@ from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.kg.labels import LabelIndex, tokenize
 from atai_agent.llm import LanguageModel
-from atai_agent.nlu.entities import EntityMention, quoted_range
+from atai_agent.nlu.entities import EntityMention, quoted_range, written_as_name
 from atai_agent.nlu.question import (
     EntityNotFound,
     QuestionParser,
@@ -137,7 +139,7 @@ class Router:
         graded = graded_format(message)
         if only_refers_back(message):
             return FOLLOW_UP_ANSWER
-        message = question_part(message)
+        message = question_part(self._with_the_film_named_before(message))
         comparison = self.parser.parse_comparison(message)
         if comparison is not None:
             answer = self.factual.answer_comparison(comparison, graded)
@@ -172,6 +174,47 @@ class Router:
             return answers[0]
         # Two questions in one message get one sentence each.
         return ". ".join(part.rstrip(".") for part in answers) + "."
+
+    def _with_the_film_named_before(self, message: str) -> str:
+        """
+        "Who directed 'Vertigo'?" for "My professor says Vertigo is overrated. Who
+        directed it?": a last sentence that refers back gets the film of the sentences
+        before it.
+
+        Only when those sentences are statements that name exactly one film, written
+        as a name, and the last one names none; any other message is returned as it is.
+        Two questions in a row are left to the parser, which answers both.
+        """
+        if len(message) > LONG_MESSAGE_CHARS:
+            return message
+        sentences = _sentences(message)
+        if len(sentences) < 2 or any(sentence.endswith("?") for sentence in sentences[:-1]):
+            return message
+        last = sentences[-1]
+        reference = _FILM_REFERENCE.search(last)
+        if reference is None or not refers_back(last) or self._films_named(last):
+            return message
+        films = self._films_named(" ".join(sentences[:-1]))
+        if len(films) != 1:
+            return message
+        title = next(iter(films.values()))
+        return f"{last[: reference.start()]}'{title}'{last[reference.end() :]}"
+
+    def _films_named(self, text: str) -> dict[URIRef, str]:
+        """The films a text names with a capital letter or in quotes, with their wording."""
+        tokens = tokenize(text)
+        films = {}
+        for mention in self.parser.linker.mentions(text, tokens):
+            entity = mention.candidates[0]
+            # A first word is capitalized anyway; it counts unless it is a short one.
+            named = (
+                mention.quoted
+                or written_as_name(text, tokens, mention.start)
+                or (mention.text[:1].isupper() and len(mention.text) > 3)
+            )
+            if named and self.factual.is_film(entity):
+                films.setdefault(entity, mention.text)
+        return films
 
     def _relation_not_found(self, mention: EntityMention | None, message: str = "") -> str:
         entity = mention.candidates[0] if mention is not None and mention.candidates else None
@@ -258,6 +301,27 @@ def _not_in_data(message: str) -> str | None:
 # Beyond this length, only the question of a message is read (see question_part).
 LONG_MESSAGE_CHARS = 300
 _SENTENCES = re.compile(r"[^.!?]+[.!?]*")
+# A period after these does not end a sentence: "Dr. Strangelove", "Mr. Nobody", "E.T.".
+_ABBREVIATION = re.compile(
+    r"(?:\b(?:dr|mr|mrs|ms|st|jr|sr|prof|vs|vol|pt|mt|no)|\b[A-Za-z])\.$", re.I
+)
+
+
+# The film of an earlier sentence, in a question like "Who directed it?".
+_FILM_REFERENCE = re.compile(
+    r"\b(?:it|(?:that|this|the) (?:movie|film)|(?:that|this) one)\b", re.IGNORECASE
+)
+
+
+def _sentences(message: str) -> list[str]:
+    """The sentences of a message; a period after an abbreviation does not end one."""
+    sentences: list[str] = []
+    for part in _SENTENCES.findall(message):
+        if sentences and _ABBREVIATION.search(sentences[-1].rstrip()):
+            sentences[-1] += part
+        elif part.strip():
+            sentences.append(part)
+    return [sentence.strip() for sentence in sentences]
 
 
 def question_part(message: str) -> str:
@@ -269,7 +333,7 @@ def question_part(message: str) -> str:
     """
     if len(message) <= LONG_MESSAGE_CHARS:
         return message
-    sentences = [part.strip() for part in _SENTENCES.findall(message) if part.strip()]
+    sentences = _sentences(message)
     questions = [sentence for sentence in sentences if sentence.endswith("?")]
     return (questions or sentences or [message])[-1]
 

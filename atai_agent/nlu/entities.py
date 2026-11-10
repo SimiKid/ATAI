@@ -87,6 +87,11 @@ class EntityLinker:
                 quoted = _is_quoted(text, tokens[start].start, tokens[end - 1].end)
                 if not quoted and all(word in STOPWORDS for word in words[start:end]):
                     continue
+                if quoted:
+                    # A quoted title is meant as written: 'Godfather' is the film with
+                    # that label, not The Godfather, which only wins on prominence.
+                    own = self.labels.labelled_exactly(" ".join(words[start:end]))
+                    candidates = tuple(sorted(candidates, key=lambda term: term not in own))
                 found.append(
                     self._mention(
                         text, tokens, start, end, candidates, quoted=quoted, inflected=inflected

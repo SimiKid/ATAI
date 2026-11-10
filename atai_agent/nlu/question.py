@@ -419,6 +419,8 @@ class Comparison:
     # "Is Avatar newer than Titanic?": the first name is claimed to win, so the answer
     # is a yes or a no.
     claim: bool = False
+    # "Is Avatar not newer than Titanic?": the claim is denied, which turns the answer.
+    negated: bool = False
 
 
 @dataclass(frozen=True)
@@ -1199,7 +1201,8 @@ class QuestionParser:
             if before and after:
                 left = max(before, key=lambda m: (m.end, m.end - m.start))
                 right = max(after, key=lambda m: m.end - m.start)
-                return Comparison(text, ordering, (left, right), claim=True)
+                negated = any(word in ("not", "never") for word in words[:position])
+                return Comparison(text, ordering, (left, right), claim=True, negated=negated)
         return None
 
     def parse_yes_no(self, message: str) -> YesNoQuestion | None:

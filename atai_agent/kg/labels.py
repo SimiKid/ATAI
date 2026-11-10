@@ -194,6 +194,8 @@ class LabelIndex:
                 self._predicates.setdefault(key, term)
 
         self.film_classes = film_classes(graph)
+        # Entities whose own label is the key, as opposed to a shorter name of theirs.
+        self._own_label = {key: frozenset(terms) for key, terms in entities.items()}
         self._entities = {}
         # Insertion order rather than a set keeps fuzzy matching over the keys fast.
         keys = dict.fromkeys([*entities, *aliases, *unarticled])
@@ -219,6 +221,10 @@ class LabelIndex:
     def entities(self, key: str) -> tuple[URIRef, ...]:
         """Entities named exactly "key" (normalized label or shorter name), most plausible first."""
         return self._entities.get(key, ())
+
+    def labelled_exactly(self, key: str) -> frozenset[URIRef]:
+        """Entities whose label is exactly "key": The Godfather is not one for "godfather"."""
+        return self._own_label.get(key, frozenset())
 
     def people_named(self, family_name: str) -> tuple[URIRef, ...]:
         """People with this normalized family name, e.g. "nolan", most credited first."""
