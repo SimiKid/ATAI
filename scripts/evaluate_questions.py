@@ -36,7 +36,12 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from atai_agent import config  # noqa: E402
-from atai_agent.handlers.factual import ANSWER_TEMPLATE, MAX_ANSWERS, join_answers  # noqa: E402
+from atai_agent.handlers.factual import (  # noqa: E402
+    ANSWER_TEMPLATE,
+    CORRECTION_LEAD,
+    MAX_ANSWERS,
+    join_answers,
+)
 from atai_agent.kg.labels import FILM, INSTANCE_OF, PREDICATE_NAMESPACE  # noqa: E402
 from atai_agent.nlu.question import QuestionNotUnderstood, Target, graded_format  # noqa: E402
 from atai_agent.nlu.relations import DDIS_NAMESPACE  # noqa: E402
@@ -343,7 +348,9 @@ def run(router: Router, cases: list[Case]) -> list[dict]:
         # scope, and the reply is compared without the guardrail's tags.
         reply = router.answer_question(case.question)
         elapsed = time.perf_counter() - started
-        correct = reply == expected
+        # A respelled title is announced before the answer ("If you mean Blade Runner: ").
+        lead = CORRECTION_LEAD.split("{")[0]
+        correct = reply == expected or (reply.startswith(lead) and reply.endswith(": " + expected))
         results.append(
             {
                 "relation": case.relation,
