@@ -29,7 +29,7 @@ import evaluate_questions  # noqa: E402
 
 from atai_agent import config  # noqa: E402
 from atai_agent.handlers import wording  # noqa: E402
-from atai_agent.handlers.wording import AnswerWriter, check_sentence  # noqa: E402
+from atai_agent.handlers.wording import AnswerWriter, missing_answers  # noqa: E402
 from atai_agent.llm import open_model  # noqa: E402
 
 _QID = re.compile(r" \(Q\d+\)$")
@@ -116,9 +116,9 @@ def main() -> None:
             right_model += plain == template
         else:
             labels = [_QID.sub("", answer) for answer in expected]
-            right_model += (
-                plain == template and check_sentence(natural, case.question, labels) is None
-            )
+            # The bot adds what the model is not asked to check: a year for a shared title,
+            # a lead for a respelled one. A worded answer is right when it names them all.
+            right_model += plain == template and not missing_answers(natural, labels)
             if len(examples) < args.examples:
                 examples.append((case.question, plain, natural))
 
