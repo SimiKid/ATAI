@@ -61,8 +61,10 @@ def _predicate(name: str) -> URIRef:
     return URIRef(PREDICATE_NAMESPACE + name)
 
 
-# The roles in which a person "made" a film: director, screenwriter, producer, cast.
-_MADE_FILM_NAMES = ("P57", "P58", "P162", "P161")
+# The roles in which a person or a company "made" a film: director, screenwriter,
+# production company (before producer: "Pixar movies" are the films it produced as a
+# company, not the two that credit it as a producer), producer, cast.
+_MADE_FILM_NAMES = ("P57", "P58", "P272", "P162", "P161")
 MADE_FILM = tuple(_predicate(name) for name in _MADE_FILM_NAMES)
 
 
@@ -79,6 +81,8 @@ _RULES = (
     _rule(r"costume design(?:er|ers)?|costumes?", "P2515"),
     _rule(r"film editor|edit(?:or|ors|ed|ing)", "P1040"),
     _rule(r"screen ?plays?|screen ?writ(?:er|ers|ten)|script ?writ(?:er|ers)|scripts?", "P58"),
+    # "Who wrote the music for Star Wars?" asks for the composer.
+    _rule(r"(?:wr[io]te|written) (?:the )?(?:music|score|soundtrack|songs?)", "P86"),
     _rule(r"wr[io]te|written|writ(?:er|ers)", "P58", "P50"),
     _rule(r"direct(?:ed|or|ors|s)?", "P57"),
     _rule(r"compos(?:er|ers|ed)|music|film score|scored|soundtrack", "P86"),
@@ -103,7 +107,9 @@ _RULES = (
     ),
     _rule(r"nominat(?:ed|ion|ions)", "P1411"),
     _rule(r"awards?|prizes?|honou?rs?|won|wins?|receiv(?:e|ed)", "P166"),
-    _rule(r"imdb(?: ids?| identifiers?)?", "P345"),
+    # "the IMDb rating" is the user rating, not the IMDb identifier.
+    _rule(r"imdb (?:user )?(?:ratings?|scores?)", "ddis:rating"),
+    _rule(r"imdb(?! (?:user )?(?:ratings?|scores?))(?: ids?| identifiers?| codes?)?", "P345"),
     _rule(r"produced|made|from", "P495", "P27", context="where"),
     _rule(r"produc(?:er|ers|ed)", "P162", "P272"),
     _rule(r"filming locations?", "P915"),
@@ -149,7 +155,8 @@ _RULES = (
     # Who "made" a film is its director, unless an earlier rule gave the word another
     # sense: where (country), when (release date) or how much (box office).
     _rule(r"helm(?:ed|s)?|made|makes?|making", "P57"),
-    _rule(r"main subject|subject|topic|about", "P921"),
+    # Not the "about" of "what about the sequel?", which refers to an earlier message.
+    _rule(r"main subject|subject|topic|(?<!what )(?<!how )about", "P921"),
     # "movies by Sofia Coppola", "the film of Sofia Coppola": the person made the film
     # in some role. A bare "by" is left to the verb before it ("directed by").
     _rule(r"(?:movies?|films?) (?:by|of)", *_MADE_FILM_NAMES),

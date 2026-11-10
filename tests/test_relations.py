@@ -44,6 +44,9 @@ def first_predicates(detector: RelationDetector, question: str) -> tuple[str, ..
         ("When was 'Jaws' made?", ("P577",)),
         ("Where was 'Jaws' made?", ("P495", "P27")),
         ("Did 'Madison Smith' act in 'Dunkirk'?", ("P161",)),
+        ("Who wrote the music for 'Jaws'?", ("P86",)),
+        ("What's the IMDb rating of 'Dunkirk'?", ("http://ddis.ch/atai/rating",)),
+        ("What is the IMDb id of 'Dunkirk'?", ("P345",)),
     ],
 )
 def test_rules_map_common_phrasings_to_predicates(detector, question, predicates):
@@ -67,3 +70,8 @@ def test_question_without_a_relation_has_no_match(detector):
 
 def test_the_ai_act_is_not_acting(detector):
     assert detector.find(normalize("Could you give me the AI act?").split()) == []
+
+
+def test_what_about_is_not_the_main_subject(detector):
+    matches = detector.find(normalize("what about the sequel?").split())
+    assert (URIRef(WDT + "P921"),) not in [match.predicates for match in matches]
