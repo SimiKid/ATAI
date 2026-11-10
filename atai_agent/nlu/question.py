@@ -542,6 +542,9 @@ def _named_as(
         if re.search(r"[?!.;:\"'’”)]", gap):
             # A name does not go on past the end of a sentence or a closing quote.
             break
+        if word == "and" and any(name.start == position + 1 for name in question.all_names):
+            # "Inception and Interstellar": another name follows, not the rest of this one.
+            break
         if position not in covered:
             extra += 1
             end = position + 1
@@ -1098,7 +1101,11 @@ class QuestionParser:
         simple = (
             ordering is None and not count and year is None and not negations and not thresholds
         )
-        readings = [reading, *self._followups(reading, question)] if simple else [reading]
+        readings = (
+            [reading, *self._followups(reading, question), *self._joined_names(reading, question)]
+            if simple
+            else [reading]
+        )
         # The questions are answered in the order they are asked.
         readings.sort(key=lambda r: r.relation.start)
         return parsed(readings[0], tuple(parsed(other) for other in readings[1:]))
@@ -1130,6 +1137,25 @@ class QuestionParser:
                 asked.add(other.predicate)
                 followups.append(other)
         return followups
+
+    def _joined_names(self, reading: _Reading, question: _Question) -> list[_Reading]:
+        """
+        The same question about a second name joined by "and": "Who directed Inception
+        and Interstellar?". Each name is looked up, so that no answer is claimed for a
+        name that was not.
+        """
+        position = reading.mention.end
+        if position >= len(question.words) or question.words[position] != "and":
+            return []
+        for mention in question.all_names:
+            if mention.start != position + 1 or mention.end != len(question.words):
+                continue
+            other = self._reading(
+                mention, reading.relation, question.asks_for_films, preferred=reading.target
+            )
+            if other.in_graph and other.target is reading.target and other.entity != reading.entity:
+                return [other]
+        return []
 
     def parse_comparison(self, message: str) -> Comparison | None:
         """

@@ -164,7 +164,9 @@ class Router:
             question.approach.value,
         )
         parts = [question, *question.followups]
-        texts = sub_questions(question.text, question.mention, len(parts))
+        texts = _joined_name_questions(question) or sub_questions(
+            question.text, question.mention, len(parts)
+        )
         answers = [self.factual.answer(part, text) for part, text in zip(parts, texts, strict=True)]
         if len(answers) == 1:
             return answers[0]
@@ -192,6 +194,23 @@ class Router:
             (tokens[mention.start].start, tokens[mention.end - 1].end)
             for mention in self.parser.linker.mentions(text, tokens)
         ]
+
+
+def _joined_name_questions(question) -> list[str] | None:
+    """
+    "Who directed Inception?" and "Who directed Interstellar?" for "Who directed
+    Inception and Interstellar?", so that each answer is worded from its own name.
+    """
+    if len(question.followups) != 1 or question.followups[0].mention == question.mention:
+        return None
+    other = question.followups[0].mention
+    both = re.search(
+        rf"{re.escape(question.mention)}\s+and\s+{re.escape(other)}", question.text, re.IGNORECASE
+    )
+    if both is None:
+        return None
+    before, after = question.text[: both.start()], question.text[both.end() :]
+    return [before + question.mention + after, before + other + after]
 
 
 def _not_in_data(message: str) -> str | None:

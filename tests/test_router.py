@@ -126,3 +126,11 @@ def test_a_long_message_is_answered_from_its_last_question(router):
 )
 def test_a_reference_to_an_earlier_movie_asks_which_one(router, message):
     assert router.answer_question(message) == FOLLOW_UP_ANSWER
+
+
+def test_two_titles_joined_by_and_are_each_looked_up(qa_graph):
+    text = Router(qa_graph).answer("Who directed The Virgin Suicides and Lost in Translation?")
+    assert text == (
+        "[safe_in_scope] The Virgin Suicides was directed by Sofia Coppola. "
+        "Lost in Translation was directed by Sofia Coppola."
+    )
