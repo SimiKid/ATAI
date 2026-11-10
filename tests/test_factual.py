@@ -1222,3 +1222,26 @@ def test_a_title_inside_a_longer_quote_leaves_the_quotes_balanced():
     assert _replace_once(
         "When did 'Dr. Strangelove or: How I' come out?", "Dr. Strangelove", "X"
     ) == ("When did 'X or: How I' come out?")
+
+
+def test_main_character_question_does_not_imply_the_first_character_leads():
+    graph = KnowledgeGraph()
+    graph.parse(
+        data="""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P674 rdfs:label "characters" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Joker" ; wdt:P31 wd:Q11424 ; wdt:P674 wd:Q2, wd:Q3 .
+wd:Q2 rdfs:label "Arthur Fleck" .
+wd:Q3 rdfs:label "Penny Fleck" .
+""",
+        format="turtle",
+    )
+    labels = LabelIndex(graph)
+    parser = QuestionParser(graph, labels)
+    handler = FactualHandler(graph, labels, for_people=True)
+    answer = handler.answer(parser.parse("Who is the main character of Joker?"))
+    assert answer.startswith("My data does not say which character is the main one. ")
+    assert "The characters of Joker in my data include" in answer

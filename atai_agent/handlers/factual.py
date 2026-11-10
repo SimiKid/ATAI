@@ -85,6 +85,16 @@ CANNOT_CONFIRM_TEMPLATE = (
     "I can't confirm that: none of the works I have with {person} as {relation} matches "
     "your question."
 )
+# "Who is the main character of Joker?": the graph has the characters, not the lead one.
+MAIN_CHARACTER_TEMPLATE = (
+    "My data does not say which character is the main one. The characters of {entity} in my "
+    "data include {characters}."
+)
+CHARACTERS = URIRef("http://www.wikidata.org/prop/direct/P674")
+_MAIN_ROLE = re.compile(
+    r"\b(?:main|lead(?:ing)?|central|principal)\s+(?:character|role|hero)s?\b|\bprotagonists?\b",
+    re.IGNORECASE,
+)
 _WHEN = {"=": "in {}", "<": "before {}", ">": "after {}", "range": "between {} and {}"}
 # How a bound on a value reads in an answer: "with a rating above 9.9".
 _BOUND_PHRASES = {RATING: "with a rating {}", PUBLICATION_DATE: "released {}"}
@@ -185,6 +195,12 @@ class FactualHandler:
             return lead + self._worded(question, text, [str(count)], template)
         if not terms:
             return self._no_answer(question)
+        if natural and question.predicate == CHARACTERS and _MAIN_ROLE.search(text):
+            # The graph lists the characters without saying which one leads, and the
+            # first of the list is only the best known.
+            return lead + MAIN_CHARACTER_TEMPLATE.format(
+                entity=self._shown(question.entity), characters=join_answers(self._plain_all(terms))
+            )
         if natural:
             template = self._sentence(question, terms)
         else:
