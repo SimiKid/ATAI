@@ -12,7 +12,8 @@ logger = logging.getLogger(__name__)
 
 # Enough for three labels and a short movie question in the JSON reply.
 MAX_NEW_TOKENS = 64
-# Longer messages are cut before labelling, which bounds the prompt and the latency.
+# Longer messages are shortened before labelling, which bounds the prompt and the
+# latency; their beginning and their end are kept, where a request usually is.
 MAX_MESSAGE_CHARS = 1000
 # Every reply starts like this, so it is given instead of generated (four tokens fewer).
 REPLY_PREFIX = '{"labels": ["'
@@ -130,8 +131,16 @@ def build_prompt(message: str) -> list[ChatMessage]:
     for text, labels, question in FEW_SHOT:
         messages.append({"role": "user", "content": _wrap(text)})
         messages.append({"role": "assistant", "content": _reply(labels, question)})
-    messages.append({"role": "user", "content": _wrap(message[:MAX_MESSAGE_CHARS])})
+    messages.append({"role": "user", "content": _wrap(shorten(message))})
     return messages
+
+
+def shorten(message: str, limit: int = MAX_MESSAGE_CHARS) -> str:
+    """The message, or its beginning and its end when it is longer than ``limit``."""
+    if len(message) <= limit:
+        return message
+    half = (limit - 5) // 2
+    return f"{message[:half]} ... {message[-half:]}"
 
 
 def parse_reply(reply: str) -> ModelLabels | None:
