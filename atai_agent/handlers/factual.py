@@ -529,12 +529,16 @@ class FactualHandler:
         )
         if len(winners) > 1:
             sentence = f"{join_answers(self._plain_all(winners))} are tied ({details})."
-            return f"No, {sentence}" if comparison.claim else sentence
+            if comparison.claim:
+                # Neither wins, so "not newer" holds and "newer" does not.
+                return f"{'Yes' if comparison.negated else 'No'}, {sentence}"
+            return sentence
         sentence = _COMPARISON_SENTENCES[ordering.predicate, ordering.descending]
         sentence = f"{sentence.format(winner=self._plain(winners[0]))} ({details})."
         if comparison.claim:
             # The first name was claimed to win: "Is Avatar newer than Titanic?"
-            return f"{'Yes' if winners[0] == keyed[0][1] else 'No'}, {sentence}"
+            holds = (winners[0] == keyed[0][1]) != comparison.negated
+            return f"{'Yes' if holds else 'No'}, {sentence}"
         return sentence
 
     def answer_yes_no(self, question: YesNoQuestion, graded: bool = False) -> str | None:

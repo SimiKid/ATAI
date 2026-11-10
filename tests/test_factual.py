@@ -1202,6 +1202,17 @@ wd:Q4 rdfs:label "Cast Away" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q2 .
             "No, The Virgin Suicides came out first (Lost in Translation: 2003, The Virgin "
             "Suicides: 1999).",
         ),
+        # A denied claim turns the answer.
+        (
+            "Is Lost in Translation not newer than The Virgin Suicides?",
+            "No, Lost in Translation came out more recently (Lost in Translation: 2003, The "
+            "Virgin Suicides: 1999).",
+        ),
+        (
+            "Is Lost in Translation not older than The Virgin Suicides?",
+            "Yes, The Virgin Suicides came out first (Lost in Translation: 2003, The Virgin "
+            "Suicides: 1999).",
+        ),
     ],
 )
 def test_a_claimed_comparison_gets_a_yes_or_a_no(parser, natural_handler, question, answer):
