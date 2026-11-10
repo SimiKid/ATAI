@@ -125,6 +125,34 @@ def test_a_long_message_is_answered_from_its_last_question(router):
     assert router.answer_question(message) == "Dunkirk was directed by Christopher Nolan."
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "My professor says Dunkirk is overrated. Who directed it?",
+        "I love Dunkirk. Who directed that movie?",
+        "Dunkirk is great. Who directed it?",
+        "I just saw 'Dunkirk'. Who directed this film?",
+    ],
+)
+def test_it_means_the_film_of_the_sentence_before(router, message):
+    assert router.answer_question(message) == "Dunkirk was directed by Christopher Nolan."
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # Two films, no film, a second question, and a question that names its own film.
+        "Dunkirk and The Handmaiden are classics. Who directed it?",
+        "It was great. Who directed it?",
+        "Who directed Dunkirk? Who starred in it?",
+        "I love movies. Who directed Dunkirk?",
+        "Who directed it?",
+    ],
+)
+def test_other_messages_are_read_as_they_are(router, message):
+    assert router._with_the_film_named_before(message) == message
+
+
 def test_a_period_after_an_abbreviation_does_not_end_the_question():
     message = "What is the genre of Dr. Strangelove? " + "I love movies so much. " * 14
     assert question_part(message) == "What is the genre of Dr. Strangelove?"
