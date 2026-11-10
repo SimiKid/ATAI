@@ -1,6 +1,7 @@
 import pytest
 from rdflib import URIRef
 
+from atai_agent.kg.graph import KnowledgeGraph
 from atai_agent.kg.labels import LabelIndex, tokenize
 from atai_agent.nlu.entities import EntityLinker
 
@@ -85,3 +86,15 @@ def test_fuzzy_mentions_contain_a_required_word_and_skip_exact_labels(linker):
 def test_fuzzy_mentions_give_up_below_the_threshold(linker):
     question = "Who directed 'Completely Unknown'?"
     assert linker.fuzzy_mentions(question, tokenize(question)) == []
+
+
+def test_a_short_quoted_title_is_not_respelled():
+    graph = KnowledgeGraph()
+    graph.parse(
+        data="@prefix wd: <http://www.wikidata.org/entity/> . "
+        '@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> . wd:Q1 rdfs:label "Gus" .',
+        format="turtle",
+    )
+    linker = EntityLinker(LabelIndex(graph))
+    text = "Who directed 'Us'?"
+    assert linker.fuzzy_mentions(text, tokenize(text)) == []
