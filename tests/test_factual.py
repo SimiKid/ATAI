@@ -7,6 +7,7 @@ from atai_agent.handlers.factual import (
     NO_SELECTION_TEMPLATE,
     TIMEOUT_ANSWER,
     FactualHandler,
+    _replace_once,
     display_literal,
     join_answers,
     render_literal,
@@ -1204,3 +1205,9 @@ def test_a_year_added_to_a_quoted_title_stays_outside_the_quotes(names):
         parser.parse("Who directed 'Titanic'?"), "Who directed 'Titanic'?"
     )
     assert text == "Who directed Titanic (1953)?"
+
+
+def test_a_title_inside_a_longer_quote_leaves_the_quotes_balanced():
+    assert _replace_once(
+        "When did 'Dr. Strangelove or: How I' come out?", "Dr. Strangelove", "X"
+    ) == ("When did 'X or: How I' come out?")

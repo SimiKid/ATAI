@@ -882,7 +882,9 @@ def _replace_once(text: str, old: str, new: str) -> str:
     Quotes around it go too, so that a year added to a title stays outside them
     ("'Drive'" becomes "Drive (2011)", not "'Drive (2011)'").
     """
-    found = re.search(rf"[\"'‘“]?{re.escape(old)}[\"'’”]?", text, re.IGNORECASE)
+    found = re.search(rf"[\"'‘“]{re.escape(old)}[\"'’”]", text, re.IGNORECASE) or re.search(
+        re.escape(old), text, re.IGNORECASE
+    )
     return text if found is None else text[: found.start()] + new + text[found.end() :]
 
 
