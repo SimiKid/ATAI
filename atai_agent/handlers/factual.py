@@ -343,6 +343,17 @@ class FactualHandler:
         named = self._answer_named_by(question.left_over_words, terms)
         if named is not None:
             return self._yes(question.predicate, question.entity, named, natural=True)
+        films = [
+            entity
+            for entity in self.labels.entities(" ".join(question.left_over_words))
+            if self.is_film(entity)
+        ]
+        if films and not any(
+            self._labelled(self.graph.objects(f, question.predicate)) for f in films
+        ):
+            # "Did George direct Star Wars?": the film has no director at all, which
+            # matters more than whoever "George" is.
+            return HAS_NOT_TEMPLATE.format(relation=relation, entity=self._shown(films[0]))
         return CANNOT_CONFIRM_TEMPLATE.format(person=person, relation=relation)
 
     def _answer_named_by(

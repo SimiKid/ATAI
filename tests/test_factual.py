@@ -1101,6 +1101,7 @@ wd:Q6 rdfs:label "Cameron Diaz" ; wdt:P31 wd:Q5 .
 wd:Q7 rdfs:label "Cameron Crowe" ; wdt:P31 wd:Q5 .
 wd:Q8 rdfs:label "Avatar" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q4 .
 wd:Q9 rdfs:label "Avatar: The Way of Water" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q4 .
+wd:Q10 rdfs:label "Titanic" ; wdt:P31 wd:Q11424 .
 """
 
 
@@ -1124,6 +1125,13 @@ def test_a_yes_no_question_read_as_a_list_of_films_finds_the_title(yes_no_names)
     assert parser.parse_yes_no("Did Cameron direct Avatar?") is None
     assert handler.answer(parser.parse("Did Cameron direct Avatar?")) == (
         "Yes, James Cameron directed Avatar."
+    )
+
+
+def test_a_film_without_the_relation_says_so_instead_of_doubting_the_person(yes_no_names):
+    parser, handler = yes_no_names
+    assert handler.answer(parser.parse("Did Cameron direct Titanic?")) == (
+        "No, I have no director for Titanic in my knowledge graph."
     )
 
 
