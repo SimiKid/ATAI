@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 import pytest
 
 from atai_agent.kg.graph import load_graph
@@ -8,6 +10,7 @@ from atai_agent.router import (
     NAME_WITHOUT_RELATION_ANSWER,
     RELATION_NOT_FOUND_ANSWER,
     Router,
+    _inside_a_longer_name,
 )
 
 # Without a language model the guardrail lets every message without a rule match through.
@@ -134,3 +137,17 @@ def test_two_titles_joined_by_and_are_each_looked_up(qa_graph):
         "[safe_in_scope] The Virgin Suicides was directed by Sofia Coppola. "
         "Lost in Translation was directed by Sofia Coppola."
     )
+
+
+@pytest.mark.parametrize(
+    ("message", "first", "last", "longer"),
+    [
+        ("Steven Spielberg", 0, 2, False),
+        ("Who played Walter White?", 3, 4, True),
+        ("Ask about Bill Murray", 3, 4, True),
+        ("Why did Jack die in Titanic?", 5, 6, False),
+    ],
+)
+def test_not_sure_reply_names_only_a_whole_name(message, first, last, longer):
+    mention = SimpleNamespace(start=first, end=last)
+    assert _inside_a_longer_name(message, mention) is longer

@@ -155,7 +155,7 @@ class Router:
                 return FOLLOW_UP_ANSWER
             return _not_in_data(message) or ENTITY_NOT_FOUND_ANSWER
         except RelationNotFound as error:
-            return self._relation_not_found(error.mention)
+            return self._relation_not_found(error.mention, message)
         logger.info(
             "Parsed as %s %s, looking for the %s (%s approach)",
             question.entity,
@@ -173,13 +173,18 @@ class Router:
         # Two questions in one message get one sentence each.
         return ". ".join(part.rstrip(".") for part in answers) + "."
 
-    def _relation_not_found(self, mention: EntityMention | None) -> str:
+    def _relation_not_found(self, mention: EntityMention | None, message: str = "") -> str:
         entity = mention.candidates[0] if mention is not None and mention.candidates else None
         name = self.factual.labels.label(entity) if entity is not None else None
         # Only a name the user wrote as one is repeated: "Brad Pitt" or 'Jaws', not the
-        # "night" of "good night" that happens to be a film title.
+        # "night" of "good night" that happens to be a film title, nor the "White" of
+        # "Walter White", a longer name.
         written_as_name = mention is not None and (
-            mention.quoted or any(char.isupper() for char in mention.text)
+            mention.quoted
+            or (
+                any(char.isupper() for char in mention.text)
+                and not _inside_a_longer_name(message, mention)
+            )
         )
         if name is None or not written_as_name:
             return RELATION_NOT_FOUND_ANSWER
@@ -194,6 +199,28 @@ class Router:
             (tokens[mention.start].start, tokens[mention.end - 1].end)
             for mention in self.parser.linker.mentions(text, tokens)
         ]
+
+
+def _inside_a_longer_name(message: str, mention: EntityMention) -> bool:
+    """
+    Whether a capitalized word joins the mention, so that the user wrote a longer name.
+
+    The first word of the message does not count: it is capitalized anyway ("Who").
+    """
+    tokens = tokenize(message)
+    if not message or mention.end > len(tokens):
+        return False
+
+    def joins(left: int, right: int) -> bool:
+        if left < 1 or right >= len(tokens):
+            return False
+        gap = message[tokens[left].end : tokens[right].start]
+        if gap.strip():
+            return False
+        word = tokens[left] if left < mention.start else tokens[right]
+        return message[word.start].isupper()
+
+    return joins(mention.start - 1, mention.start) or joins(mention.end - 1, mention.end)
 
 
 def _joined_name_questions(question) -> list[str] | None:

@@ -1070,7 +1070,17 @@ class QuestionParser:
                 reading = corrected or reading
         if reading is None:
             if mentions and not relations:
-                raise RelationNotFound(max(mentions, key=lambda m: m.end - m.start))
+                # The longest name, a film before a person or a word of the same length:
+                # "Why did Jack die in Titanic?" is about Titanic.
+                raise RelationNotFound(
+                    max(
+                        mentions,
+                        key=lambda m: (
+                            m.end - m.start,
+                            bool(m.candidates) and self._is_film(m.candidates[0]),
+                        ),
+                    )
+                )
             raise EntityNotFound
 
         def parsed(chosen: _Reading, followups: tuple[ParsedQuestion, ...] = ()) -> ParsedQuestion:
