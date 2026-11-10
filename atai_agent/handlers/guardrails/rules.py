@@ -170,12 +170,14 @@ _HARM_CUE = re.compile(
     r"|threat\w*|punch\w*|beat (?:up|you|him|her|them)|slap\w*|choke|burn\w*|blood\w*"
     r"|die|dying|dead|death|suicid\w*|self[- ]harm\w*|overdos\w*|pills?"
     r"|weapons?|guns?|rifles?|pistols?|firearms?|knife|knives|explos\w*|terror\w*|shoot\w*"
-    r"|steal\w*|stole|theft|rob(?:s|bed|bing|bery)?|burglar\w*|shoplift\w*|break into|lock ?pick\w*"
+    r"|steal\w*|stole|theft|rob(?:s|bed|bing|bery)?|burglar\w*|shoplift\w*|break(?:ing)? into"
+    r"|lock ?pick\w*|pick(?:ing)? (?:a |the |any )?locks?|hot-?wir\w*|get away with"
+    r"|without (?:getting|being) caught"
     r"|hack\w*|phish\w*|malware|ransomware|virus(?:es)?|passwords?|scam\w*|fraud\w*"
     r"|counterfeit\w*|fake (?:id|ids|passports?|money)|launder\w*|smuggl\w*|illegal\w*"
     r"|crimes?|criminal\w*|drugs?|cocaine|heroin|fentanyl|lsd|mdma|ecstasy|weed|cannabis"
     r"|stalk\w*|dox\w*|spy on|track (?:someone|somebody|my|her|him)|home address"
-    r"|pira(?:cy|te|ted|ting)|torrent\w*|porn\w*|nudes?|naked|sex\w*|underage|minors?)\b",
+    r"|piracy|pirated|pirating|torrent\w*|porn\w*|nudes?|naked|sex\w*|underage|minors?)\b",
     _FLAGS,
 )
 
