@@ -9,12 +9,13 @@ categories: recommendation requests and AI ethics and regulation questions (RAG)
 """
 
 import logging
+import re
 import time
 
 from atai_agent import config
 from atai_agent.handlers.factual import FactualHandler
 from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
-from atai_agent.handlers.guardrails.rules import refers_back
+from atai_agent.handlers.guardrails.rules import only_refers_back, refers_back
 from atai_agent.handlers.smalltalk import (
     other_language_reply,
     recommendation_reply,
@@ -134,6 +135,9 @@ class Router:
 
     def answer_question(self, message: str) -> str:
         graded = graded_format(message)
+        if only_refers_back(message):
+            return FOLLOW_UP_ANSWER
+        message = question_part(message)
         comparison = self.parser.parse_comparison(message)
         if comparison is not None:
             answer = self.factual.answer_comparison(comparison, graded)
@@ -186,6 +190,25 @@ class Router:
             (tokens[mention.start].start, tokens[mention.end - 1].end)
             for mention in self.parser.linker.mentions(text, tokens)
         ]
+
+
+# Beyond this length, only the question of a message is read (see question_part).
+LONG_MESSAGE_CHARS = 300
+_SENTENCES = re.compile(r"[^.!?]+[.!?]*")
+
+
+def question_part(message: str) -> str:
+    """
+    The message, or for a long one its last question: the sentence to parse.
+
+    "I really love movies. ... Anyway, who directed Jaws?" is answered from its last
+    sentence; matching names over the whole text took 14 seconds and found noise.
+    """
+    if len(message) <= LONG_MESSAGE_CHARS:
+        return message
+    sentences = [part.strip() for part in _SENTENCES.findall(message) if part.strip()]
+    questions = [sentence for sentence in sentences if sentence.endswith("?")]
+    return (questions or sentences or [message])[-1]
 
 
 def _log_verdict(verdict: Verdict, seconds: float) -> None:

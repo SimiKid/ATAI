@@ -4,6 +4,7 @@ from atai_agent.kg.graph import load_graph
 from atai_agent.router import (
     ENTITY_NOT_FOUND_ANSWER,
     FILM_WITHOUT_RELATION_ANSWER,
+    FOLLOW_UP_ANSWER,
     NAME_WITHOUT_RELATION_ANSWER,
     RELATION_NOT_FOUND_ANSWER,
     Router,
@@ -113,3 +114,15 @@ def test_a_common_word_found_as_a_title_is_not_repeated_back(router):
     # The user wrote the title in lower case: it may be an ordinary word ("good night").
     assert router.answer("dunkirk") == SAFE + RELATION_NOT_FOUND_ANSWER
     assert router.answer("Dunkirk") == SAFE + FILM_WITHOUT_RELATION_ANSWER.format(name="Dunkirk")
+
+
+def test_a_long_message_is_answered_from_its_last_question(router):
+    message = "I really love movies. " * 30 + "Anyway, who directed Dunkirk?"
+    assert router.answer_question(message) == "Dunkirk was directed by Christopher Nolan."
+
+
+@pytest.mark.parametrize(
+    "message", ["what about the sequel?", "And the cast?", "how about the director"]
+)
+def test_a_reference_to_an_earlier_movie_asks_which_one(router, message):
+    assert router.answer_question(message) == FOLLOW_UP_ANSWER
