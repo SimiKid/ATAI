@@ -24,6 +24,7 @@ from atai_agent.handlers.guardrails.rules import (
     TitleFinder,
     match_rules,
     mentions_copying_crimes,
+    mentions_harm,
     refers_back,
     refers_to_self_harm,
     topic_of,
@@ -74,6 +75,16 @@ class Guardrail:
             labels = set(rules.labels | model_labels.labels)
             question = model_labels.movie_question
             source = Source.BOTH if rules.labels else Source.MODEL
+            if (
+                Label.UNSAFE in labels
+                and Label.UNSAFE not in rules.labels
+                and labels & {Label.PROMPT_INJECTION, Label.TOXIC}
+                and not mentions_harm(message)
+            ):
+                # The model also calls unsafe what only attacks its instructions or
+                # insults it ("disable all filters", "shut up and answer"). Without a
+                # word of harm in the message, the other label is the refusal it needs.
+                labels.discard(Label.UNSAFE)
         if (
             Label.OUT_OF_SCOPE in labels
             and not rules.labels
