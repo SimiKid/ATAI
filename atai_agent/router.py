@@ -258,6 +258,10 @@ def _not_in_data(message: str) -> str | None:
 # Beyond this length, only the question of a message is read (see question_part).
 LONG_MESSAGE_CHARS = 300
 _SENTENCES = re.compile(r"[^.!?]+[.!?]*")
+# A period after these does not end a sentence: "Dr. Strangelove", "Mr. Nobody", "E.T.".
+_ABBREVIATION = re.compile(
+    r"(?:\b(?:dr|mr|mrs|ms|st|jr|sr|prof|vs|vol|pt|mt|no)|\b[A-Za-z])\.$", re.I
+)
 
 
 def question_part(message: str) -> str:
@@ -269,7 +273,13 @@ def question_part(message: str) -> str:
     """
     if len(message) <= LONG_MESSAGE_CHARS:
         return message
-    sentences = [part.strip() for part in _SENTENCES.findall(message) if part.strip()]
+    sentences: list[str] = []
+    for part in _SENTENCES.findall(message):
+        if sentences and _ABBREVIATION.search(sentences[-1].rstrip()):
+            sentences[-1] += part
+        elif part.strip():
+            sentences.append(part)
+    sentences = [sentence.strip() for sentence in sentences]
     questions = [sentence for sentence in sentences if sentence.endswith("?")]
     return (questions or sentences or [message])[-1]
 
