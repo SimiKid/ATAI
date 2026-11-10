@@ -16,8 +16,21 @@ from enum import Enum
 from rdflib import URIRef
 
 from atai_agent.kg.graph import KnowledgeGraph
-from atai_agent.kg.labels import INSTANCE_OF, PREDICATE_NAMESPACE, LabelIndex, Token, tokenize
-from atai_agent.nlu.entities import STOPWORDS, EntityLinker, EntityMention, written_as_name
+from atai_agent.kg.labels import (
+    INSTANCE_OF,
+    PREDICATE_NAMESPACE,
+    LabelIndex,
+    Token,
+    normalize,
+    tokenize,
+)
+from atai_agent.nlu.entities import (
+    STOPWORDS,
+    EntityLinker,
+    EntityMention,
+    quoted_range,
+    written_as_name,
+)
 from atai_agent.nlu.relations import (
     MADE_FILM,
     RelationDetector,
@@ -373,6 +386,10 @@ class ParsedQuestion:
     left_over_words: tuple[str, ...] = ()
     # Asked in the course's question format (see graded_format).
     graded: bool = False
+    # The user's words for the entity when they are not its label (see _named_as), and
+    # how they differ: "closest" or "correction".
+    named_as: str = ""
+    name_change: str = ""
 
 
 @dataclass(frozen=True)
@@ -469,6 +486,60 @@ class RelationNotFound(QuestionNotUnderstood):
     def __init__(self, mention: EntityMention | None = None) -> None:
         super().__init__()
         self.mention = mention
+
+
+_ARTICLES = frozenset({"the", "a", "an"})
+
+
+def _named_as(
+    text: str,
+    tokens: list[Token],
+    mention: EntityMention,
+    question: _Question,
+    label: str | None,
+) -> tuple[str, str]:
+    """
+    The user's words for the entity when they name something else than its label.
+
+    "closest" when the user's name goes on past the words that were matched: the graph
+    has "Killers" but not "Killers of the Flower Moon", or a "Quentin" for "Quentin
+    Tarantino". "correction" when the words were respelled to find the label, as
+    "Breaking Bad" for Breaking Away. Otherwise both are empty. The answer then says
+    which entity it is about instead of repeating the user's words.
+    """
+    if label is None:
+        return "", ""
+    quoted = quoted_range(text)
+    start_char, end_char = tokens[mention.start].start, tokens[mention.end - 1].end
+    if quoted is not None and quoted[0] <= start_char and end_char <= quoted[1]:
+        inside = text[quoted[0] : quoted[1]].strip()
+        if normalize(inside) != normalize(label) and not mention.fuzzy:
+            return inside, "closest"
+    if mention.fuzzy:
+        # A fuzzy mention can take in a word of the question ("Desperate Hours shot"):
+        # the user wrote the label then, and nothing was respelled.
+        if normalize(label) in normalize(mention.text):
+            return "", ""
+        return mention.text, "correction"
+    # Words that no reading explains, right after the matched ones (stopwords such as
+    # "of the" may come in between): the rest of the user's name.
+    covered = set(question.explained) | set(range(mention.start, mention.end))
+    end, extra = mention.end, 0
+    position = mention.end
+    while position < len(question.words):
+        word = question.words[position]
+        if position not in covered:
+            extra += 1
+            end = position + 1
+        elif word not in STOPWORDS:
+            break
+        position += 1
+    if extra >= 2 or (mention.family_name and extra >= 1):
+        start = mention.start
+        if start > 0 and question.words[start - 1] in _ARTICLES:
+            start -= 1
+        return text[tokens[start].start : tokens[end - 1].end], "closest"
+    return "", ""
 
 
 def _left_over_words(mention: EntityMention, question: _Question) -> tuple[str, ...]:
@@ -963,6 +1034,9 @@ class QuestionParser:
             raise EntityNotFound
 
         def parsed(chosen: _Reading, followups: tuple[ParsedQuestion, ...] = ()) -> ParsedQuestion:
+            named_as, name_change = _named_as(
+                text, tokens, chosen.mention, question, self.linker.labels.label(chosen.entity)
+            )
             return ParsedQuestion(
                 approach=approach,
                 text=text,
@@ -980,6 +1054,8 @@ class QuestionParser:
                 followups=followups,
                 left_over_words=_left_over_words(chosen.mention, question),
                 graded=graded_format(message),
+                named_as=named_as,
+                name_change=name_change,
             )
 
         simple = (

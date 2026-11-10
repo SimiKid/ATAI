@@ -999,3 +999,77 @@ def test_a_family_name_still_answers_no(stevens):
     assert handler.answer_yes_no(parser.parse_yes_no("Did Nolan direct Jaws?")) == (
         "No, Christopher Nolan is not the director of Jaws. It is Steven Spielberg."
     )
+
+
+# Names the graph has only in part, or with another spelling; a title two films share.
+NAMES_TURTLE = """
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+wdt:P57 rdfs:label "director" .
+wdt:P19 rdfs:label "place of birth" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Killers" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q2 ; wdt:P577 "2010-06-04"^^xsd:date .
+wd:Q2 rdfs:label "Robert Luketic" ; wdt:P31 wd:Q5 .
+wd:Q3 rdfs:label "Delphine Quentin" ; wdt:P31 wd:Q5 ; wdt:P19 wd:Q4 .
+wd:Q4 rdfs:label "Paris" .
+wd:Q5 rdfs:label "human" .
+wd:Q10 rdfs:label "Titanic" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q11 ; wdt:P577 "1953-04-16"^^xsd:date .
+wd:Q11 rdfs:label "Jean Negulesco" ; wdt:P31 wd:Q5 .
+wd:Q12 rdfs:label "Titanic" .
+wd:Q20 rdfs:label "Breaking Away" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q21 .
+wd:Q21 rdfs:label "Peter Yates" ; wdt:P31 wd:Q5 .
+"""
+
+
+@pytest.fixture(scope="module")
+def names():
+    graph = KnowledgeGraph()
+    graph.parse(data=NAMES_TURTLE, format="turtle")
+    labels = LabelIndex(graph)
+    return QuestionParser(graph, labels), FactualHandler(graph, labels, for_people=True)
+
+
+@pytest.mark.parametrize(
+    ("question", "named_as", "change"),
+    [
+        ("Who directed 'Killers of the Flower Moon'?", "Killers of the Flower Moon", "closest"),
+        ("Who directed Killers of the Flower Moon?", "Killers of the Flower Moon", "closest"),
+        ("Where was Quentin Tarantino born?", "Quentin Tarantino", "closest"),
+        ("Who directed Breaking Bad?", "Breaking Bad", "correction"),
+        ("Who directed Killers?", "", ""),
+        ("tell me who directed titanic pls", "", ""),
+    ],
+)
+def test_the_users_name_is_kept_when_the_graph_has_another(names, question, named_as, change):
+    parser, _ = names
+    parsed = parser.parse(question)
+    assert (parsed.named_as, parsed.name_change) == (named_as, change)
+
+
+def test_an_answer_about_the_closest_entity_says_so(names):
+    parser, handler = names
+    answer = handler.answer(parser.parse("Who directed 'Killers of the Flower Moon'?"))
+    assert answer.startswith(
+        "I don't have 'Killers of the Flower Moon' in my data; the closest I have is Killers. "
+    )
+
+
+def test_a_film_whose_title_is_shared_is_shown_with_its_year(names):
+    _, handler = names
+    assert handler._shown(URIRef("http://www.wikidata.org/entity/Q10")) == "Titanic (1953)"
+    assert handler._shown(URIRef("http://www.wikidata.org/entity/Q1")) == "Killers"
+
+
+def test_a_respelled_name_is_announced(names):
+    parser, handler = names
+    assert handler.answer(parser.parse("Who directed Breaking Bad?")).startswith(
+        "If you mean Breaking Away: "
+    )
+
+
+def test_the_graded_format_is_left_as_it_was(names):
+    parser, handler = names
+    question = "Please answer this question: Who directed 'Killers of the Flower Moon'?"
+    assert handler.answer(parser.parse(question)) == "The factual answer is: Robert Luketic (Q2)"

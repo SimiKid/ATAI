@@ -1,6 +1,7 @@
 """Factual answers: a parsed question becomes a SPARQL query on the knowledge graph."""
 
 import logging
+import re
 
 from rdflib import XSD, Literal, URIRef
 from rdflib.plugins.sparql import prepareQuery
@@ -54,6 +55,10 @@ NO_WITH_ACTUAL_TEMPLATE = "No, {value} is not the {relation} of {entity}. It is 
 NO_LINK_TEMPLATE = "No, I could not find a link between {entity} and {value} in my knowledge graph."
 HAS_TEMPLATE = "Yes, the {relation} of {entity} is {actual}."
 HAS_NOT_TEMPLATE = "No, I have no {relation} for {entity} in my knowledge graph."
+# When the graph names the entity of a question otherwise than the user did.
+CLOSEST_LEAD = "I don't have '{name}' in my data; the closest I have is {shown}. "
+CORRECTION_LEAD = "If you mean {shown}: "
+NOT_IN_DATA_TEMPLATE = "Sorry, I don't have '{name}' in my data."
 # A yes/no question whose second name was not recognized ("Did Steven direct
 # Inception?") gets the graph's answer, without a yes or a no that the graph cannot back.
 STATEMENT_TEMPLATE = "The {relation} of {entity} is {answer}."
@@ -143,12 +148,17 @@ class FactualHandler:
             logger.warning("Factual query stopped after %.0fs.", self.time_limit_seconds)
             return TIMEOUT_ANSWER
         text = wording_question or question.text
+        natural = self.natural(question.graded)
+        lead = ""
+        if natural and question.entity is not None:
+            text, lead = self._name_the_entity(question, text)
+            if not terms and question.name_change == "closest":
+                return NOT_IN_DATA_TEMPLATE.format(name=question.named_as)
         if question.count:
             count = len(terms)
-            return self._worded(question, text, [str(count)], ANSWER_TEMPLATE.format(count))
+            return lead + self._worded(question, text, [str(count)], ANSWER_TEMPLATE.format(count))
         if not terms:
             return self._no_answer(question)
-        natural = self.natural(question.graded)
         listed = self._plain_all(terms) if natural else self._render_all(terms)
         template = ANSWER_TEMPLATE.format(join_answers(listed))
         names = self._display_names(terms)
@@ -160,8 +170,35 @@ class FactualHandler:
         ):
             reply = self._yes_no_without_second_name(question, terms, names)
             if reply is not None:
-                return reply
-        return self._worded(question, text, names, template)
+                return lead + reply
+        return lead + self._worded(question, text, names, template)
+
+    def _name_the_entity(self, question: ParsedQuestion, text: str) -> tuple[str, str]:
+        """
+        The question text with the entity under its own name, and a lead for the answer.
+
+        An answer is worded from the entity's label, with the year of a film whose title
+        other entities share ("Titanic (1953)"), never from the user's words: these may
+        name something the graph does not have ("Killers of the Flower Moon", matched to
+        "Killers"). The lead says so when the names differ.
+        """
+        shown = self._shown(question.entity)
+        written = question.named_as or question.mention
+        if written:
+            text = _replace_once(text, written, shown)
+        if question.name_change == "closest":
+            return text, CLOSEST_LEAD.format(name=question.named_as, shown=shown)
+        if question.name_change == "correction":
+            return text, CORRECTION_LEAD.format(shown=shown)
+        return text, ""
+
+    def _shown(self, entity: URIRef) -> str:
+        """The label of an entity, with the year for a film whose title is shared."""
+        label = self._plain(entity)
+        if not self.is_film(entity) or len(self.labels.entities(normalize(label))) < 2:
+            return label
+        years = sorted(release_year(date) for date in self._dates(entity) if release_year(date))
+        return f"{label} ({years[0]})" if years else label
 
     def _yes_no_without_second_name(
         self, question: ParsedQuestion, terms: list[URIRef | Literal], names: list[str]
@@ -636,6 +673,12 @@ class FactualHandler:
             hidden = len(names) - MAX_ANSWERS
             names = names[:MAX_ANSWERS] + [f"{hidden} more"]
         return names
+
+
+def _replace_once(text: str, old: str, new: str) -> str:
+    """Replace the first occurrence of ``old`` in ``text``, ignoring case."""
+    found = re.search(re.escape(old), text, re.IGNORECASE)
+    return text if found is None else text[: found.start()] + new + text[found.end() :]
 
 
 def _comparison_value(value: float | str, ordering: Ordering) -> str:
