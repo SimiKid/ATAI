@@ -297,15 +297,18 @@ class FactualHandler:
         ordering = comparison.ordering
         keyed, missing = [], []
         for mention in comparison.mentions:
-            values = ((self._value_of(entity, ordering), entity) for entity in mention.candidates)
+            # Films only, when the name has any: "Star Wars" is also a video game of 1983.
+            films = [entity for entity in mention.candidates if self.is_film(entity)]
+            values = (
+                (self._value_of(entity, ordering), entity) for entity in films or mention.candidates
+            )
             found = next(((value, entity) for value, entity in values if value is not None), None)
             if found is not None:
                 keyed.append(found)
                 continue
-            film = next((entity for entity in mention.candidates if self.is_film(entity)), None)
-            if not ordering.numeric or film is None:
+            if not films:
                 return None
-            missing.append(film)
+            missing.append(films[0])
         if missing:
             return self._no_value(ordering, missing, self.natural(graded))
         best = (

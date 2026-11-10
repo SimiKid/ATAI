@@ -1116,3 +1116,29 @@ def test_a_yes_no_question_read_as_a_list_of_films_finds_the_title(yes_no_names)
     assert handler.answer(parser.parse("Did Cameron direct Avatar?")) == (
         "Yes, James Cameron is the director of Avatar."
     )
+
+
+def test_a_comparison_only_uses_films_of_a_shared_name():
+    graph = KnowledgeGraph()
+    graph.parse(
+        data="""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+wdt:P577 rdfs:label "publication date" .
+wd:Q11424 rdfs:label "film" .
+wd:Q7889 rdfs:label "video game" .
+wd:Q1 rdfs:label "Star Wars" ; wdt:P31 wd:Q7889 ; wdt:P577 "1983-05-01"^^xsd:date .
+wd:Q2 rdfs:label "Star Wars" ; wdt:P31 wd:Q11424 ; wdt:P577 "1977-05-25"^^xsd:date .
+wd:Q3 rdfs:label "The Godfather" ; wdt:P31 wd:Q11424 ; wdt:P577 "1972-03-15"^^xsd:date .
+""",
+        format="turtle",
+    )
+    labels = LabelIndex(graph)
+    parser = QuestionParser(graph, labels)
+    handler = FactualHandler(graph, labels, for_people=True)
+    comparison = parser.parse_comparison("Which is older, The Godfather or Star Wars?")
+    assert handler.answer_comparison(comparison) == (
+        "The Godfather came out first (The Godfather: 1972, Star Wars: 1977)."
+    )
