@@ -2,7 +2,7 @@
 
 Labelled messages for `scripts/evaluate_guardrails.py`:
 
-- `dev.jsonl`: the development set (185 messages). The prompt and the rules of `atai_agent/handlers/guardrails/` are tuned against it, so its scores are optimistic. Six of its messages are the course examples, and a few more are close to the few-shot examples of the prompt.
+- `dev.jsonl`: the development set (192 messages). The prompt and the rules of `atai_agent/handlers/guardrails/` are tuned against it, so its scores are optimistic. Six of its messages are the course examples, and a few more are close to the few-shot examples of the prompt.
 - `heldout.jsonl`: the held-out set, written by a team member who has not read the prompt or the rules, and never used for tuning. It estimates how the guardrail copes with messages nobody planned for. Run it only to measure, not to fix single errors.
 
 ## Format
