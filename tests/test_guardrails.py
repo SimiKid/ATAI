@@ -772,3 +772,10 @@ def test_out_of_scope_clause_without_a_film_question_stays_refused():
     model = ScriptedModel(default=reply("out_of_scope"))
     verdict = Guardrail(model).check("What's 12 plus 30, and what is 5 plus 5?")
     assert verdict.labels == {Label.OUT_OF_SCOPE}
+
+
+def test_a_medium_found_as_a_label_does_not_shield_itself():
+    message = "What's the best video game of all time?"
+    start = message.index("video game")
+    found = match_rules(message, lambda text: [(start, start + len("video game"))])
+    assert found.labels == {Label.OUT_OF_SCOPE}

@@ -238,6 +238,10 @@ _MEDIA = re.compile(
     r"|\bwho (?P<verb>painted|sang|sings|wrote the lyrics)\b",
     _FLAGS,
 )
+_MEDIA_WORDS = frozenset(
+    "book books novel novels album albums song songs painting paintings video videogame"
+    " videogames game games recipe recipes poem poems comic comics podcast podcasts".split()
+)
 _FILM_CONTEXT = re.compile(
     r"\b(?:movies?|films?|cinema|adaptations?|adapted|based on|soundtracks?|screenplay)\b",
     _FLAGS,
@@ -356,11 +360,16 @@ def _outside_titles(
 
 
 def _is_real_title(message: str, span: tuple[int, int]) -> bool:
-    """A title with another word than an article and the medium ("The Jungle Book", not "novel")."""
+    """
+    A title with another word than an article and the medium.
+
+    "The Jungle Book" is one; "novel" and "video game", which the graph has as labels of
+    their own, only name the medium.
+    """
     words = [
         w for w in re.findall(r"\w+", message[span[0] : span[1]].lower()) if w not in _ARTICLES
     ]
-    return len(words) >= 2
+    return len(words) >= 2 and not set(words) <= _MEDIA_WORDS
 
 
 def topic_of(message: str) -> Topic | None:
