@@ -1073,3 +1073,46 @@ def test_the_graded_format_is_left_as_it_was(names):
     parser, handler = names
     question = "Please answer this question: Who directed 'Killers of the Flower Moon'?"
     assert handler.answer(parser.parse(question)) == "The factual answer is: Robert Luketic (Q2)"
+
+
+# "Ridley" is the family name of an actress and the first name of a director; "Cameron"
+# is mostly a first name.
+YES_NO_NAMES_TURTLE = """
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P57 rdfs:label "director" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Daisy Ridley" ; wdt:P31 wd:Q5 .
+wd:Q2 rdfs:label "Ridley Scott" ; wdt:P31 wd:Q5 .
+wd:Q3 rdfs:label "Alien" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q2 .
+wd:Q4 rdfs:label "James Cameron" ; wdt:P31 wd:Q5 .
+wd:Q5 rdfs:label "human" .
+wd:Q6 rdfs:label "Cameron Diaz" ; wdt:P31 wd:Q5 .
+wd:Q7 rdfs:label "Cameron Crowe" ; wdt:P31 wd:Q5 .
+wd:Q8 rdfs:label "Avatar" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q4 .
+wd:Q9 rdfs:label "Avatar: The Way of Water" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q4 .
+"""
+
+
+@pytest.fixture(scope="module")
+def yes_no_names():
+    graph = KnowledgeGraph()
+    graph.parse(data=YES_NO_NAMES_TURTLE, format="turtle")
+    labels = LabelIndex(graph)
+    return QuestionParser(graph, labels), FactualHandler(graph, labels, for_people=True)
+
+
+def test_a_no_turns_into_a_yes_when_the_word_belongs_to_the_actual_answer(yes_no_names):
+    parser, handler = yes_no_names
+    assert handler.answer_yes_no(parser.parse_yes_no("Did Ridley direct Alien?")) == (
+        "Yes, Ridley Scott is the director of Alien."
+    )
+
+
+def test_a_yes_no_question_read_as_a_list_of_films_finds_the_title(yes_no_names):
+    parser, handler = yes_no_names
+    assert parser.parse_yes_no("Did Cameron direct Avatar?") is None
+    assert handler.answer(parser.parse("Did Cameron direct Avatar?")) == (
+        "Yes, James Cameron is the director of Avatar."
+    )

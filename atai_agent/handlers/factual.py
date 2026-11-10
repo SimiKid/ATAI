@@ -62,6 +62,9 @@ NOT_IN_DATA_TEMPLATE = "Sorry, I don't have '{name}' in my data."
 # A yes/no question whose second name was not recognized ("Did Steven direct
 # Inception?") gets the graph's answer, without a yes or a no that the graph cannot back.
 STATEMENT_TEMPLATE = "The {relation} of {entity} is {answer}."
+CANNOT_CONFIRM_TEMPLATE = (
+    "I can't confirm that: I have no work called '{title}' with {person} as {relation}."
+)
 _WHEN = {"=": "in {}", "<": "before {}", ">": "after {}", "range": "between {} and {}"}
 # How a bound on a value reads in an answer: "with a rating above 9.9".
 _BOUND_PHRASES = {RATING: "with a rating {}", PUBLICATION_DATE: "released {}"}
@@ -162,13 +165,11 @@ class FactualHandler:
         listed = self._plain_all(terms) if natural else self._render_all(terms)
         template = ANSWER_TEMPLATE.format(join_answers(listed))
         names = self._display_names(terms)
-        if (
-            natural
-            and asks_yes_or_no(text)
-            and question.target is Target.TAIL
-            and question.entity is not None
-        ):
-            reply = self._yes_no_without_second_name(question, terms, names)
+        if natural and asks_yes_or_no(text) and question.entity is not None:
+            if question.target is Target.TAIL:
+                reply = self._yes_no_without_second_name(question, terms, names)
+            else:
+                reply = self._yes_no_about_works(question, terms)
             if reply is not None:
                 return lead + reply
         return lead + self._worded(question, text, names, template)
@@ -221,16 +222,38 @@ class FactualHandler:
             return STATEMENT_TEMPLATE.format(relation=relation, entity=entity, answer=names[0])
         return None
 
+    def _yes_no_about_works(
+        self, question: ParsedQuestion, terms: list[URIRef | Literal]
+    ) -> str | None:
+        """
+        "Did Cameron direct Avatar?", read as the films of James Cameron.
+
+        The answer is a yes when the words left over name one of the films; otherwise
+        the bot says it cannot confirm, rather than listing the person's films.
+        """
+        if not question.left_over_words:
+            return None
+        relation = self._relation_name(question.predicate)
+        person = self._plain(question.entity)
+        named = self._answer_named_by(question.left_over_words, terms)
+        if named is not None:
+            return YES_TEMPLATE.format(value=person, relation=relation, entity=self._plain(named))
+        title = " ".join(question.left_over_words)
+        return CANNOT_CONFIRM_TEMPLATE.format(title=title, person=person, relation=relation)
+
     def _answer_named_by(
         self, words: tuple[str, ...], terms: list[URIRef | Literal]
     ) -> URIRef | None:
+        """The answer whose label has all ``words`` as whole words, the closest one first."""
         if not words:
             return None
+        matches = []
         for term in terms:
             label = self.labels.label(term) if isinstance(term, URIRef) else None
-            if label and set(words) <= set(normalize(label).split()):
-                return term
-        return None
+            tokens = normalize(label).split() if label else []
+            if tokens and set(words) <= set(tokens):
+                matches.append((len(tokens), str(term), term))
+        return min(matches)[2] if matches else None
 
     def _worded(
         self, question: ParsedQuestion, text: str, answers: list[str], template: str
@@ -334,11 +357,21 @@ class FactualHandler:
         a, b = subject.candidates[0], other.candidates[0]
         if not question.predicates:
             return NO_LINK_TEMPLATE.format(entity=name(a), value=name(b))
+        written = {a: subject.text, b: other.text}
         # The name that has the relation is the one the question is about.
         for first, second in ((a, b), (b, a)):
             for predicate in question.predicates:
                 actual = self._labelled(self.graph.objects(first, predicate))
                 if actual and self._same_kind(second, actual):
+                    # "Did Ridley direct Alien?": "Ridley" was linked to Daisy Ridley, but
+                    # the user's word is a word of the actual director's name.
+                    named = self._answer_named_by(_name_words(written[second]), actual)
+                    if named is not None:
+                        return YES_TEMPLATE.format(
+                            value=name(named),
+                            relation=self._relation_name(predicate),
+                            entity=name(first),
+                        )
                     return NO_WITH_ACTUAL_TEMPLATE.format(
                         value=name(second),
                         relation=self._relation_name(predicate),
@@ -673,6 +706,11 @@ class FactualHandler:
             hidden = len(names) - MAX_ANSWERS
             names = names[:MAX_ANSWERS] + [f"{hidden} more"]
         return names
+
+
+def _name_words(text: str) -> tuple[str, ...]:
+    """The normalized words of a name as the user wrote it, without articles."""
+    return tuple(word for word in normalize(text).split() if word not in ("the", "a", "an"))
 
 
 def _replace_once(text: str, old: str, new: str) -> str:
