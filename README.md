@@ -105,6 +105,15 @@ python scripts/llm_latency.py --model qwen3-4b --runs 10    # one model in more 
 python scripts/evaluate_guardrails.py --set tests/fixtures/guardrails/dev.jsonl --model qwen3-4b
 ```
 
+On the Nuvolos GPU application, `scripts/nuvolos_measure.sh` runs all these measurements and the tests in one go, unattended, and writes the results to `/files/eval3-results/` (see the comments at the top of the script for its settings):
+
+```bash
+nohup bash scripts/nuvolos_measure.sh > /dev/null 2>&1 &
+tail -f "$(cat /files/eval3-results/latest.txt)/run.log"
+```
+
+These are two commands: the first starts the run in the background and returns at once, the second follows its log. Ctrl+C only stops following the log; the run is over when the log ends with the summary table.
+
 The model the bot uses at an evaluation must be declared in `docs/libraries.md`.
 
 ## Development workflow
