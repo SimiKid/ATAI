@@ -31,7 +31,6 @@ from atai_agent import config  # noqa: E402
 from atai_agent.handlers import wording  # noqa: E402
 from atai_agent.handlers.wording import AnswerWriter, check_sentence  # noqa: E402
 from atai_agent.llm import open_model  # noqa: E402
-from atai_agent.router import Router  # noqa: E402
 
 _QID = re.compile(r" \(Q\d+\)$")
 
@@ -74,7 +73,7 @@ def main() -> None:
     args = parser.parse_args()
 
     wording.MAX_WORDED_ANSWERS = args.max_answers
-    router = Router()
+    router = evaluate_questions.graded_router()
     rng = random.Random(1)
     cases = evaluate_questions.build_cases(
         router, evaluate_questions.sample_facts(router, 15, rng), rng

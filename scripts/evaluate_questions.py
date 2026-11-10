@@ -36,20 +36,13 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from atai_agent import config  # noqa: E402
-from atai_agent.handlers.factual import (  # noqa: E402
-    ANSWER_TEMPLATE,
-    CORRECTION_LEAD,
-    MAX_ANSWERS,
-    join_answers,
-)
+from atai_agent.handlers.factual import ANSWER_TEMPLATE, MAX_ANSWERS, join_answers  # noqa: E402
 from atai_agent.kg.labels import FILM, INSTANCE_OF, PREDICATE_NAMESPACE  # noqa: E402
-from atai_agent.nlu.question import QuestionNotUnderstood, Target, graded_format  # noqa: E402
+from atai_agent.nlu.question import QuestionNotUnderstood, Target  # noqa: E402
 from atai_agent.nlu.relations import DDIS_NAMESPACE  # noqa: E402
 from atai_agent.router import Router  # noqa: E402
 
 FACTUAL_PREFIX = "Please answer this question with a factual approach: "
-_QID = re.compile(r" \(Q\d+\)$")
-_YEAR_ONLY = re.compile(r"^(\d{4})-01-01$")
 
 # Question templates per relation, asked about a film ("{}" is the title): core,
 # paraphrase and held-out phrasings.
@@ -308,15 +301,21 @@ def expected_answers(router: Router, case: Case) -> frozenset[str]:
 
 
 def expected_reply(router: Router, case: Case) -> str:
-    """
-    The template answer the case should get: with QIDs for a question in the course's
-    format (the graded form), as the bot writes it for a person for the others: the
-    labels alone, and a date the graph only knows by its year as the year.
-    """
+    """The answer the case should get in the graded form (see graded_router)."""
     answers = expected_answers(router, case)
-    if not graded_format(case.question):
-        answers = {_YEAR_ONLY.sub(r"\1", _QID.sub("", answer)) for answer in answers}
     return ANSWER_TEMPLATE.format(join_answers(sorted(answers, key=str.casefold)))
+
+
+def graded_router() -> Router:
+    """
+    The bot's router, answering every question in the graded form.
+
+    The benchmark measures which answers are found, not how they are written for a
+    person, so every reply is compared with the course's template.
+    """
+    router = Router()
+    router.factual.for_people = False
+    return router
 
 
 def diagnose(router: Router, case: Case) -> str:
@@ -348,9 +347,7 @@ def run(router: Router, cases: list[Case]) -> list[dict]:
         # scope, and the reply is compared without the guardrail's tags.
         reply = router.answer_question(case.question)
         elapsed = time.perf_counter() - started
-        # A respelled title is announced before the answer ("If you mean Blade Runner: ").
-        lead = CORRECTION_LEAD.split("{")[0]
-        correct = reply == expected or (reply.startswith(lead) and reply.endswith(": " + expected))
+        correct = reply == expected
         results.append(
             {
                 "relation": case.relation,
@@ -422,7 +419,7 @@ def main() -> None:
 
     if not config.GRAPH_PATH.is_file():
         sys.exit(f"Knowledge graph not found at {config.GRAPH_PATH}.")
-    router = Router()
+    router = graded_router()
     rng = random.Random(args.seed)
     cases = build_cases(router, sample_facts(router, args.facts, rng), rng)
     print(f"Asking {len(cases)} questions...")
