@@ -1274,3 +1274,24 @@ wd:Q11 rdfs:label "Lead Actor" .
     handler = FactualHandler(graph, labels, for_people=True)
     answer = handler.answer(QuestionParser(graph, labels).parse("Who starred in Main Film?"))
     assert answer == "Main Film stars Lead Actor and Cameo Person."
+
+
+def test_a_source_with_the_films_title_is_named_by_its_kind():
+    graph = KnowledgeGraph()
+    graph.parse(
+        data="""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P144 rdfs:label "based on" .
+wd:Q11424 rdfs:label "film" .
+wd:Q7725634 rdfs:label "literary work" .
+wd:Q1 rdfs:label "Fight Club" ; wdt:P31 wd:Q11424 ; wdt:P144 wd:Q2 .
+wd:Q2 rdfs:label "Fight Club" ; wdt:P31 wd:Q7725634 .
+""",
+        format="turtle",
+    )
+    labels = LabelIndex(graph)
+    handler = FactualHandler(graph, labels, for_people=True)
+    answer = handler.answer(QuestionParser(graph, labels).parse("What is Fight Club based on?"))
+    assert answer == "Fight Club is based on the book of the same name."

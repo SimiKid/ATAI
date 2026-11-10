@@ -92,6 +92,24 @@ MAIN_CHARACTER_TEMPLATE = (
 )
 CHARACTERS = URIRef("http://www.wikidata.org/prop/direct/P674")
 CAST_MEMBER = URIRef("http://www.wikidata.org/prop/direct/P161")
+BASED_ON = URIRef("http://www.wikidata.org/prop/direct/P144")
+# How the kind of a film's source reads in "based on the book of the same name".
+_SOURCE_KINDS = {
+    "literary work": "book",
+    "written work": "book",
+    "novel": "novel",
+    "short story": "short story",
+    "play": "play",
+    "dramatico-musical work": "stage work",
+    "musical": "musical",
+    "opera": "opera",
+    "film": "film",
+    "animated film": "film",
+    "television series": "TV series",
+    "comic book": "comic",
+    "comics": "comic",
+    "video game": "video game",
+}
 _MAIN_ROLE = re.compile(
     r"\b(?:main|lead(?:ing)?|central|principal)\s+(?:character|role|hero)s?\b|\bprotagonists?\b",
     re.IGNORECASE,
@@ -203,6 +221,10 @@ class FactualHandler:
             return lead + MAIN_CHARACTER_TEMPLATE.format(
                 entity=self._shown(question.entity), characters=join_answers(self._plain_all(terms))
             )
+        if natural and question.predicate == BASED_ON and len(terms) == 1:
+            sentence = self._source_of_the_same_name(question.entity, terms[0])
+            if sentence:
+                return lead + sentence
         if natural:
             template = self._sentence(question, terms)
         else:
@@ -376,6 +398,22 @@ class FactualHandler:
             # matters more than whoever "George" is.
             return HAS_NOT_TEMPLATE.format(relation=relation, entity=self._shown(works[0]))
         return CANNOT_CONFIRM_TEMPLATE.format(person=person, relation=relation)
+
+    def _source_of_the_same_name(self, film: URIRef, source: URIRef | Literal) -> str:
+        """
+        "Fight Club is based on the book of the same name." when the source has the
+        film's title: "Fight Club is based on Fight Club." reads as if it were itself.
+        """
+        if not isinstance(source, URIRef):
+            return ""
+        title = self.labels.label(film)
+        if not title or self.labels.label(source) != title:
+            return ""
+        kinds = (self.labels.label(kind) for kind in self.graph.objects(source, INSTANCE_OF))
+        kind = next((_SOURCE_KINDS[k] for k in kinds if k in _SOURCE_KINDS), None)
+        if kind is None:
+            return f"{self._shown(film)} is based on {title}, which has the same name."
+        return f"{self._shown(film)} is based on the {kind} of the same name."
 
     def _works_named_by(self, question: ParsedQuestion) -> list[URIRef]:
         """The works (not people) the left-over words name, when they are written as a name."""
