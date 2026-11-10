@@ -168,7 +168,12 @@ class Router:
     def _relation_not_found(self, mention: EntityMention | None) -> str:
         entity = mention.candidates[0] if mention is not None and mention.candidates else None
         name = self.factual.labels.label(entity) if entity is not None else None
-        if name is None:
+        # Only a name the user wrote as one is repeated: "Brad Pitt" or 'Jaws', not the
+        # "night" of "good night" that happens to be a film title.
+        written_as_name = mention is not None and (
+            mention.quoted or any(char.isupper() for char in mention.text)
+        )
+        if name is None or not written_as_name:
             return RELATION_NOT_FOUND_ANSWER
         if self.factual.is_film(entity):
             return FILM_WITHOUT_RELATION_ANSWER.format(name=name)

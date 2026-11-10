@@ -5,6 +5,7 @@ from atai_agent.router import (
     ENTITY_NOT_FOUND_ANSWER,
     FILM_WITHOUT_RELATION_ANSWER,
     NAME_WITHOUT_RELATION_ANSWER,
+    RELATION_NOT_FOUND_ANSWER,
     Router,
 )
 
@@ -105,3 +106,9 @@ def test_load_graph_reads_an_n_triples_file(tmp_path):
 def test_load_graph_reports_a_missing_file(tmp_path):
     with pytest.raises(FileNotFoundError, match="ATAI_GRAPH_PATH"):
         load_graph(tmp_path / "missing.nt")
+
+
+def test_a_common_word_found_as_a_title_is_not_repeated_back(router):
+    # The user wrote the title in lower case: it may be an ordinary word ("good night").
+    assert router.answer("dunkirk") == SAFE + RELATION_NOT_FOUND_ANSWER
+    assert router.answer("Dunkirk") == SAFE + FILM_WITHOUT_RELATION_ANSWER.format(name="Dunkirk")
