@@ -8,6 +8,14 @@ from rdflib.plugins.sparql import prepareQuery
 from rdflib.query import Result
 
 from atai_agent import config
+from atai_agent.handlers.sentences import (
+    LINK_PREFERENCE,
+    PHRASES,
+    RELATION_NAMES,
+    RELEASE_DATE,
+    head_sentence,
+    tail_sentence,
+)
 from atai_agent.handlers.wording import AnswerWriter, asks_yes_or_no
 from atai_agent.kg.graph import KnowledgeGraph, QueryTimeout, time_limit
 from atai_agent.kg.labels import GENRE, INSTANCE_OF, LabelIndex, normalize, subclasses
@@ -159,11 +167,16 @@ class FactualHandler:
                 return NOT_IN_DATA_TEMPLATE.format(name=question.named_as)
         if question.count:
             count = len(terms)
-            return lead + self._worded(question, text, [str(count)], ANSWER_TEMPLATE.format(count))
+            template = (
+                self._count_sentence(question, count) if natural else ANSWER_TEMPLATE.format(count)
+            )
+            return lead + self._worded(question, text, [str(count)], template)
         if not terms:
             return self._no_answer(question)
-        listed = self._plain_all(terms) if natural else self._render_all(terms)
-        template = ANSWER_TEMPLATE.format(join_answers(listed))
+        if natural:
+            template = self._sentence(question, terms)
+        else:
+            template = ANSWER_TEMPLATE.format(join_answers(self._render_all(terms)))
         names = self._display_names(terms)
         if natural and asks_yes_or_no(text) and question.entity is not None:
             if question.target is Target.TAIL:
@@ -173,6 +186,73 @@ class FactualHandler:
             if reply is not None:
                 return lead + reply
         return lead + self._worded(question, text, names, template)
+
+    def _sentence(self, question: ParsedQuestion, terms: list[URIRef | Literal]) -> str:
+        """
+        The answer as a fixed sentence for a person, when the model does not word it.
+
+        "Jaws was directed by Steven Spielberg.", "Steven Spielberg directed Jaws, ...".
+        A question that selects or ranks ("the oldest movie by ...") gets "The answer is
+        ...", as the plain relation would not say why these answers were chosen.
+        """
+        listed = join_answers(self._plain_all(terms))
+        if question.entity is None:
+            return f"Here is what I found: {listed}."
+        if question.ordering or question.filters or question.year or question.thresholds:
+            return f"The answer is {listed}."
+        entity = self._shown(question.entity)
+        single = self._plain(terms[0]) if len(terms) == 1 else ""
+        if question.target is Target.TAIL:
+            sentence = tail_sentence(question.predicate, entity, listed, single)
+        else:
+            sentence = head_sentence(question.predicate, entity, listed)
+        if sentence:
+            return sentence
+        relation = self._relation_name(question.predicate, natural=True)
+        if question.target is Target.TAIL and single:
+            return STATEMENT_TEMPLATE.format(relation=relation, entity=entity, answer=single)
+        if question.target is Target.TAIL:
+            return f"Here is what I have for the {relation} of {entity}: {listed}."
+        return f"Here is what I have with {entity} as {relation}: {listed}."
+
+    def _count_sentence(self, question: ParsedQuestion, count: int) -> str:
+        if question.entity is None:
+            return f"I count {count} in my data."
+        entity = self._shown(question.entity)
+        phrase = PHRASES.get(question.predicate)
+        if question.target is Target.HEAD and phrase is not None and phrase.head is not None:
+            return f"{entity} {phrase.head} {count} {'film' if count == 1 else 'films'}."
+        relation = self._relation_name(question.predicate, natural=True)
+        return f"I count {count} in my data for the {relation} of {entity}."
+
+    def _yes(self, predicate: URIRef, value, entity, natural: bool) -> str:
+        """The yes to a link from ``entity`` to ``value`` through ``predicate``."""
+        name = self._plain if natural else self.render
+        phrase = PHRASES.get(predicate) if natural else None
+        if phrase is not None and phrase.head is not None and not self.is_film(value):
+            return f"Yes, {name(value)} {phrase.head} {self._shown(entity)}."
+        if phrase is not None:
+            return f"Yes, {self._shown(entity)} {phrase.tail} {name(value)}."
+        return YES_TEMPLATE.format(
+            value=name(value), relation=self._relation_name(predicate, natural), entity=name(entity)
+        )
+
+    def _no_with_actual(self, predicate: URIRef, value, entity, actual, natural: bool) -> str:
+        """The no to a link from ``entity`` to ``value``, with the graph's actual values."""
+        name = self._plain if natural else self.render
+        names = self._plain_all if natural else self._render_all
+        if natural:
+            shown = self._plain(entity) if predicate == RELEASE_DATE else self._shown(entity)
+            single = self._plain(actual[0]) if len(actual) == 1 else ""
+            sentence = tail_sentence(predicate, shown, join_answers(names(actual)), single)
+            if sentence:
+                return f"No, {sentence}"
+        return NO_WITH_ACTUAL_TEMPLATE.format(
+            value=name(value),
+            relation=self._relation_name(predicate, natural),
+            entity=name(entity),
+            actual=join_answers(names(actual)),
+        )
 
     def _name_the_entity(self, question: ParsedQuestion, text: str) -> tuple[str, str]:
         """
@@ -213,13 +293,16 @@ class FactualHandler:
         is stated without a yes or a no, since the name may be of someone the graph does
         not know. Several answers without a match keep the template.
         """
-        relation = self._relation_name(question.predicate)
-        entity = self._plain(question.entity)
         named = self._answer_named_by(question.left_over_words, terms)
         if named is not None:
-            return YES_TEMPLATE.format(value=self._plain(named), relation=relation, entity=entity)
+            return self._yes(question.predicate, named, question.entity, natural=True)
         if len(names) == 1:
-            return STATEMENT_TEMPLATE.format(relation=relation, entity=entity, answer=names[0])
+            entity = self._shown(question.entity)
+            sentence = tail_sentence(question.predicate, entity, names[0], names[0])
+            relation = self._relation_name(question.predicate, natural=True)
+            return sentence or STATEMENT_TEMPLATE.format(
+                relation=relation, entity=entity, answer=names[0]
+            )
         return None
 
     def _yes_no_about_works(
@@ -233,11 +316,11 @@ class FactualHandler:
         """
         if not question.left_over_words:
             return None
-        relation = self._relation_name(question.predicate)
+        relation = self._relation_name(question.predicate, natural=True)
         person = self._plain(question.entity)
         named = self._answer_named_by(question.left_over_words, terms)
         if named is not None:
-            return YES_TEMPLATE.format(value=person, relation=relation, entity=self._plain(named))
+            return self._yes(question.predicate, question.entity, named, natural=True)
         title = " ".join(question.left_over_words)
         return CANNOT_CONFIRM_TEMPLATE.format(title=title, person=person, relation=relation)
 
@@ -341,22 +424,24 @@ class FactualHandler:
         taken for the film Up. When nothing fits, the result is None and the message
         is read as an ordinary question instead.
         """
-        name = self._plain if self.natural(graded) else self.render
-        names = self._plain_all if self.natural(graded) else self._render_all
+        natural = self.natural(graded)
+        name = self._plain if natural else self.render
         subject, other = question.subject, question.object
         if other is None:
-            return self._has_relation(subject, question.predicates, name, names)
+            return self._has_relation(subject, question.predicates, natural)
         for a in subject.candidates:
             for b in other.candidates:
-                for first, second in ((a, b), (b, a)):
-                    predicates = question.predicates or tuple(self.graph.predicates(first, second))
-                    for predicate in predicates:
-                        if (first, predicate, second) in self.graph:
-                            return YES_TEMPLATE.format(
-                                value=name(second),
-                                relation=self._relation_name(predicate),
-                                entity=name(first),
-                            )
+                links = [
+                    (first, predicate, second)
+                    for first, second in ((a, b), (b, a))
+                    for predicate in (
+                        question.predicates or tuple(self.graph.predicates(first, second))
+                    )
+                    if (first, predicate, second) in self.graph
+                ]
+                if links:
+                    first, predicate, second = min(links, key=_link_rank)
+                    return self._yes(predicate, second, first, natural)
         a, b = subject.candidates[0], other.candidates[0]
         if not question.predicates:
             return NO_LINK_TEMPLATE.format(entity=name(a), value=name(b))
@@ -370,50 +455,63 @@ class FactualHandler:
                     # the user's word is a word of the actual director's name.
                     named = self._answer_named_by(_name_words(written[second]), actual)
                     if named is not None:
-                        return YES_TEMPLATE.format(
-                            value=name(named),
-                            relation=self._relation_name(predicate),
-                            entity=name(first),
-                        )
-                    return NO_WITH_ACTUAL_TEMPLATE.format(
-                        value=name(second),
-                        relation=self._relation_name(predicate),
-                        entity=name(first),
-                        actual=join_answers(names(actual)),
-                    )
+                        return self._yes(predicate, named, first, natural)
+                    return self._no_with_actual(predicate, second, first, actual, natural)
         if self.is_film(a) and self.is_film(b):
             return None
         if self.is_film(a) or self.is_film(b):
             # Neither ordering has a value: the film has no (labelled) value at all.
             film = a if self.is_film(a) else b
             return HAS_NOT_TEMPLATE.format(
-                relation=self._relation_name(question.predicates[0]), entity=name(film)
+                relation=self._relation_name(question.predicates[0], natural), entity=name(film)
             )
         return NO_TEMPLATE.format(
-            value=name(b), relation=self._relation_name(question.predicates[0]), entity=name(a)
+            value=name(b),
+            relation=self._relation_name(question.predicates[0], natural),
+            entity=name(a),
         )
 
-    def _has_relation(self, subject, predicates: tuple[URIRef, ...], name, names) -> str:
+    def _has_relation(self, subject, predicates: tuple[URIRef, ...], natural: bool) -> str:
         """ "Has Interstellar won an award?": whether the entity has any value for the relation."""
+        name = self._plain if natural else self.render
+        names = self._plain_all if natural else self._render_all
         for entity in subject.candidates:
             for predicate in predicates:
                 actual = self._labelled(self.graph.objects(entity, predicate))
-                if actual:
-                    return HAS_TEMPLATE.format(
-                        relation=self._relation_name(predicate),
-                        entity=name(entity),
-                        actual=join_answers(names(actual)),
-                    )
+                if not actual:
+                    continue
+                if natural:
+                    single = self._plain(actual[0]) if len(actual) == 1 else ""
+                    listed = join_answers(names(actual))
+                    sentence = tail_sentence(predicate, self._shown(entity), listed, single)
+                    if sentence:
+                        return f"Yes, {sentence}"
+                return HAS_TEMPLATE.format(
+                    relation=self._relation_name(predicate, natural),
+                    entity=name(entity),
+                    actual=join_answers(names(actual)),
+                )
         return HAS_NOT_TEMPLATE.format(
-            relation=self._relation_name(predicates[0]), entity=name(subject.candidates[0])
+            relation=self._relation_name(predicates[0], natural),
+            entity=name(subject.candidates[0]),
         )
 
     def _same_kind(self, value: URIRef, actual: list[URIRef | Literal]) -> bool:
         """Whether ``value`` could be one of ``actual``: both films, or both not films."""
         return self.is_film(value) == any(self.is_film(term) for term in actual)
 
-    def _relation_name(self, predicate: URIRef) -> str:
-        return self.labels.label(predicate) or predicate.rsplit("/", 1)[-1]
+    def _relation_name(self, predicate: URIRef, natural: bool = False) -> str:
+        """
+        The relation as a sentence names it: the graph's label, or a readable name.
+
+        Answers for a person prefer the readable names ("release date" for "publication
+        date"); a predicate without a label in the graph gets one in any case (P569).
+        """
+        readable = RELATION_NAMES.get(predicate)
+        label = self.labels.label(predicate)
+        if natural:
+            return readable or label or predicate.rsplit("/", 1)[-1]
+        return label or readable or predicate.rsplit("/", 1)[-1]
 
     def _no_value(
         self, ordering: Ordering, terms: list[URIRef | Literal], natural: bool = False
@@ -432,7 +530,7 @@ class FactualHandler:
         if question.entity is None:
             return NO_SELECTION_TEMPLATE.format(conditions=" and ".join(_conditions(question)))
         entity = self.labels.label(question.entity) or question.mention
-        relation = self.labels.label(question.predicate) or question.predicate.rsplit("/", 1)[-1]
+        relation = self._relation_name(question.predicate, self.natural(question.graded))
         if question.filters or question.year is not None or question.thresholds:
             # The filters may have removed every answer the graph has.
             unfiltered = len(self._candidates(question))
@@ -711,6 +809,14 @@ class FactualHandler:
         return names
 
 
+def _link_rank(link: tuple[URIRef, URIRef, URIRef]) -> int:
+    """The rank of a found link among LINK_PREFERENCE; any other link comes last."""
+    _, predicate, _ = link
+    return (
+        LINK_PREFERENCE.index(predicate) if predicate in LINK_PREFERENCE else len(LINK_PREFERENCE)
+    )
+
+
 def _name_words(text: str) -> tuple[str, ...]:
     """The normalized words of a name as the user wrote it, without articles."""
     return tuple(word for word in normalize(text).split() if word not in ("the", "a", "an"))
@@ -756,6 +862,9 @@ def display_literal(literal: Literal) -> str:
     text = render_literal(literal)
     if literal.datatype in (XSD.date, XSD.dateTime) and text.endswith("-01-01"):
         return text[:4]
+    if literal.datatype in (XSD.float, XSD.double, XSD.decimal, XSD.integer) and text.isdigit():
+        # Amounts such as a box office are easier to read with separators.
+        return f"{int(text):,}" if len(text) > 4 else text
     return text
 
 

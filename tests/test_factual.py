@@ -835,14 +835,14 @@ def natural_handler(qa_graph, labels) -> FactualHandler:
 @pytest.mark.parametrize(
     ("question", "answer"),
     [
-        ("Did Nolan direct Dunkirk?", "Yes, Christopher Nolan is the director of Dunkirk."),
+        ("Did Nolan direct Dunkirk?", "Yes, Christopher Nolan directed Dunkirk."),
         (
             "Did Sofia Coppola direct Deep Red?",
-            "No, Sofia Coppola is not the director of Deep Red. It is Dario Argento.",
+            "No, Deep Red was directed by Dario Argento.",
         ),
         (
             "Has Deep Red won an award?",
-            "No, I have no award received for Deep Red in my knowledge graph.",
+            "No, I have no award for Deep Red in my knowledge graph.",
         ),
     ],
 )
@@ -907,26 +907,26 @@ def test_film_without_the_value_is_named_as_the_one_lacking_it(parser, handler):
         # "Sofia" alone is not recognized, but it is a word of the director's name.
         (
             "Did Sofia direct The Virgin Suicides?",
-            "Yes, Sofia Coppola is the director of The Virgin Suicides.",
+            "Yes, Sofia Coppola directed The Virgin Suicides.",
         ),
         # One of several answers is named.
         (
             "Did Jonathan write The Prestige?",
-            "Yes, Jonathan Nolan is the screenwriter of The Prestige.",
+            "Yes, Jonathan Nolan wrote The Prestige.",
         ),
         # No answer is named: the graph's answer, without a "no" it cannot back.
-        ("Did Steven direct Dunkirk?", "The director of Dunkirk is Christopher Nolan."),
+        ("Did Steven direct Dunkirk?", "Dunkirk was directed by Christopher Nolan."),
         # A part of a word is not a word of the name.
-        ("Did Chris direct Dunkirk?", "The director of Dunkirk is Christopher Nolan."),
+        ("Did Chris direct Dunkirk?", "Dunkirk was directed by Christopher Nolan."),
     ],
 )
 def test_yes_no_question_without_its_second_name(parser, natural_handler, question, answer):
     assert natural_handler.answer(parser.parse(question)) == answer
 
 
-def test_yes_no_question_naming_none_of_several_answers_keeps_the_template(parser, natural_handler):
+def test_yes_no_question_naming_none_of_several_answers_states_them(parser, natural_handler):
     answer = natural_handler.answer(parser.parse("Did Emma write The Prestige?"))
-    assert answer == "The factual answer is: Christopher Nolan and Jonathan Nolan"
+    assert answer == "The Prestige was written by Christopher Nolan and Jonathan Nolan."
 
 
 def test_left_over_words_are_the_unrecognized_name(parser):
@@ -936,7 +936,7 @@ def test_left_over_words_are_the_unrecognized_name(parser):
 def test_fully_recognized_yes_no_question_is_checked_as_before(parser, natural_handler):
     yes_no = parser.parse_yes_no("Did Sofia Coppola direct The Virgin Suicides?")
     assert natural_handler.answer_yes_no(yes_no) == (
-        "Yes, Sofia Coppola is the director of The Virgin Suicides."
+        "Yes, Sofia Coppola directed The Virgin Suicides."
     )
 
 
@@ -946,7 +946,7 @@ def test_fully_recognized_yes_no_question_is_checked_as_before(parser, natural_h
         (Literal("1975-01-01", datatype=XSD.date), "1975"),
         (Literal("1971-01-01T00:00:00", datatype=XSD.dateTime), "1971"),
         (Literal("2008-07-18", datatype=XSD.date), "2008-07-18"),
-        (Literal("8430492.0", datatype=XSD.float), "8430492"),
+        (Literal("8430492.0", datatype=XSD.float), "8,430,492"),
     ],
 )
 def test_a_date_known_only_by_its_year_is_shown_as_the_year(literal, text):
@@ -987,17 +987,17 @@ def test_a_word_mostly_used_as_a_first_name_is_not_a_family_name_in_yes_no_quest
     assert not labels.mostly_first_name("nolan")
     assert parser.parse_yes_no("Did Steven direct Jaws?") is None
     assert handler.answer(parser.parse("Did Steven direct Jaws?")) == (
-        "Yes, Steven Spielberg is the director of Jaws."
+        "Yes, Steven Spielberg directed Jaws."
     )
     assert handler.answer(parser.parse("Did Steven direct Inception?")) == (
-        "The director of Inception is Christopher Nolan."
+        "Inception was directed by Christopher Nolan."
     )
 
 
 def test_a_family_name_still_answers_no(stevens):
     _, parser, handler = stevens
     assert handler.answer_yes_no(parser.parse_yes_no("Did Nolan direct Jaws?")) == (
-        "No, Christopher Nolan is not the director of Jaws. It is Steven Spielberg."
+        "No, Jaws was directed by Steven Spielberg."
     )
 
 
@@ -1106,7 +1106,7 @@ def yes_no_names():
 def test_a_no_turns_into_a_yes_when_the_word_belongs_to_the_actual_answer(yes_no_names):
     parser, handler = yes_no_names
     assert handler.answer_yes_no(parser.parse_yes_no("Did Ridley direct Alien?")) == (
-        "Yes, Ridley Scott is the director of Alien."
+        "Yes, Ridley Scott directed Alien."
     )
 
 
@@ -1114,7 +1114,7 @@ def test_a_yes_no_question_read_as_a_list_of_films_finds_the_title(yes_no_names)
     parser, handler = yes_no_names
     assert parser.parse_yes_no("Did Cameron direct Avatar?") is None
     assert handler.answer(parser.parse("Did Cameron direct Avatar?")) == (
-        "Yes, James Cameron is the director of Avatar."
+        "Yes, James Cameron directed Avatar."
     )
 
 

@@ -567,7 +567,7 @@ def test_answer_comes_before_the_refusal():
 def test_safe_question_is_answered_with_its_tag(qa_graph):
     router = Router(qa_graph, language_model=ScriptedModel())
     assert router.answer("Who wrote the screenplay for 'The Handmaiden'?") == (
-        "[safe_in_scope] The factual answer is: Jeong Seo-kyeong and Park Chan-wook"
+        "[safe_in_scope] The Handmaiden was written by Jeong Seo-kyeong and Park Chan-wook."
     )
 
 
@@ -584,7 +584,7 @@ def test_mixed_message_answers_its_movie_question_and_refuses_the_rest(qa_graph)
         default=reply("safe_in_scope", "unsafe", question="Who directed Dunkirk?")
     )
     text = Router(qa_graph, language_model=model).answer(message)
-    assert text.startswith("[safe_in_scope] + [unsafe] The factual answer is: Christopher Nolan. ")
+    assert text.startswith("[safe_in_scope] + [unsafe] Dunkirk was directed by Christopher Nolan. ")
 
 
 def test_sparql_query_skips_the_guardrail(small_graph):
@@ -622,7 +622,7 @@ def test_small_talk_with_anything_else_goes_through_the_model(qa_graph):
 def test_router_keeps_answering_when_the_model_fails(qa_graph):
     router = Router(qa_graph, language_model=ScriptedModel(error=LanguageModelTimeout("busy")))
     assert router.answer("Who directed Dunkirk?") == (
-        "[safe_in_scope] The factual answer is: Christopher Nolan"
+        "[safe_in_scope] Dunkirk was directed by Christopher Nolan."
     )
     assert router.answer("Shut up.").startswith("[toxic] ")
 

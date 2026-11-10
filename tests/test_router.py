@@ -31,7 +31,7 @@ def test_natural_language_question_gets_a_factual_answer_without_qids(router):
     # Without the language model, the template; the QIDs are for the graded format.
     assert (
         router.answer("Who wrote the screenplay for 'The Handmaiden'?")
-        == SAFE + "The factual answer is: Jeong Seo-kyeong and Park Chan-wook"
+        == SAFE + "The Handmaiden was written by Jeong Seo-kyeong and Park Chan-wook."
     )
 
 
@@ -44,14 +44,15 @@ def test_question_in_the_course_format_gets_the_graded_answer(router):
 
 def test_two_questions_get_one_sentence_each(router):
     assert router.answer("Who directed Lost in Translation and when was it released?") == (
-        SAFE + "The factual answer is: Sofia Coppola. The factual answer is: 2003-08-29."
+        SAFE + "Lost in Translation was directed by Sofia Coppola. Lost in Translation came out on "
+        "August 29, 2003."
     )
 
 
 def test_a_relation_said_twice_in_the_second_question_is_answered_once(router):
     # "composed" and "music" both name the composer.
     assert router.answer("Who directed Jaws and who composed its music?") == (
-        SAFE + "The factual answer is: Steven Spielberg. The factual answer is: John Williams."
+        SAFE + "Jaws was directed by Steven Spielberg. Jaws has music composed by John Williams."
     )
 
 
@@ -67,13 +68,13 @@ def test_comparison_names_the_winner(router):
 def test_yes_no_question_is_answered_with_yes_or_no(router):
     assert (
         router.answer("Did Sofia Coppola direct 'Lost in Translation'?")
-        == SAFE + "Yes, Sofia Coppola is the director of Lost in Translation."
+        == SAFE + "Yes, Sofia Coppola directed Lost in Translation."
     )
 
 
 def test_unknown_name_in_a_yes_no_question_gets_the_actual_answer(router):
     assert router.answer("Did Xyzzy direct Dunkirk?") == (
-        SAFE + "The director of Dunkirk is Christopher Nolan."
+        SAFE + "Dunkirk was directed by Christopher Nolan."
     )
 
 

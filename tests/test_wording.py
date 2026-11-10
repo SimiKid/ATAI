@@ -260,7 +260,7 @@ def test_rejected_wording_keeps_the_template(qa_graph, labels, parser):
     handler = handler_with(qa_graph, labels, model)
     answer = handler.answer(parser.parse("Who directed Dunkirk?"))
     # Written for a person: the template without the QIDs of the graded format.
-    assert answer == ANSWER_TEMPLATE.format("Christopher Nolan")
+    assert answer == "Dunkirk was directed by Christopher Nolan."
 
 
 # --- Routing ---------------------------------------------------------------------------------
@@ -277,7 +277,7 @@ def test_router_tags_a_worded_answer(qa_graph):
 
 def test_router_without_a_model_keeps_the_template(qa_graph):
     assert Router(qa_graph).answer("Who directed Dunkirk?") == (
-        "[safe_in_scope] " + ANSWER_TEMPLATE.format("Christopher Nolan")
+        "[safe_in_scope] Dunkirk was directed by Christopher Nolan."
     )
 
 
