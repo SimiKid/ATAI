@@ -1250,3 +1250,27 @@ wd:Q3 rdfs:label "Penny Fleck" .
 def test_user_tags_are_shown_with_spaces():
     assert display_literal(Literal("alternate_reality")) == "alternate reality"
     assert display_literal(Literal("tt0068646")) == "tt0068646"
+
+
+def test_cast_starts_with_the_actor_of_most_films_not_the_most_mentioned_person():
+    graph = KnowledgeGraph()
+    graph.parse(
+        data="""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P161 rdfs:label "cast member" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Main Film" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q10, wd:Q11 .
+wd:Q2 rdfs:label "Second Film" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q11 ; wdt:P57 wd:Q10 .
+wd:Q3 rdfs:label "Third Film" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q11 ; wdt:P57 wd:Q10 ;
+    wdt:P58 wd:Q10 ; wdt:P162 wd:Q10 .
+wd:Q10 rdfs:label "Cameo Person" .
+wd:Q11 rdfs:label "Lead Actor" .
+""",
+        format="turtle",
+    )
+    labels = LabelIndex(graph)
+    handler = FactualHandler(graph, labels, for_people=True)
+    answer = handler.answer(QuestionParser(graph, labels).parse("Who starred in Main Film?"))
+    assert answer == "Main Film stars Lead Actor and Cameo Person."

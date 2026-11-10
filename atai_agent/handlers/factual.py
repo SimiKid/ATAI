@@ -91,6 +91,7 @@ MAIN_CHARACTER_TEMPLATE = (
     "data include {characters}."
 )
 CHARACTERS = URIRef("http://www.wikidata.org/prop/direct/P674")
+CAST_MEMBER = URIRef("http://www.wikidata.org/prop/direct/P161")
 _MAIN_ROLE = re.compile(
     r"\b(?:main|lead(?:ing)?|central|principal)\s+(?:character|role|hero)s?\b|\bprotagonists?\b",
     re.IGNORECASE,
@@ -864,20 +865,24 @@ class FactualHandler:
 
     def _by_prominence(self, terms: list[URIRef | Literal]) -> list[URIRef | Literal]:
         """
-        Entities with the most statements about and pointing to them first.
+        The best known first: people with the most acting credits, then entities with
+        the most statements about and pointing to them.
 
-        A person's credits and a film's facts make them better known: the cast of
-        Forrest Gump starts with Tom Hanks, not with an extra whose name comes first
-        in the alphabet. Values and ties keep their alphabetical order.
+        The cast of Forrest Gump starts with Tom Hanks, not with an extra whose name
+        comes first in the alphabet. Acting credits come first because cameos and
+        archive footage give people many statements of other kinds: counted by
+        statements, The Avengers started with Stan Lee and Forrest Gump had John Lennon
+        second. Values and ties keep their alphabetical order.
         """
 
-        def key(term: URIRef | Literal) -> tuple[int, str]:
+        def key(term: URIRef | Literal) -> tuple[int, int, str]:
             if isinstance(term, Literal):
-                return 0, render_literal(term).casefold()
+                return 0, 0, render_literal(term).casefold()
+            roles = sum(1 for _ in self.graph.subjects(CAST_MEMBER, term))
             statements = sum(1 for _ in self.graph.predicate_objects(term)) + sum(
                 1 for _ in self.graph.subject_predicates(term)
             )
-            return -statements, (self.labels.label(term) or "").casefold()
+            return -roles, -statements, (self.labels.label(term) or "").casefold()
 
         return sorted(set(terms), key=key)
 
