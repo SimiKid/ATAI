@@ -17,6 +17,8 @@ MAX_ROWS = 100
 TIME_LIMIT_SECONDS = 30.0
 
 NO_RESULTS_ANSWER = "The query returned no results."
+# A string literal with a language tag: "Inception"@en.
+_LANGUAGE_TAG = re.compile(r'("(?:[^"\\]|\\.)*")@[A-Za-z]+(?:-[A-Za-z0-9]+)*')
 PARSE_ERROR_ANSWER = (
     "I could not parse this as a SPARQL query. Please check the syntax and send only "
     "the query itself, starting with PREFIX or SELECT. I can answer SELECT and ASK queries."
@@ -100,10 +102,20 @@ class SparqlHandler:
         self.time_limit_seconds = time_limit_seconds
 
     def answer(self, message: str) -> str:
+        text = extract_query(message)
+        answer = self._answer(text)
+        untagged = _LANGUAGE_TAG.sub(r"\1", text)
+        if answer == NO_RESULTS_ANSWER and untagged != text:
+            # The graph's labels have no language tag, so "Inception"@en matches nothing.
+            logger.info("No results; trying the query again without language tags.")
+            return self._answer(untagged)
+        return answer
+
+    def _answer(self, text: str) -> str:
         try:
             with _PARSE_LOCK:
                 # Only read queries parse here; update statements are a separate grammar.
-                query = prepareQuery(extract_query(message), initNs=PREFIXES)
+                query = prepareQuery(text, initNs=PREFIXES)
         except ParseException as error:
             logger.info("SPARQL syntax error: %s", error)
             return PARSE_ERROR_ANSWER

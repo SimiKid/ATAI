@@ -303,3 +303,20 @@ def test_plain_query_is_left_unchanged():
 
 def test_parse_error_explains_what_to_send(handler):
     assert handler.answer("SELECT ?s WHERE { ?s ?p }") == PARSE_ERROR_ANSWER
+
+
+def test_a_label_with_a_language_tag_is_also_tried_without_it(handler):
+    # The graph's labels have no language tag.
+    query = (
+        "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> "
+        'SELECT ?m WHERE { ?m rdfs:label "Alpha Film"@en . }'
+    )
+    assert handler.answer(query) == "Q1"
+
+
+def test_a_query_without_results_and_without_tags_says_so(handler):
+    query = (
+        "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> "
+        'SELECT ?m WHERE { ?m rdfs:label "No Such Film" . }'
+    )
+    assert handler.answer(query) == "The query returned no results."
