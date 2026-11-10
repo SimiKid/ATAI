@@ -95,6 +95,7 @@ _MAIN_ROLE = re.compile(
     r"\b(?:main|lead(?:ing)?|central|principal)\s+(?:character|role|hero)s?\b|\bprotagonists?\b",
     re.IGNORECASE,
 )
+_TAG_WORDS = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)+")
 _WHEN = {"=": "in {}", "<": "before {}", ">": "after {}", "range": "between {} and {}"}
 # How a bound on a value reads in an answer: "with a rating above 9.9".
 _BOUND_PHRASES = {RATING: "with a rating {}", PUBLICATION_DATE: "released {}"}
@@ -970,6 +971,9 @@ def display_literal(literal: Literal) -> str:
     if literal.datatype in (XSD.float, XSD.double, XSD.decimal, XSD.integer) and text.isdigit():
         # Amounts such as a box office are easier to read with separators.
         return f"{int(text):,}" if len(text) > 4 else text
+    if literal.datatype is None and _TAG_WORDS.fullmatch(text):
+        # User tags join their words with underscores: "alternate_reality".
+        return text.replace("_", " ")
     return text
 
 

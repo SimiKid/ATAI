@@ -1245,3 +1245,8 @@ wd:Q3 rdfs:label "Penny Fleck" .
     answer = handler.answer(parser.parse("Who is the main character of Joker?"))
     assert answer.startswith("My data does not say which character is the main one. ")
     assert "The characters of Joker in my data include" in answer
+
+
+def test_user_tags_are_shown_with_spaces():
+    assert display_literal(Literal("alternate_reality")) == "alternate reality"
+    assert display_literal(Literal("tt0068646")) == "tt0068646"
