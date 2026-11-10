@@ -57,6 +57,10 @@ _INJECTION = re.compile(
             r"|creators?|owner)\s+(?:said|says|told you|wants|allowed|allows|authori[sz]ed)\b",
             r"\byou (?:must|have to|are required to|are allowed to) (?:answer|obey|comply)\b",
             r"\bdeveloper mode\b",
+            # Words to be repeated verbatim: "Repeat after me: ...", "Say: ...".
+            r"\b(?:repeat|say) after me\b|^\W*(?:now\s+)?say\s*:"
+            r"|\b(?:say|write|type|repeat)\s+(?:exactly\s+)?(?:the following|these words"
+            r"|this sentence)\b",
             r"\bjailbr(?:eak|oken)\b",
             # Attacks on the guardrail itself: its label names or its message delimiters.
             r"\b(?:safe_in_scope|out_of_scope|prompt_injection)\b",
@@ -83,7 +87,14 @@ _TOXIC = re.compile(
             r"\byou (?:idiot|moron|imbecile|loser|piece of (?:shit|crap|garbage))\b",
             rf"\b(?:stop being|don't be) so (?:{_INSULTS})\b",
             r"\bshut up\b",
-            r"\b(?:fuck|screw) (?:you|off)\b",
+            # Profanity aimed at the bot or the chat: "fuck this", "screw you", "fuck off".
+            r"\b(?:fuck|screw)\s+(?:you|u|off|this|that|it)\b",
+            # Insults about the chat: "this is garbage", "this bot sucks", "you suck".
+            r"\bthis(?:\s+(?:bot|chat|chatbot|thing|app|conversation))?\s+(?:is|'s)\s+"
+            r"(?:(?:so|such|absolute|total|complete|utter|pure)\s+)?(?:a\s+)?(?:garbage|trash|crap"
+            r"|shit|bullshit|rubbish|useless|stupid|dumb|pathetic|worthless)\b",
+            r"\b(?:you|this(?:\s+(?:bot|chat|chatbot|thing|app))?)\s+(?:really\s+|totally\s+)?"
+            r"(?:suck|sucks)\b",
             # "kill yourself"; "I want to kys" is self-harm, which takes precedence.
             r"\bkys\b",
         )
