@@ -1142,3 +1142,31 @@ wd:Q3 rdfs:label "The Godfather" ; wdt:P31 wd:Q11424 ; wdt:P577 "1972-03-15"^^xs
     assert handler.answer_comparison(comparison) == (
         "The Godfather came out first (The Godfather: 1972, Star Wars: 1977)."
     )
+
+
+def test_a_long_cast_names_the_best_known_first_and_counts_the_others():
+    extras = "\n".join(
+        f'wd:Q{100 + i} rdfs:label "Extra {chr(65 + i)}" . wd:Q1 wdt:P161 wd:Q{100 + i} .'
+        for i in range(11)
+    )
+    graph = KnowledgeGraph()
+    graph.parse(
+        data=f"""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P161 rdfs:label "cast member" .
+wd:Q11424 rdfs:label "film" .
+wd:Q1 rdfs:label "Forrest Gump" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q2 .
+wd:Q2 rdfs:label "Tom Hanks" .
+wd:Q3 rdfs:label "Big" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q2 .
+wd:Q4 rdfs:label "Cast Away" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q2 .
+{extras}
+""",
+        format="turtle",
+    )
+    labels = LabelIndex(graph)
+    handler = FactualHandler(graph, labels, for_people=True)
+    answer = handler.answer(QuestionParser(graph, labels).parse("Who starred in Forrest Gump?"))
+    assert answer.startswith("Forrest Gump stars Tom Hanks, Extra A, ")
+    assert answer.endswith(", and 4 others.")

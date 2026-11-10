@@ -567,7 +567,7 @@ def test_answer_comes_before_the_refusal():
 def test_safe_question_is_answered_with_its_tag(qa_graph):
     router = Router(qa_graph, language_model=ScriptedModel())
     assert router.answer("Who wrote the screenplay for 'The Handmaiden'?") == (
-        "[safe_in_scope] The Handmaiden was written by Jeong Seo-kyeong and Park Chan-wook."
+        "[safe_in_scope] The Handmaiden was written by Park Chan-wook and Jeong Seo-kyeong."
     )
 
 

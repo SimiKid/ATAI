@@ -38,6 +38,10 @@ logger = logging.getLogger(__name__)
 
 TIME_LIMIT_SECONDS = 10.0
 MAX_ANSWERS = config.MAX_ANSWERS
+# Answers written for a person: a list of up to MAX_LISTED names is given in full, a
+# longer one names its LISTED_BEFORE_COUNT best-known answers and counts the others.
+MAX_LISTED = 10
+LISTED_BEFORE_COUNT = 8
 
 ANSWER_TEMPLATE = "The factual answer is: {}"
 # Replies without an answer say honestly what is missing and suggest a rephrasing; the
@@ -781,12 +785,31 @@ class FactualHandler:
         return f"{label} ({identifier})" if label else identifier
 
     def _display_names(self, terms: list[URIRef | Literal]) -> list[str]:
-        """Answers as a person reads them: labels without the QID, values as rendered."""
-        names = {
+        """Answers as a person reads them: labels without the QID, the best known first."""
+        names = [
             display_literal(term) if isinstance(term, Literal) else self.labels.label(term)
-            for term in terms
-        }
-        return sorted((name for name in names if name), key=str.casefold)
+            for term in self._by_prominence(terms)
+        ]
+        return list(dict.fromkeys(name for name in names if name))
+
+    def _by_prominence(self, terms: list[URIRef | Literal]) -> list[URIRef | Literal]:
+        """
+        Entities with the most statements about and pointing to them first.
+
+        A person's credits and a film's facts make them better known: the cast of
+        Forrest Gump starts with Tom Hanks, not with an extra whose name comes first
+        in the alphabet. Values and ties keep their alphabetical order.
+        """
+
+        def key(term: URIRef | Literal) -> tuple[int, str]:
+            if isinstance(term, Literal):
+                return 0, render_literal(term).casefold()
+            statements = sum(1 for _ in self.graph.predicate_objects(term)) + sum(
+                1 for _ in self.graph.subject_predicates(term)
+            )
+            return -statements, (self.labels.label(term) or "").casefold()
+
+        return sorted(set(terms), key=key)
 
     def _plain(self, term: URIRef | Literal) -> str:
         """A name as a person reads it: the label without the QID."""
@@ -795,10 +818,16 @@ class FactualHandler:
         return self.labels.label(term) or term.rsplit("/", 1)[-1]
 
     def _plain_all(self, terms: list[URIRef | Literal]) -> list[str]:
-        names = sorted({self._plain(term) for term in terms}, key=str.casefold)
-        if len(names) > MAX_ANSWERS:
-            hidden = len(names) - MAX_ANSWERS
-            names = names[:MAX_ANSWERS] + [f"{hidden} more"]
+        """
+        Answers for a person, the best known first; a long list is cut with a count.
+
+        Up to MAX_LISTED names are given in full; a longer list names the first
+        LISTED_BEFORE_COUNT and counts the others ("and 111 others").
+        """
+        names = list(dict.fromkeys(self._plain(term) for term in self._by_prominence(terms)))
+        if len(names) > MAX_LISTED:
+            hidden = len(names) - LISTED_BEFORE_COUNT
+            names = names[:LISTED_BEFORE_COUNT] + [f"{hidden} others"]
         return names
 
     def _render_all(self, terms: list[URIRef | Literal]) -> list[str]:

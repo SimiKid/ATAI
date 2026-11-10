@@ -31,7 +31,7 @@ def test_natural_language_question_gets_a_factual_answer_without_qids(router):
     # Without the language model, the template; the QIDs are for the graded format.
     assert (
         router.answer("Who wrote the screenplay for 'The Handmaiden'?")
-        == SAFE + "The Handmaiden was written by Jeong Seo-kyeong and Park Chan-wook."
+        == SAFE + "The Handmaiden was written by Park Chan-wook and Jeong Seo-kyeong."
     )
 
 
