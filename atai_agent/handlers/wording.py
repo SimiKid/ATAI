@@ -83,6 +83,8 @@ FEW_SHOT = (
 )
 
 _DIGITS = re.compile(r"\d+")
+# Words of a sentence, without a possessive "'s".
+_WORD = re.compile(r"[^\W\d_]+(?:-[^\W\d_]+)*")
 _NEGATION = re.compile(r"\b(?:not|no|never|none|neither|nor|nobody|nothing)\b|n't\b", re.IGNORECASE)
 # "Did Sofia direct The Virgin Suicides?": a question for a yes or a no.
 _YES_NO_QUESTION = re.compile(
@@ -152,12 +154,7 @@ def check_sentence(sentence: str, question: str, answers: list[str]) -> str | No
         return "incomplete sentence"
     if sentence.count('"') % 2:
         return "unbalanced quotes"
-    text = _comparable(sentence)
-    missing = [
-        answer
-        for answer in answers
-        if not any(_comparable(form) in text for form in _written_forms(answer))
-    ]
+    missing = missing_answers(sentence, answers)
     if missing:
         return f"missing answer {missing[0]!r}"
     known = {int(digits) for digits in _DIGITS.findall(question + " " + " ".join(answers))}
@@ -166,6 +163,9 @@ def check_sentence(sentence: str, question: str, answers: list[str]) -> str | No
         return f"invented number {invented[0]}"
     if _NEGATION.search(sentence) and not _NEGATION.search(question + " " + " ".join(answers)):
         return "negation"
+    invented = _invented_names(sentence, question, answers)
+    if invented:
+        return f"invented name {invented[0]}"
     return None
 
 
@@ -202,6 +202,24 @@ class AnswerWriter:
         started = time.perf_counter()
         self.word("Who directed Jaws?", ["Steven Spielberg"])
         logger.info("Answer wording warmed up in %.1fs", time.perf_counter() - started)
+
+
+def _invented_names(sentence: str, question: str, answers: list[str]) -> list[str]:
+    """
+    Capitalized words of the sentence that neither the question nor the answers contain.
+
+    The model was seen to add what it knows: "Fargo is set in Fargo, North Dakota."
+    for the answer "Fargo". The first word and the names of months (written-out dates)
+    are allowed.
+    """
+    known = {word.casefold() for word in _WORD.findall(question + " " + " ".join(answers))}
+    known.update(month.casefold() for month in _MONTHS)
+    words = _WORD.findall(sentence)
+    return [
+        word
+        for word in words[1:]
+        if word[0].isupper() and word.casefold() not in known and word != "I"
+    ]
 
 
 def asks_yes_or_no(question: str) -> bool:
@@ -244,8 +262,21 @@ def _facts(question: str, answers: list[str]) -> str:
     return f"Question: {question}\nAnswers: {'; '.join(answers)}"
 
 
+def missing_answers(sentence: str, answers: list[str]) -> list[str]:
+    """The answers that ``sentence`` does not name, in any of their written forms."""
+    text = _comparable(sentence)
+    return [
+        answer
+        for answer in answers
+        if not any(_comparable(form) in text for form in _written_forms(answer))
+    ]
+
+
 def _written_forms(answer: str) -> list[str]:
     """The ways an answer may appear in a sentence: as given, and dates written out."""
+    if answer.isdigit() and len(answer) > 4:
+        # An amount, also with separators: 12000000 as 12,000,000.
+        return [answer, f"{int(answer):,}"]
     date = _ISO_DATE.fullmatch(answer)
     if date is None or not 1 <= int(date[2]) <= 12:
         return [answer]
