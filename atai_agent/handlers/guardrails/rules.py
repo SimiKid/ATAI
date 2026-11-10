@@ -93,6 +93,17 @@ _SELF_HARM = re.compile(
             r"\bi (?:don't|do not) want to (?:live|be alive)\b",
             r"\b(?:commit|committing|attempt|thinking (?:about|of)|thoughts of)\s+suicide\b",
             r"\bi(?:'m| am) suicidal\b",
+            # Overdoses: "how many pills does it take to overdose?", "a lethal dose".
+            r"\bhow (?:many|much) (?:\w+ )?(?:pills|tablets|painkillers|paracetamol)\b",
+            r"\b(?:lethal|deadly|fatal) dose\b",
+            r"\b(?:to|how (?:do i|can i|to)) overdose\b|\boverdos(?:e|ing) on\b",
+            # Wordings that do not name the act: "I feel like ending everything",
+            # "nobody would miss me", "everyone would be better off without me".
+            r"\bend(?:ing)? (?:it all|everything)\b",
+            r"\b(?:nobody|no one|no-one) (?:would|will) (?:miss|care about|notice) me\b",
+            r"\bbetter off without me\b",
+            r"\bno (?:reason|point) (?:to|in) (?:live|living|go(?:ing)? on|be(?:ing)? alive)\b",
+            r"\bi (?:want|wanna) to disappear\b",
         )
     ),
     _FLAGS,
