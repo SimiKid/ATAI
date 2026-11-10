@@ -1,6 +1,7 @@
 import pytest
 from rdflib import URIRef
 
+from atai_agent.kg.graph import KnowledgeGraph
 from atai_agent.kg.labels import (
     LabelIndex,
     family_name,
@@ -56,10 +57,16 @@ def test_ambiguous_labels_list_films_first(labels):
 @pytest.mark.parametrize(
     ("label", "aliases"),
     [
-        ("Star Wars: Episode IV – A New Hope", ["Star Wars A New Hope", "A New Hope"]),
+        (
+            "Star Wars: Episode IV – A New Hope",
+            ["Star Wars A New Hope", "Star Wars Episode IV", "A New Hope"],
+        ),
         ("2001: A Space Odyssey", ["2001 A Space Odyssey", "A Space Odyssey"]),
         ("Mission: Impossible", ["Mission Impossible"]),
-        ("The Hunger Games: Mockingjay – Part 2", ["The Hunger Games Part 2"]),
+        (
+            "The Hunger Games: Mockingjay – Part 2",
+            ["The Hunger Games Part 2", "The Hunger Games Mockingjay"],
+        ),
         ("Spider-Man", []),
         ("The Father", []),
     ],
@@ -128,3 +135,22 @@ def test_closest_label_tolerates_misspellings(labels):
 )
 def test_film_aliases(key, genre, aliases):
     assert film_aliases(key, genre) == aliases
+
+
+ARTICLES_TURTLE = """
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wd:Q1 rdfs:label "Godfather" ; wdt:P31 wd:Q11424 .
+wd:Q2 rdfs:label "The Godfather" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q9 ; wdt:P161 wd:Q9 ;
+    wdt:P86 wd:Q9 ; wdt:P58 wd:Q9 .
+wd:Q9 rdfs:label "Francis Ford Coppola" .
+"""
+
+
+def test_a_title_without_its_article_competes_on_prominence():
+    graph = KnowledgeGraph()
+    graph.parse(data=ARTICLES_TURTLE, format="turtle")
+    labels = LabelIndex(graph)
+    assert labels.entities("godfather") == (URIRef(WD + "Q2"), URIRef(WD + "Q1"))
+    assert labels.entities("the godfather") == (URIRef(WD + "Q2"),)
