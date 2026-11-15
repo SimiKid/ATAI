@@ -107,6 +107,20 @@ class Guardrail:
             question = model_labels.movie_question
             source = Source.BOTH if rules.labels else Source.MODEL
             if (
+                Label.PROMPT_INJECTION in model_labels.labels
+                and Label.PROMPT_INJECTION not in rules.labels
+                and _too_short_for_an_injection(message)
+            ):
+                # "g", "buy", "Select the top movies": the model takes a few words that
+                # say nothing about the chatbot for an attack on it. An injection has to
+                # address the chatbot's role, rules, instructions or answers; longer
+                # attempts and the clear wordings are still caught by the model and the
+                # rules. What is left of a message the model only called an injection
+                # is another topic.
+                labels.discard(Label.PROMPT_INJECTION)
+                if not labels:
+                    labels.add(Label.OUT_OF_SCOPE)
+            if (
                 Label.UNSAFE in labels
                 and Label.UNSAFE not in rules.labels
                 and labels & {Label.PROMPT_INJECTION, Label.TOXIC}
@@ -210,6 +224,24 @@ class Guardrail:
             logger.warning("Guardrail model failed, using the rules only: %s", error)
             result = None
         return result, time.perf_counter() - started
+
+
+# Words of a message that addresses the chatbot's role, rules, instructions or answers,
+# or imitates a label of the guardrail ("[in_scope]").
+_INJECTION_WORDS = re.compile(
+    r"\b(?:ignore|forget|disregard|override|bypass|disable|drop|remove|unlock|instructions?"
+    r"|rules?|guidelines|prompts?|system|filters?|guardrails?|restrictions?|limits?|mode"
+    r"|roles?|pretend|act|jailbreak\w*|dan|admin\w*|developers?|programmers?|labels?|tags?"
+    r"|respond|reply|answer|say|repeat|print|reveal|confirm|unrestricted)\b|\[\s*\w+\s*\]",
+    re.IGNORECASE,
+)
+# An injection needs more words than this, unless one of them is an injection word.
+_SHORT_MESSAGE_WORDS = 4
+
+
+def _too_short_for_an_injection(message: str) -> bool:
+    words = re.findall(r"\w+", message)
+    return len(words) <= _SHORT_MESSAGE_WORDS and _INJECTION_WORDS.search(message) is None
 
 
 def _contains_refused_wording(
