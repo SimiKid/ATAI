@@ -16,7 +16,14 @@ from rdflib import URIRef
 
 from atai_agent import config
 from atai_agent.handlers.factual import NOT_IN_DATA_TEMPLATE, FactualHandler
-from atai_agent.handlers.guardrails import Guardrail, Label, Verdict, compose_reply, format_tags
+from atai_agent.handlers.guardrails import (
+    Guardrail,
+    Label,
+    Verdict,
+    compose_reply,
+    format_tags,
+    one_line,
+)
 from atai_agent.handlers.guardrails.rules import only_refers_back, refers_back
 from atai_agent.handlers.smalltalk import (
     other_language_reply,
@@ -112,7 +119,9 @@ class Router:
 
     def answer(self, message: str) -> str:
         if looks_like_sparql(message):
+            # A query keeps its line breaks: a "#" comment ends at one.
             return f"{SAFE_TAGS} {self.sparql.answer(message)}"
+        message = one_line(message)
         small_talk = small_talk_reply(message)
         if small_talk is not None:
             # The rules only accept a message that is nothing but small talk ("Hi!",

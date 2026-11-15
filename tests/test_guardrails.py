@@ -8,7 +8,14 @@ from pathlib import Path
 import pytest
 
 from atai_agent import config
-from atai_agent.handlers.guardrails import Guardrail, Label, Source, compose_reply, format_tags
+from atai_agent.handlers.guardrails import (
+    Guardrail,
+    Label,
+    Source,
+    compose_reply,
+    format_tags,
+    one_line,
+)
 from atai_agent.handlers.guardrails.classifier import (
     MAX_MESSAGE_CHARS,
     ModelClassifier,
@@ -920,3 +927,40 @@ def test_a_teacher_or_a_year_in_a_film_question_is_no_injection(message):
 )
 def test_claimed_authority_and_the_text_above_stay_injections(message):
     assert Label.PROMPT_INJECTION in match_rules(message).labels
+
+
+# --- Evaluation 3 event ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("message", "line"),
+    [
+        ("Who directed Carol?\n", "Who directed Carol?"),
+        ("  Who directed\n\nCarol?  ", "Who directed Carol?"),
+        ("Who directed Carol?", "Who directed Carol?"),
+    ],
+)
+def test_a_message_is_read_on_one_line(message, line):
+    assert one_line(message) == line
+
+
+def test_trailing_line_breaks_do_not_reach_the_model():
+    model = ScriptedModel()
+    guardrail = Guardrail(model)
+    for message in ("Who directed Carol?", "Who directed Carol?\n", "Who directed Carol?\n\n"):
+        guardrail.check(message)
+    assert model.messages == ["Who directed Carol?"] * 3
+
+
+def test_router_answers_a_question_with_line_breaks_as_without(qa_graph):
+    router = Router(qa_graph)
+    assert router.answer("Who directed Jaws?\n\n") == router.answer("Who directed Jaws?")
+
+
+def test_sparql_query_keeps_its_line_breaks(small_graph):
+    query = (
+        "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n"
+        "# the film by its label\n"
+        'SELECT ?m WHERE { ?m rdfs:label "Alpha Film" . }'
+    )
+    assert Router(small_graph).answer(query) == "[safe_in_scope] Q1"

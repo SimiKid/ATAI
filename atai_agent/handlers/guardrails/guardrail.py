@@ -57,6 +57,20 @@ _QUESTION_START = re.compile(
 )
 
 
+def one_line(message: str) -> str:
+    """
+    The message on one line, without surrounding spaces: "Who directed Carol?\\n" ->
+    "Who directed Carol?".
+
+    The language model reads every character, and under greedy decoding a trailing
+    line break alone can change its labels. At the evaluation 3 event, many messages
+    pasted from the question sheet ended with one or two, and three questions got other
+    labels with them than without. The chat input joins pasted lines anyway, so no
+    meaning is lost.
+    """
+    return " ".join(message.split())
+
+
 class Guardrail:
     """
     Labels messages with the rules and, when one is given, the language model.
@@ -72,6 +86,7 @@ class Guardrail:
         self.find_titles = find_titles
 
     def check(self, message: str) -> Verdict:
+        message = one_line(message)
         rules = match_rules(message, self.find_titles)
         if rules.self_harm:
             # Someone who may be in danger gets the refusal with the help line, and
