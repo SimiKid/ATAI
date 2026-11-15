@@ -68,6 +68,8 @@ def test_goodbye_gets_a_goodbye():
         "Good morning! Can you tell me who directed Jaws?",
         "Thanks, and who composed its music?",
         "Who directed The Help?",
+        "What features does Inception have?",
+        "Do you understand Inception?",
         "",
     ],
 )
@@ -115,6 +117,15 @@ def test_the_same_greeting_gets_a_different_reply_the_next_time():
         ("hmm", ("Anything else", "Is there another", "Feel free")),
         ("good night", ("Goodbye", "Bye", "See you")),
         ("thanks, that was helpful!", ("You're welcome", "Glad I could help", "My pleasure")),
+        # Evaluation 3 event.
+        ("thanks bye", ("Goodbye", "Bye", "See you")),
+        ("ok bye", ("Goodbye", "Bye", "See you")),
+        ("what features can do you have", ("I can tell you", "I answer questions")),
+        ("What features do you have?", ("I can tell you", "I answer questions")),
+        ("what can u do", ("I can tell you", "I answer questions")),
+        ("parlez vous francais?", ("I only speak English", "I answer in English only")),
+        ("Do you speak German?", ("I only speak English", "I answer in English only")),
+        ("Can you answer in Spanish?", ("I only speak English", "I answer in English only")),
     ],
 )
 def test_questions_about_the_bot_get_their_own_answer(message, start):
