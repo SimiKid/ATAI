@@ -462,6 +462,62 @@ def test_a_genre_no_film_has_leaves_no_answer(parser, handler, question, answer)
     assert handler.answer(parser.parse(question)) == answer
 
 
+@pytest.fixture(scope="module")
+def people_graph() -> KnowledgeGraph:
+    graph = KnowledgeGraph()
+    graph.parse(
+        data="""
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P57 rdfs:label "director" .
+wdt:P161 rdfs:label "cast member" .
+wd:Q11424 rdfs:label "film" .
+wd:Q5 rdfs:label "human" .
+wd:Q1 rdfs:label "Christopher Nolan" ; wdt:P31 wd:Q5 .
+wd:Q2 rdfs:label "Willow Smith" ; wdt:P31 wd:Q5 .
+wd:Q3 rdfs:label "Michael Caine" ; wdt:P31 wd:Q5 .
+wd:Q10 rdfs:label "Dunkirk" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q1 .
+wd:Q11 rdfs:label "The Prestige" ; wdt:P31 wd:Q11424 ; wdt:P57 wd:Q1 ; wdt:P161 wd:Q3 .
+wd:Q12 rdfs:label "I Am Legend" ; wdt:P31 wd:Q11424 ; wdt:P161 wd:Q2 .
+""",
+        format="turtle",
+    )
+    return graph
+
+
+@pytest.mark.parametrize(
+    ("question", "answer"),
+    [
+        (
+            "Which movies did Christopher Nolan direct that starred Michael Caine?",
+            "The factual answer is: The Prestige (Q11)",
+        ),
+        # Evaluation 3 event: no film links them, so neither person's films are the answer.
+        (
+            "Which movies did Christopher Nolan direct that starred Willow Smith?",
+            "None of the 2 I found for Christopher Nolan (director) match the rest of your "
+            "question.",
+        ),
+        (
+            "which movies did Christopher Nolan direct, that starred Will Smith?",
+            "None of the 1 I found for Willow Smith (cast member) match the rest of your question.",
+        ),
+        # A name in another sentence is not a condition.
+        (
+            "I like Willow Smith. Which movies did Christopher Nolan direct?",
+            "The factual answer is: Dunkirk (Q10) and The Prestige (Q11)",
+        ),
+    ],
+)
+def test_a_person_asked_of_films_in_the_same_sentence_is_a_condition(
+    people_graph, question, answer
+):
+    labels = LabelIndex(people_graph)
+    handler = FactualHandler(people_graph, labels)
+    assert handler.answer(QuestionParser(people_graph, labels).parse(question)) == answer
+
+
 REMAKES = "The factual answer is: A Fistful of Dollars (Q1602) and Last Man Standing (Q1603)"
 
 
