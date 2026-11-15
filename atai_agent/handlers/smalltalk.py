@@ -277,6 +277,12 @@ def recommendation_reply(message: str) -> str | None:
     return choose(_RECOMMENDATION_REPLIES, "recommendation").format(example=example_question())
 
 
+def asks_to_repeat(message: str) -> bool:
+    """Whether a message only asks to repeat the last answer ("Can you repeat that?")."""
+    found = _SMALL_TALK.fullmatch(_normalize(message))
+    return found is not None and found["repeat"] is not None
+
+
 def _normalize(message: str) -> str:
     """Lower case, apostrophes and punctuation as spaces: "What's up?!" -> "what s up"."""
     return " ".join(re.sub(r"[^\w\s]", " ", message.lower()).split())

@@ -18,6 +18,7 @@ from openapi.models.rest_chat_message import RestChatMessage
 from speakeasypy import Chatroom, EventType, Speakeasy
 
 from atai_agent import config
+from atai_agent.conversation import ConversationStore
 from atai_agent.router import Router
 
 logger = logging.getLogger(__name__)
@@ -189,6 +190,8 @@ class Bot:
         self, router: Router, on_first_login: Callable[[bool], None] | None = None
     ) -> None:
         self.router = router
+        # What each room said so far, for follow-up questions and multi-turn dialogues.
+        self.conversations = ConversationStore()
         # Called once, with whether it succeeded, when the first login attempt is over.
         self._on_first_login = on_first_login
         self.executor = ThreadPoolExecutor(
@@ -377,7 +380,8 @@ class Bot:
         logger.info("Room %s | received: %r", room.room_id, message)
         started = time.perf_counter()
         try:
-            reply = self.router.answer(message)
+            with self.conversations.open(room.room_id) as conversation:
+                reply = self.router.answer(message, conversation)
         except Exception:
             logger.exception("Room %s | answering failed.", room.room_id)
             reply = FALLBACK_ANSWER

@@ -11,10 +11,12 @@ categories: recommendation requests and AI ethics and regulation questions (RAG)
 import logging
 import re
 import time
+from dataclasses import dataclass, field
 
-from rdflib import URIRef
+from rdflib import Literal, URIRef
 
 from atai_agent import config
+from atai_agent.conversation import Conversation, Turn
 from atai_agent.handlers.factual import NOT_IN_DATA_TEMPLATE, FactualHandler
 from atai_agent.handlers.guardrails import (
     Guardrail,
@@ -24,8 +26,10 @@ from atai_agent.handlers.guardrails import (
     format_tags,
     one_line,
 )
-from atai_agent.handlers.guardrails.rules import only_refers_back, refers_back
+from atai_agent.handlers.guardrails.rules import only_refers_back, referred_noun, refers_back
+from atai_agent.handlers.phrasing import example_question
 from atai_agent.handlers.smalltalk import (
+    asks_to_repeat,
     other_language_reply,
     recommendation_reply,
     small_talk_reply,
@@ -33,7 +37,7 @@ from atai_agent.handlers.smalltalk import (
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
-from atai_agent.kg.labels import LabelIndex, tokenize
+from atai_agent.kg.labels import HUMAN, INSTANCE_OF, LabelIndex, tokenize
 from atai_agent.llm import LanguageModel
 from atai_agent.nlu.entities import EntityMention, quoted_range, written_as_name
 from atai_agent.nlu.question import (
@@ -57,6 +61,15 @@ FOLLOW_UP_ANSWER = (
     "Sorry, I don't keep track of our conversation, so I don't know which movie or person "
     "you mean. Could you ask again with the title or the name in quotes? For example: Who "
     "starred in 'Inception'?"
+)
+# With the conversation kept, when none of its answers was about a film or a person.
+UNKNOWN_REFERENCE_ANSWER = (
+    "Sorry, I don't know which movie or person you mean. Could you ask again with the title "
+    "or the name in quotes? For example: Who starred in 'Inception'?"
+)
+REPEAT_TEMPLATE = "Sure, here it is again: {reply}"
+NOTHING_TO_REPEAT_ANSWER = (
+    "I haven't answered anything yet. You could ask me, for example: {example}"
 )
 # The same, naming what was recognized, so the user sees whether it was the right one.
 FILM_WITHOUT_RELATION_ANSWER = (
@@ -117,7 +130,25 @@ class Router:
         self.guardrail = guardrail
         self.factual.writer = writer
 
-    def answer(self, message: str) -> str:
+    def answer(self, message: str, conversation: Conversation | None = None) -> str:
+        """
+        The reply to ``message``, its tags first.
+
+        With the ``conversation`` of its chatroom, a question can refer to the film or
+        person of an earlier answer ("Who directed it?"), a request to repeat gets the
+        last reply again, and the message is remembered for the next one. Without it,
+        each message stands alone, as in the evaluation scripts.
+        """
+        if conversation is not None and asks_to_repeat(one_line(message)):
+            # Not remembered: the last reply stays the one to repeat.
+            return f"{SAFE_TAGS} {self._repeated(conversation)}"
+        about = _About()
+        reply = self._reply(message, conversation, about)
+        if conversation is not None:
+            conversation.remember(Turn(message, reply, tuple(about.films), tuple(about.people)))
+        return reply
+
+    def _reply(self, message: str, conversation: Conversation | None, about: "_About") -> str:
         if looks_like_sparql(message):
             # A query keeps its line breaks: a "#" comment ends at one.
             return f"{SAFE_TAGS} {self.sparql.answer(message)}"
@@ -133,21 +164,38 @@ class Router:
         _log_verdict(verdict, time.perf_counter() - started)
         answer = None
         if verdict.answers_question:
-            answer = self._fixed_reply(message) if verdict.labels == SAFE else None
-            answer = answer or self.answer_question(verdict.movie_question or message)
+            if verdict.labels == SAFE:
+                answer = self._fixed_reply(message, conversation)
+            answer = answer or self._answer_question(
+                verdict.movie_question or message, conversation, about
+            )
         return compose_reply(verdict, message, answer)
 
-    def _fixed_reply(self, message: str) -> str | None:
+    def _repeated(self, conversation: Conversation) -> str:
+        if conversation.last_reply is None:
+            return NOTHING_TO_REPEAT_ANSWER.format(example=example_question())
+        return REPEAT_TEMPLATE.format(reply=_without_tags(conversation.last_reply))
+
+    def _fixed_reply(self, message: str, conversation: Conversation | None) -> str | None:
         """Questions in another language, and recommendation requests (not answered yet)."""
         reply = other_language_reply(message) or recommendation_reply(message)
         if reply is not None:
             logger.info("Answered with a fixed reply")
         return reply
 
-    def answer_question(self, message: str) -> str:
+    def answer_question(self, message: str, conversation: Conversation | None = None) -> str:
+        """The answer to a movie question, from the knowledge graph."""
+        return self._answer_question(message, conversation, _About())
+
+    def _answer_question(
+        self, message: str, conversation: Conversation | None, about: "_About"
+    ) -> str:
         graded = graded_format(message)
+        if conversation is not None:
+            message = self._with_what_was_said_before(message, conversation)
+        follow_up_answer = FOLLOW_UP_ANSWER if conversation is None else UNKNOWN_REFERENCE_ANSWER
         if only_refers_back(message):
-            return FOLLOW_UP_ANSWER
+            return follow_up_answer
         message = question_part(self._with_the_film_named_before(message))
         comparison = self.parser.parse_comparison(message)
         if comparison is not None:
@@ -158,12 +206,15 @@ class Router:
         if yes_no is not None:
             answer = self.factual.answer_yes_no(yes_no, graded)
             if answer is not None:
+                for mention in (yes_no.subject, yes_no.object):
+                    if mention is not None and mention.candidates:
+                        self._note(about, mention.candidates[0])
                 return answer
         try:
             question = self.parser.parse(message)
         except EntityNotFound:
             if refers_back(message):
-                return FOLLOW_UP_ANSWER
+                return follow_up_answer
             return _not_in_data(message) or ENTITY_NOT_FOUND_ANSWER
         except RelationNotFound as error:
             return self._relation_not_found(error.mention, message)
@@ -178,11 +229,74 @@ class Router:
         texts = _joined_name_questions(question) or sub_questions(
             question.text, question.mention, len(parts)
         )
-        answers = [self.factual.answer(part, text) for part, text in zip(parts, texts, strict=True)]
+        answers = []
+        for part, text in zip(parts, texts, strict=True):
+            found: list[URIRef | Literal] = []
+            answers.append(self.factual.answer(part, text, found=found))
+            # A single answer can be referred to ("When was he born?"); one of several
+            # cannot.
+            for entity in (part.entity, *(found if len(found) == 1 else ())):
+                self._note(about, entity)
         if len(answers) == 1:
             return answers[0]
         # Two questions in one message get one sentence each.
         return ". ".join(part.rstrip(".") for part in answers) + "."
+
+    def _note(self, about: "_About", entity: URIRef | Literal | None) -> None:
+        """Keep a film or a person an answer is about, for the questions that follow."""
+        if not isinstance(entity, URIRef):
+            return
+        if self.factual.is_film(entity):
+            about.films.append(entity)
+        elif (entity, INSTANCE_OF, HUMAN) in self.factual.graph:
+            about.people.append(entity)
+
+    def _with_what_was_said_before(self, message: str, conversation: Conversation) -> str:
+        """
+        The message with the film or person it refers to written out, from the
+        conversation: "Who directed 'Jaws'?" for "Who directed it?" after a question about
+        Jaws, "When was 'Steven Spielberg' born?" for "When was he born?" after an answer
+        naming him, "What is the director of 'Jaws'?" for "and the director?".
+
+        A message that names a film or person of its own is returned as it is, and so is
+        one whose reference the conversation cannot resolve.
+        """
+        if not (refers_back(message) or only_refers_back(message)) or self._names_named(message):
+            return message
+        film, person = conversation.last_film, conversation.last_person
+        noun = referred_noun(message)
+        if noun is not None:
+            if film is None:
+                return message
+            return f"What is the {noun} of '{self.factual.labels.label(film)}'?"
+        names = {
+            "film": self.factual.labels.label(film) if film is not None else None,
+            "person": self.factual.labels.label(person) if person is not None else None,
+        }
+
+        def written_out(reference: re.Match) -> str:
+            kind = reference.lastgroup
+            name = names[kind.removesuffix("_of")]
+            if name is None:
+                return reference[0]
+            return f"'{name}''s" if kind.endswith("_of") else f"'{name}'"
+
+        resolved = _REFERENCE.sub(written_out, message)
+        if resolved != message:
+            logger.info("Read %r as %r from the conversation", message, resolved)
+        return resolved
+
+    def _names_named(self, text: str) -> bool:
+        """Whether a text names a film or a person of its own, with a capital or in quotes."""
+        tokens = tokenize(text)
+        for mention in self.parser.linker.mentions(text, tokens):
+            entity = mention.candidates[0]
+            named = mention.quoted or written_as_name(text, tokens, mention.start)
+            if named and (
+                self.factual.is_film(entity) or (entity, INSTANCE_OF, HUMAN) in self.factual.graph
+            ):
+                return True
+        return False
 
     def _with_the_film_named_before(self, message: str) -> str:
         """
@@ -317,6 +431,31 @@ _ABBREVIATION = re.compile(
 
 
 # The film of an earlier sentence, in a question like "Who directed it?".
+# A film or person referred to by a pronoun: "it", "its", "that movie", "he", "his",
+# "her" (a possessive when a word follows it). "they" is left alone: it may mean the cast.
+_REFERENCE = re.compile(
+    r"\b(?:(?P<film_of>its)|(?P<person_of>his|her(?!\s*(?:[?!.,;:]|$)))|(?P<person>he|him|she|her)"
+    r"|(?P<film>it|(?:that|this|the same) (?:movie|film|one)"
+    r"|that(?=\s*(?:[?!.]|$|(?:released|made|directed|filmed|shot|produced|written|about"
+    r"|come out|came out)\b))))\b",
+    re.IGNORECASE,
+)
+# The tags a reply starts with: "[safe_in_scope] + [toxic] ".
+_TAGS = re.compile(r"^\[\w+\](?:\s*\+\s*\[\w+\])*\s*")
+
+
+@dataclass
+class _About:
+    """The films and people a reply is about, collected while it is computed."""
+
+    films: list[URIRef] = field(default_factory=list)
+    people: list[URIRef] = field(default_factory=list)
+
+
+def _without_tags(reply: str) -> str:
+    return _TAGS.sub("", reply, count=1)
+
+
 _FILM_REFERENCE = re.compile(
     r"\b(?:it|(?:that|this|the) (?:movie|film)|(?:that|this) one)\b", re.IGNORECASE
 )

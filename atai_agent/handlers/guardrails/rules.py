@@ -457,8 +457,8 @@ def topic_of(message: str) -> Topic | None:
 # "what about the sequel?": nothing but a reference to the movie of an earlier message.
 _ONLY_A_REFERENCE = re.compile(
     r"^\W*(?:(?:and|so|ok|okay)\s+)?(?:what about|how about|and)\s+(?:the |its |his |her |their )?"
-    r"(?:sequel|prequel|original|remake|first one|second one|last one|next one|cast|director"
-    r"|music|soundtrack|ending|rating|actors?)s?\W*$",
+    r"(?P<noun>sequel|prequel|original|remake|first one|second one|last one|next one|cast"
+    r"|director|music|soundtrack|ending|rating|actors?)s?\W*$",
     _FLAGS,
 )
 
@@ -466,6 +466,12 @@ _ONLY_A_REFERENCE = re.compile(
 def only_refers_back(message: str) -> bool:
     """Whether a message is only a reference to an earlier one ("what about the sequel?")."""
     return _ONLY_A_REFERENCE.match(message) is not None
+
+
+def referred_noun(message: str) -> str | None:
+    """What a message that only refers back asks for: "director" for "and the director?"."""
+    found = _ONLY_A_REFERENCE.match(message)
+    return found["noun"].lower() if found is not None else None
 
 
 def refers_back(message: str) -> bool:

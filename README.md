@@ -21,6 +21,7 @@ main.py              Entry point run by the course (python main.py)
 atai_agent/          Python package with the agent
   bot.py             Speakeasy connection, one worker thread per answer, reconnection
   router.py          Classifies each message and dispatches it to a handler
+  conversation.py    Recent turns of each chatroom, for follow-ups and multi-turn dialogues
   config.py          Paths and settings read from environment variables
   handlers/          One module per capability (SPARQL, factual, recommender, RAG)
     guardrails/      Input guardrail: rules and language model labels, conversation stoppers

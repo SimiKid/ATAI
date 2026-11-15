@@ -19,7 +19,7 @@ class EchoRouter:
     def __init__(self, delay: float = 0.0) -> None:
         self.delay = delay
 
-    def answer(self, message: str) -> str:
+    def answer(self, message: str, conversation=None) -> str:
         time.sleep(self.delay)
         return f"answer to {message}"
 
@@ -215,7 +215,7 @@ def test_missed_message_is_found_even_if_a_later_reply_follows_it(server, start_
 class LongRouter:
     """Answers with 300 numbered rows, about 6000 characters."""
 
-    def answer(self, message: str) -> str:
+    def answer(self, message: str, conversation=None) -> str:
         return "\n".join(f"row {number:03d} of a long result" for number in range(300))
 
 
