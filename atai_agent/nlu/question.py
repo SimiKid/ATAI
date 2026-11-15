@@ -547,6 +547,9 @@ def _named_as(
         if word == "and" and any(name.start == position + 1 for name in question.all_names):
             # "Inception and Interstellar": another name follows, not the rest of this one.
             break
+        if word == "and" and _request_follows(text, tokens, question.words, position, mention):
+            # "The Lego Movie and sort them alphabetically": the rest of the request.
+            break
         if position not in covered:
             extra += 1
             end = position + 1
@@ -567,6 +570,24 @@ def _named_as(
         if not _same_title(written, label):
             return written, "closest"
     return "", ""
+
+
+def _request_follows(
+    text: str, tokens: list[Token], words: list[str], position: int, mention: EntityMention
+) -> bool:
+    """
+    Whether the words after the "and" at ``position`` go on with the request, not the name.
+
+    The name was written with capitals and the first word after "and" that is not a
+    stopword is not: "The Lego Movie and sort them alphabetically", but not "Harry
+    Potter and the Chamber of Secrets" nor "Pride and Prejudice".
+    """
+    if not any(char.isupper() for char in mention.text):
+        return False
+    for following in range(position + 1, len(words)):
+        if words[following] not in STOPWORDS:
+            return text[tokens[following].start].islower()
+    return False
 
 
 # The number of a film in a series, not a year: "2", "12", "iii".

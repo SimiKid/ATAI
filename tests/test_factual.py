@@ -1105,6 +1105,9 @@ def names():
         ("When was Titanic 7 released?", "Titanic 7", "closest"),
         ("Who directed Killers 2?", "Killers 2", "closest"),
         ("Was Titanic released in 1953?", "", ""),
+        # The request goes on after "and" in lower case; a title goes on with a capital.
+        ("Who directed the movie Killers and sort them alphabetically", "", ""),
+        ("Who directed Killers and the Flower Moon?", "Killers and the Flower Moon", "closest"),
     ],
 )
 def test_the_users_name_is_kept_when_the_graph_has_another(names, question, named_as, change):
