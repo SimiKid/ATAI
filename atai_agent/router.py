@@ -28,12 +28,8 @@ from atai_agent.handlers.guardrails import (
 )
 from atai_agent.handlers.guardrails.rules import only_refers_back, referred_noun, refers_back
 from atai_agent.handlers.phrasing import example_question
-from atai_agent.handlers.smalltalk import (
-    asks_to_repeat,
-    other_language_reply,
-    recommendation_reply,
-    small_talk_reply,
-)
+from atai_agent.handlers.recommendation import RecommendationHandler
+from atai_agent.handlers.smalltalk import asks_to_repeat, other_language_reply, small_talk_reply
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
@@ -105,6 +101,7 @@ class Router:
         # Answers are written for people, with or without the language model.
         self.factual = FactualHandler(graph, labels, writer=writer, for_people=True)
         self.guardrail = Guardrail(language_model, find_titles=self.find_titles)
+        self.recommender = RecommendationHandler()
 
     def warm_up(self) -> None:
         """Prepare the model's prompt caches before the first user message arrives."""
@@ -136,8 +133,9 @@ class Router:
 
         With the ``conversation`` of its chatroom, a question can refer to the film or
         person of an earlier answer ("Who directed it?"), a request to repeat gets the
-        last reply again, and the message is remembered for the next one. Without it,
-        each message stands alone, as in the evaluation scripts.
+        last reply again, a recommendation dialogue can go on over several messages, and
+        the message is remembered for the next one. Without it, each message stands
+        alone, as in the evaluation scripts.
         """
         if conversation is not None and asks_to_repeat(one_line(message)):
             # Not remembered: the last reply stays the one to repeat.
@@ -177,10 +175,12 @@ class Router:
         return REPEAT_TEMPLATE.format(reply=_without_tags(conversation.last_reply))
 
     def _fixed_reply(self, message: str, conversation: Conversation | None) -> str | None:
-        """Questions in another language, and recommendation requests (not answered yet)."""
-        reply = other_language_reply(message) or recommendation_reply(message)
+        """Questions in another language, and recommendation requests and dialogues."""
+        reply = other_language_reply(message)
+        if reply is None and self.recommender.wants(message, conversation):
+            reply = self.recommender.reply(message, conversation)
         if reply is not None:
-            logger.info("Answered with a fixed reply")
+            logger.info("Answered with a fixed reply or by the recommender")
         return reply
 
     def answer_question(self, message: str, conversation: Conversation | None = None) -> str:

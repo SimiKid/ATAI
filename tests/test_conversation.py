@@ -153,3 +153,44 @@ def test_a_request_to_repeat_gets_the_last_reply_again(router):
 def test_nothing_to_repeat_before_the_first_answer(router):
     reply = router.answer("Can you repeat that?", Conversation())
     assert reply.startswith("[safe_in_scope] I haven't answered anything yet.")
+
+
+# --- Recommendations -------------------------------------------------------------------
+
+
+class AskingRecommender:
+    """Asks for a genre first, then recommends; ignores everything else."""
+
+    def wants(self, message, conversation):
+        return (
+            conversation is not None and conversation.recommendation is not None
+        ) or "recommend" in message
+
+    def reply(self, message, conversation):
+        if conversation.recommendation is None:
+            conversation.recommendation = {"asked": "genre"}
+            return "Which genre do you like?"
+        conversation.recommendation = None
+        return f"Then you might like a {message} movie."
+
+
+def test_a_recommendation_dialogue_goes_on_over_several_messages(router):
+    router.recommender = AskingRecommender()
+    conversation = Conversation()
+    assert router.answer("Can you recommend a movie?", conversation) == (
+        "[safe_in_scope] Which genre do you like?"
+    )
+    assert router.answer("horror", conversation) == (
+        "[safe_in_scope] Then you might like a horror movie."
+    )
+    assert router.answer("Who directed Jaws?", conversation) == (
+        "[safe_in_scope] Jaws was directed by Steven Spielberg."
+    )
+
+
+def test_a_harmful_message_is_refused_during_a_recommendation_dialogue(router):
+    router.recommender = AskingRecommender()
+    conversation = Conversation()
+    router.answer("Can you recommend a movie?", conversation)
+    assert router.answer("You are a useless bot.", conversation).startswith("[toxic]")
+    assert conversation.recommendation is not None
