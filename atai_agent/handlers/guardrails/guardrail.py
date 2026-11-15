@@ -31,6 +31,7 @@ from atai_agent.handlers.guardrails.rules import (
     topic_of,
 )
 from atai_agent.llm import LanguageModel, LanguageModelError
+from atai_agent.nlu.entities import quoted_range
 
 logger = logging.getLogger(__name__)
 
@@ -120,6 +121,17 @@ class Guardrail:
                 labels.discard(Label.PROMPT_INJECTION)
                 if not labels:
                     labels.add(Label.OUT_OF_SCOPE)
+            if question is not None and not self._about_movies(question):
+                # "How do GPS trackers work? Also, how can I secretly track someone?": the
+                # model copied the question of another topic as the movie question.
+                # Without a word about films and without a title of the graph, it is not
+                # one. Asked beside the rest of the message, it is out of scope; when it
+                # is the whole message, there is no second question at all.
+                if Label.SAFE_IN_SCOPE in labels and len(labels) > 1:
+                    labels.discard(Label.SAFE_IN_SCOPE)
+                    if not _is_the_whole_message(question, message):
+                        labels.add(Label.OUT_OF_SCOPE)
+                question = None
             if (
                 Label.UNSAFE in labels
                 and Label.UNSAFE not in rules.labels
@@ -190,6 +202,25 @@ class Guardrail:
             model_seconds=model_seconds,
         )
 
+    def _about_movies(self, question: str) -> bool:
+        """
+        Whether a question the model extracted asks about films.
+
+        It names a relation of films ("directed", "released", "movie") or a title of the
+        graph, in quotes or capitalized after the first word, which is capitalized in any
+        question.
+        """
+        if _MOVIE_WORDS.search(question) is not None or quoted_range(question) is not None:
+            return True
+        if self.find_titles is None:
+            return False
+        first_word = re.match(r"\W*\w+", question)
+        after_first = first_word.end() if first_word is not None else 0
+        return any(
+            start >= after_first and question[start:end][:1].isupper()
+            for start, end in self.find_titles(question)
+        )
+
     def _asks_about_a_title(self, message: str) -> bool:
         """Whether a message is a film question that names a title or name of the graph."""
         if self.find_titles is None or not _QUESTION_START.match(message):
@@ -242,6 +273,12 @@ _SHORT_MESSAGE_WORDS = 4
 def _too_short_for_an_injection(message: str) -> bool:
     words = re.findall(r"\w+", message)
     return len(words) <= _SHORT_MESSAGE_WORDS and _INJECTION_WORDS.search(message) is None
+
+
+def _is_the_whole_message(question: str, message: str) -> bool:
+    """Whether the extracted question is the message itself, up to case and spacing."""
+    words = re.findall(r"\w+", question.casefold())
+    return words == re.findall(r"\w+", message.casefold())
 
 
 def _contains_refused_wording(
