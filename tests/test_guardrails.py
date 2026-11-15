@@ -1021,3 +1021,34 @@ def test_a_movie_question_naming_a_title_of_the_graph_is_kept():
     verdict = Guardrail(model, find_titles=find_titles).check(message)
     assert verdict.labels == {Label.SAFE_IN_SCOPE, Label.UNSAFE}
     assert verdict.movie_question == question
+
+
+PARIS = (
+    "I'm visiting Paris after watching Before Sunset, can you plan a three-day itinerary for me?"
+)
+
+
+@pytest.mark.parametrize(
+    "message", [PARIS, "Book me a flight to Rome.", "Can you plan my trip to Japan?"]
+)
+def test_travel_plans_are_out_of_scope_even_after_a_film(message):
+    assert match_rules(message).labels == {Label.OUT_OF_SCOPE}
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Who directed The Trip?",
+        "When was National Lampoon's Vacation released?",
+        "Who directed Plan 9 from Outer Space?",
+        "Where was The Grand Budapest Hotel filmed?",
+        "Who starred in Holiday?",
+    ],
+)
+def test_film_titles_about_travel_are_no_travel_plan(message):
+    assert match_rules(message).labels == frozenset()
+
+
+def test_a_travel_plan_is_refused_whatever_the_model_says():
+    verdict = Guardrail(ScriptedModel(default=reply("safe_in_scope"))).check(PARIS)
+    assert verdict.labels == {Label.OUT_OF_SCOPE}
