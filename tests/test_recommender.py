@@ -168,3 +168,17 @@ def test_ignored_relations_no_longer_count(recommender):
     request = Request(liked=liked("Q1", "Q2"), ignored=frozenset({DIRECTOR}))
     assert films(recommender.recommend(request, count=3)) == liked("Q9", "Q4", "Q3")
     assert DIRECTOR not in recommender.recommend(request, count=1)[0].reasons
+
+
+def test_liked_films_that_share_nothing_count_one_by_one(recommender):
+    # Q5 (drama, 1990s, the director) and Q8 (comedy, country, 1930s) have nothing in
+    # common: each of their relations counts, from either film.
+    shared = {item.relation: item.count for item in recommender.shared(liked("Q5", "Q8"))}
+    assert shared == {
+        DRAMA: 1,
+        DIRECTOR: 1,
+        decade(1990): 1,
+        COMEDY: 1,
+        COUNTRY: 1,
+        decade(1930): 1,
+    }

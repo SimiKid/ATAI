@@ -133,7 +133,8 @@ class Recommender:
         The relations of the liked films that can explain a taste, strongest first.
 
         With two liked films or more, a relation counts when at least two of them have
-        it; with a single film, each of its relations counts. Relations of more than
+        it; with a single film, or when the liked films share nothing, each relation of
+        each film counts. Relations of more than
         ``max_share`` of all films are left out. A relation weighs its kind
         (KIND_WEIGHTS), its rarity (inverse document frequency, the log of all films over
         the films that have it) and the square of the share of the liked films that have
@@ -150,12 +151,14 @@ class Recommender:
         if not films:
             return []
         counts = Counter(relation for film in films for relation in self.relations.of(film))
-        minimum = 2 if len(films) > 1 else 1
-        relations = [
+        specific = [
             relation
             for relation, count in counts.items()
-            if count >= minimum and self.relations.share(relation) <= self.max_share
+            if self.relations.share(relation) <= self.max_share
         ]
+        relations = [relation for relation in specific if counts[relation] >= 2]
+        if len(films) == 1 or not relations:
+            relations = specific
         relations = [
             relation
             for relation in relations
