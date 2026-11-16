@@ -19,6 +19,9 @@ def _default_data_dir() -> Path:
 
 DATA_DIR = Path(os.environ.get("ATAI_DATA_DIR") or _default_data_dir())
 GRAPH_PATH = Path(os.environ.get("ATAI_GRAPH_PATH") or DATA_DIR / "graph.nt")
+# Film ratings of the course dataset (atai_agent/recommend/ratings.py).
+ITEM_RATINGS_PATH = DATA_DIR / "item_ratings.csv"
+USER_RATINGS_PATH = DATA_DIR / "user_ratings.csv"
 CACHE_DIR = Path(os.environ.get("ATAI_CACHE_DIR") or PROJECT_ROOT / "data" / "processed")
 LOG_DIR = Path(os.environ.get("ATAI_LOG_DIR") or PROJECT_ROOT / "logs")
 
