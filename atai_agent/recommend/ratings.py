@@ -10,6 +10,7 @@ of ratings at the average of all films. A film rated 5.0 by one user then does n
 above a film rated 4.6 by two hundred.
 """
 
+import bisect
 import csv
 import logging
 import time
@@ -46,6 +47,7 @@ class Ratings:
             if total
             else 0.0
         )
+        self._ranked = sorted(self.damped(film) for film in ratings)
 
     @classmethod
     def load(cls, item_path: Path, user_path: Path) -> "Ratings":
@@ -91,6 +93,21 @@ class Ratings:
         return (rating.average * rating.count + self.overall_average * prior) / (
             rating.count + prior
         )
+
+    def quality(self, film: URIRef) -> float:
+        """
+        How well a film is rated compared with the others, between 0 and 1: its
+        percentile rank among the damped averages, films with the same average counting
+        half below it. A film without ratings sits where the overall average does, as a
+        film with no ratings of its own would.
+        """
+        if not self._ranked:
+            return 0.5
+        damped = self.damped(film)
+        value = self.overall_average if damped is None else damped
+        below = bisect.bisect_left(self._ranked, value)
+        up_to = bisect.bisect_right(self._ranked, value)
+        return (below + up_to) / 2 / len(self._ranked)
 
 
 def _read(path: Path) -> list[tuple[URIRef, float]]:

@@ -77,3 +77,27 @@ def test_damped_average_is_halfway_after_prior_ratings():
     assert ratings.overall_average == 4.0
     assert ratings.damped(entity("Q1")) == pytest.approx(4.5)
     assert ratings.damped(entity("Q3")) is None
+
+
+def test_quality_is_the_percentile_rank():
+    ratings = Ratings(
+        {
+            entity("Q1"): FilmRating(2.0, 100),
+            entity("Q2"): FilmRating(3.0, 100),
+            entity("Q3"): FilmRating(4.0, 100),
+            entity("Q4"): FilmRating(5.0, 100),
+        },
+        prior_ratings=0,
+    )
+    assert [ratings.quality(entity(qid)) for qid in ("Q1", "Q2", "Q3", "Q4")] == [
+        0.125,
+        0.375,
+        0.625,
+        0.875,
+    ]
+    # Without ratings, a film sits at the overall average of 3.5.
+    assert ratings.quality(entity("Q9")) == 0.5
+
+
+def test_quality_without_any_ratings():
+    assert Ratings({}).quality(entity("Q1")) == 0.5
