@@ -98,11 +98,15 @@ class FilmRelations:
     A film's genres include their broader genres, so that a psychological horror film is
     also a horror film. Only broader genres that are the genre of some film themselves
     are added: the classes above them ("fiction", "work of art") are not what a user
-    asks for. A film's decade is that of its earliest publication date.
+    asks for. A film's year is that of its earliest publication date, and gives its
+    decade.
     """
 
-    def __init__(self, relations: dict[URIRef, frozenset[Relation]]) -> None:
+    def __init__(
+        self, relations: dict[URIRef, frozenset[Relation]], years: dict[URIRef, int] | None = None
+    ) -> None:
         self._relations = relations
+        self._years = years or {}
         self.films = frozenset(relations)
         films_with: dict[Relation, set[URIRef]] = defaultdict(set)
         for film, film_relations in relations.items():
@@ -112,7 +116,12 @@ class FilmRelations:
 
     @classmethod
     def from_graph(cls, graph: KnowledgeGraph, film_classes: frozenset[URIRef]) -> "FilmRelations":
-        """The relations of the films of ``graph``, the instances of ``film_classes``."""
+        """
+        The relations of the films of ``graph``, the instances of ``film_classes``.
+
+        For recommendations these are film and its subclasses, without film series: a
+        series is not something to watch.
+        """
         started = time.perf_counter()
         found: dict[URIRef, set[Relation]] = {
             film: set()
@@ -146,7 +155,7 @@ class FilmRelations:
         for film, year in years.items():
             add(film, decade(year))
 
-        index = cls({film: frozenset(relations) for film, relations in found.items()})
+        index = cls({film: frozenset(relations) for film, relations in found.items()}, years)
         logger.info(
             "Film relations indexed: %d films, %d distinct relations in %.1fs",
             len(index.films),
@@ -161,6 +170,10 @@ class FilmRelations:
     def of(self, film: URIRef) -> frozenset[Relation]:
         """The relations of a film; none for anything that is not a film."""
         return self._relations.get(film, frozenset())
+
+    def year(self, film: URIRef) -> int | None:
+        """The year a film came out, or None when the graph has no date for it."""
+        return self._years.get(film)
 
     def films_with(self, relation: Relation) -> frozenset[URIRef]:
         """The films that have a relation."""

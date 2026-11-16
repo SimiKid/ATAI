@@ -86,7 +86,9 @@ def test_award_and_nomination_are_one_kind(index):
     assert index.films_with(Relation(Kind.AWARD, entity("Q60"))) == {entity("Q1"), entity("Q3")}
 
 
-def test_decade_of_the_earliest_date(index):
+def test_year_and_decade_of_the_earliest_date(index):
+    assert index.year(entity("Q2")) == 2015
+    assert index.year(entity("Q4")) is None
     assert decade(2015) in index.of(entity("Q2"))
     assert decade(1999) == Relation(Kind.DECADE, "1990s")
     assert decade(1999) in index.of(entity("Q3"))
