@@ -270,11 +270,22 @@ def other_language_reply(message: str) -> str | None:
     return None
 
 
+def asks_for_recommendations(message: str) -> bool:
+    """Whether a message asks for movie recommendations ("What should I watch tonight?")."""
+    return _RECOMMENDATION.search(message) is not None
+
+
 def recommendation_reply(message: str) -> str | None:
     """The fixed reply to a request for movie recommendations, or None."""
-    if _RECOMMENDATION.search(message) is None:
+    if not asks_for_recommendations(message):
         return None
     return choose(_RECOMMENDATION_REPLIES, "recommendation").format(example=example_question())
+
+
+def asks_to_repeat(message: str) -> bool:
+    """Whether a message only asks to repeat the last answer ("Can you repeat that?")."""
+    found = _SMALL_TALK.fullmatch(_normalize(message))
+    return found is not None and found["repeat"] is not None
 
 
 def _normalize(message: str) -> str:

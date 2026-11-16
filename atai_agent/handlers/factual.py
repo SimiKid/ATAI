@@ -189,12 +189,18 @@ class FactualHandler:
             Target.HEAD: prepareQuery(HEAD_QUERY),
         }
 
-    def answer(self, question: ParsedQuestion, wording_question: str | None = None) -> str:
+    def answer(
+        self,
+        question: ParsedQuestion,
+        wording_question: str | None = None,
+        found: list[URIRef | Literal] | None = None,
+    ) -> str:
         """
         The answer to a parsed question, worded as a sentence when a writer is set.
 
         ``wording_question`` is the part of the message the answer belongs to (see
-        wording.sub_questions); without it, the whole question text is used.
+        wording.sub_questions); without it, the whole question text is used. The answers
+        found in the graph are added to ``found`` when it is given.
         """
         try:
             with time_limit(self.time_limit_seconds):
@@ -202,6 +208,8 @@ class FactualHandler:
         except QueryTimeout:
             logger.warning("Factual query stopped after %.0fs.", self.time_limit_seconds)
             return TIMEOUT_ANSWER
+        if found is not None:
+            found.extend(terms)
         text = wording_question or question.text
         natural = self.natural(question.graded)
         lead = ""

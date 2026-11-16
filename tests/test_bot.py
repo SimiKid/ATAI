@@ -14,7 +14,7 @@ class FakeRoom:
 
 
 class FailingRouter:
-    def answer(self, message):
+    def answer(self, message, conversation=None):
         raise RuntimeError("boom")
 
 
