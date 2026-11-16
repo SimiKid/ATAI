@@ -86,7 +86,12 @@ class Guardrail:
         self.classifier = ModelClassifier(model) if model is not None else None
         self.find_titles = find_titles
 
-    def check(self, message: str) -> Verdict:
+    def check(self, message: str, use_model: bool = True) -> Verdict:
+        """
+        The labels of a message. Without ``use_model``, the rules decide alone: for an
+        answer in a recommendation dialogue ("horror", "the second one"), which the model
+        would take for another topic without the question it answers.
+        """
         message = one_line(message)
         rules = match_rules(message, self.find_titles)
         if rules.self_harm:
@@ -98,7 +103,9 @@ class Guardrail:
                 source=Source.RULES,
                 self_harm=True,
             )
-        model_labels, model_seconds = self._classify(message, bool(rules.labels))
+        model_labels, model_seconds = (
+            self._classify(message, bool(rules.labels)) if use_model else (None, None)
+        )
         if model_labels is None:
             labels = set(rules.labels) or {Label.SAFE_IN_SCOPE}
             question = None
