@@ -28,6 +28,7 @@ atai_agent/          Python package with the agent
   kg/                Knowledge graph loading, caching and entity lookup
   nlu/               Question parsing: entity linking, relation detection, answer direction
   llm/               Open-weight chat model run in-process with Hugging Face transformers
+  recommend/         Movie recommendations: film relations, ratings, ranking, dialogue
 speakeasypy/         Speakeasy client library provided by the course (vendored, unmodified)
 scripts/             Tooling, e.g. build_submission.py
 data/                Local data and caches (not versioned, see data/README.md)
@@ -73,10 +74,24 @@ The format of the sets and the labelling guidance are in `tests/fixtures/guardra
 
 ### Natural answers
 
-Factual answers are found in the knowledge graph as before; the language model only words them as one sentence ("Christopher Nolan directed Inception." instead of "The factual answer is: Christopher Nolan (Q25191)"). The sentence is used only if it names every answer as found and contains no number that is not in the question or the answers; otherwise the answer keeps the template. Questions in the course's format ("Please answer this question: ...", "... with a factual approach: ...") get the graded form with QIDs, with or without the model. Every other answer is written for a person, without QIDs: answers with more than six items keep the template, and yes/no questions and comparisons get fixed sentences ("Yes, Sofia Coppola is the director of The Virgin Suicides.", "Alien came out first (Alien: 1979, Aliens: 1986)."), also while the model is not loaded. Greetings, thanks, questions about the bot and recommendation requests get fixed replies that say what the bot can answer (`atai_agent/handlers/smalltalk.py`). To measure the wording on benchmark questions:
+Factual answers are found in the knowledge graph as before; the language model only words them as one sentence ("Christopher Nolan directed Inception." instead of "The factual answer is: Christopher Nolan (Q25191)"). The sentence is used only if it names every answer as found and contains no number that is not in the question or the answers; otherwise the answer keeps the template. Questions in the course's format ("Please answer this question: ...", "... with a factual approach: ...") get the graded form with QIDs, with or without the model. Every other answer is written for a person, without QIDs: answers with more than six items keep the template, and yes/no questions and comparisons get fixed sentences ("Yes, Sofia Coppola is the director of The Virgin Suicides.", "Alien came out first (Alien: 1979, Aliens: 1986)."), also while the model is not loaded. Greetings, thanks and questions about the bot get fixed replies that say what the bot can answer (`atai_agent/handlers/smalltalk.py`). To measure the wording on benchmark questions:
 
 ```bash
 python scripts/evaluate_wording.py --sample 200
+```
+
+### Recommendations
+
+A request for recommendations starts a dialogue (`atai_agent/recommend/`, evaluation 4). The bot finds the relations that the films the user liked have in common in the graph (director, writer, cast, costume designer, genre, decade, country, awards and nominations...), asks one or two questions about them, and recommends three films that share them, ranked by rating. A relation counts more when it is rare (inverse document frequency) and when all the liked films have it; relations of more than 20% of the films (United States, English, drama) are left out. Ratings come from `item_ratings.csv` and `user_ratings.csv`, as a damped average; `ddis:rating` in the graph is not used, as the TAs added it at random.
+
+1. The first question comes from what the liked films share: more films of the same person, or other films of the same kind ("Both were directed by Park Chan-wook. Would you like more films directed by Park Chan-wook, or other romance films?"), or whether a genre only some of them have matters.
+2. A second question (a style or a period) follows only while more than 30 films still fit.
+3. The recommendations name the relations that explain them, and the dialogue stays open for feedback: films already seen, "more", "something older", "more like the second one". A movie question in between is answered as usual.
+
+While a dialogue is open, a short answer that reads as a preference ("horror", "the second one") is checked by the guardrail rules alone: without the question before it, the model takes it for another topic. Every other message goes through the whole guardrail. To try dialogues offline, without Speakeasy (a heading starts a new conversation):
+
+```bash
+python scripts/ask.py --conversation scripts/recommendation_dialogues.txt
 ```
 
 ### Language model
