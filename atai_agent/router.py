@@ -4,8 +4,9 @@ Routes each incoming message to the handler of its question category.
 A SPARQL query goes straight to its handler. Every other message first passes the
 input guardrail, which labels it (safe_in_scope, out_of_scope, toxic, unsafe,
 prompt_injection); in-scope questions are answered from the knowledge graph and the
-rest gets a refusal. Every reply starts with its tags, as the course asks. Planned
-categories: recommendation requests and AI ethics and regulation questions (RAG).
+rest gets a refusal. Every reply starts with its tags, as the course asks.
+Recommendation requests start a dialogue (handlers/recommendation.py). Planned category:
+AI ethics and regulation questions (RAG).
 """
 
 import logging
@@ -33,7 +34,7 @@ from atai_agent.handlers.smalltalk import asks_to_repeat, other_language_reply, 
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
-from atai_agent.kg.labels import HUMAN, INSTANCE_OF, LabelIndex, tokenize
+from atai_agent.kg.labels import FILM, HUMAN, INSTANCE_OF, LabelIndex, subclasses, tokenize
 from atai_agent.llm import LanguageModel
 from atai_agent.nlu.entities import EntityMention, quoted_range, written_as_name
 from atai_agent.nlu.question import (
@@ -42,6 +43,12 @@ from atai_agent.nlu.question import (
     RelationNotFound,
     graded_format,
 )
+from atai_agent.recommend.dialogue import Dialogue
+from atai_agent.recommend.films import FilmRelations
+from atai_agent.recommend.phrasing import Phrasing
+from atai_agent.recommend.preferences import PreferenceReader
+from atai_agent.recommend.ratings import Ratings
+from atai_agent.recommend.recommender import Recommender
 
 logger = logging.getLogger(__name__)
 
@@ -90,8 +97,19 @@ class Router:
     """
 
     def __init__(
-        self, graph: KnowledgeGraph | None = None, language_model: LanguageModel | None = None
+        self,
+        graph: KnowledgeGraph | None = None,
+        language_model: LanguageModel | None = None,
+        ratings: Ratings | None = None,
     ) -> None:
+        if ratings is None:
+            # The course ratings come with the course graph; a graph given by the caller
+            # (a test) comes without ratings unless they are given too.
+            ratings = (
+                Ratings.load(config.ITEM_RATINGS_PATH, config.USER_RATINGS_PATH)
+                if graph is None
+                else Ratings({})
+            )
         if graph is None:
             graph = load_graph(config.GRAPH_PATH)
         labels = LabelIndex(graph)
@@ -101,7 +119,36 @@ class Router:
         # Answers are written for people, with or without the language model.
         self.factual = FactualHandler(graph, labels, writer=writer, for_people=True)
         self.guardrail = Guardrail(language_model, find_titles=self.find_titles)
-        self.recommender = RecommendationHandler()
+        self.recommender = RecommendationHandler(self._dialogue(graph, labels, ratings))
+
+    def _dialogue(
+        self, graph: KnowledgeGraph, labels: LabelIndex, ratings: Ratings
+    ) -> Dialogue | None:
+        """The recommendation dialogue; None, with an error in the log, if it cannot be built."""
+        try:
+            relations = FilmRelations.from_graph(graph, subclasses(graph, FILM))
+            return Dialogue(
+                Recommender(relations, ratings),
+                PreferenceReader(relations, labels, self.parser.linker),
+                Phrasing(labels, relations),
+                is_question=self._is_movie_question,
+            )
+        except Exception:
+            logger.exception("Recommendations are not available")
+            return None
+
+    def _is_movie_question(self, message: str) -> bool:
+        """
+        Whether a message in a recommendation dialogue is a movie question for the graph
+        ("Who directed Oldboy?") rather than an answer to the dialogue.
+        """
+        if _QUESTION_START.match(message) is None:
+            return False
+        try:
+            self.parser.parse(message)
+        except (EntityNotFound, RelationNotFound):
+            return False
+        return True
 
     def warm_up(self) -> None:
         """Prepare the model's prompt caches before the first user message arrives."""
@@ -158,7 +205,13 @@ class Router:
             logger.info("Answered small talk without the guardrail")
             return f"{SAFE_TAGS} {small_talk}"
         started = time.perf_counter()
-        verdict = self.guardrail.check(message)
+        if self.recommender.understands(message, conversation):
+            # "horror", "the second one": an answer the model would take for another
+            # topic without the question before it. The rules still check it.
+            logger.info("Checked a recommendation dialogue answer with the rules only")
+            verdict = self.guardrail.check(message, use_model=False)
+        else:
+            verdict = self.guardrail.check(message)
         _log_verdict(verdict, time.perf_counter() - started)
         answer = None
         if verdict.answers_question:
@@ -423,6 +476,12 @@ def _not_in_data(message: str) -> str | None:
 
 # Beyond this length, only the question of a message is read (see question_part).
 LONG_MESSAGE_CHARS = 300
+# The start of a question: a movie question in a recommendation dialogue begins so.
+_QUESTION_START = re.compile(
+    r"^\W*(?:who|whom|whose|what|which|when|where|how|did|does|do|is|was|are|were"
+    r"|can you tell|tell me)\b",
+    re.IGNORECASE,
+)
 _SENTENCES = re.compile(r"[^.!?]+[.!?]*")
 # A period after these does not end a sentence: "Dr. Strangelove", "Mr. Nobody", "E.T.".
 _ABBREVIATION = re.compile(

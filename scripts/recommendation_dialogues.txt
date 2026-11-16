@@ -1,0 +1,27 @@
+# Course example 1: costumes by Milena Canonero
+I enjoyed The Grand Budapest Hotel, Marie Antoinette, and Barry Lyndon. Can you recommend some movies to me?
+more of her films
+I've already seen Out of Africa
+thanks!
+
+# Course example 2: horror films of the 2010s
+I like The Witch, The Babadook, and Get Out. Can you recommend some movies?
+just horror
+either
+more like the second one
+
+# Course example 3: films by Park Chan-wook
+I enjoyed The Handmaiden and Decision to Leave. What else do you recommend?
+more of his films
+Who directed Oldboy?
+I've seen them all
+
+# Final evaluation example: films by Martin McDonagh
+I liked In Bruges and Three Billboards Outside Ebbing, Missouri. What other movies would you recommend?
+the first one
+
+# A request without titles
+Can you recommend a movie?
+something scary from the 90s
+no slashers
+something older

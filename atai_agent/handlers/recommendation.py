@@ -1,34 +1,76 @@
 """
 Movie recommendations, the topic of evaluation 4: where requests and their dialogue arrive.
 
-The recommender itself is not written yet. Until it is, a request gets the fixed reply
-of the small talk module and no dialogue starts.
+A request ("I enjoyed The Handmaiden and Decision to Leave. What else do you
+recommend?") starts a dialogue (atai_agent/recommend/dialogue.py), whose state is kept
+in the conversation of the chatroom until it ends or another request starts a new one.
 """
+
+import logging
 
 from atai_agent.conversation import Conversation
 from atai_agent.handlers.smalltalk import asks_for_recommendations, recommendation_reply
+from atai_agent.recommend.dialogue import Dialogue
+
+logger = logging.getLogger(__name__)
+
+# An answer in a dialogue is short: "horror", "the second one", "more of his films".
+# Longer messages go through the whole guardrail.
+MAX_ANSWER_WORDS = 12
 
 
 class RecommendationHandler:
     """
     Answers recommendation requests and the dialogue that follows them.
 
-    The router calls ``reply`` for every safe message that asks for recommendations
-    ("I liked Heat. What should I watch next?") and, while ``conversation.recommendation``
-    is set, for every later safe message of the room. That is how the recommender can
-    ask clarification questions (genre, mood, actors, period) and read the answers: it
-    keeps the preferences and the question it asked in ``conversation.recommendation``,
-    and clears it once it has recommended. ``reply`` returns None for a message that is
-    not part of its dialogue, which is then answered as a movie question.
+    The router calls ``reply`` for every safe message that asks for recommendations and,
+    while a dialogue goes on (``conversation.recommendation`` is set), for every later
+    safe message of the room. ``reply`` returns None for a message that is not part of
+    the dialogue, which is then answered as a movie question.
 
     ``conversation`` is None when the caller keeps no conversation, as the evaluation
-    scripts do; a recommendation is then given at once or not at all.
+    scripts do: a request is then answered with recommendations at once. Without a
+    ``dialogue`` (the recommender could not be built), a request gets a fixed reply.
     """
+
+    def __init__(self, dialogue: Dialogue | None = None) -> None:
+        self.dialogue = dialogue
 
     def wants(self, message: str, conversation: Conversation | None) -> bool:
         """Whether ``message`` is for the recommender: a request, or a dialogue goes on."""
         in_dialogue = conversation is not None and conversation.recommendation is not None
         return in_dialogue or asks_for_recommendations(message)
 
+    def understands(self, message: str, conversation: Conversation | None) -> bool:
+        """
+        Whether a message is a short answer of the dialogue in progress, which the
+        guardrail can check with its rules alone (Router).
+        """
+        if self.dialogue is None or conversation is None or conversation.recommendation is None:
+            return False
+        if len(message.split()) > MAX_ANSWER_WORDS:
+            return False
+        return self.dialogue.understands(message, conversation.recommendation)
+
     def reply(self, message: str, conversation: Conversation | None) -> str | None:
-        return recommendation_reply(message)
+        if self.dialogue is None:
+            return recommendation_reply(message)
+        if conversation is None:
+            if not asks_for_recommendations(message):
+                return None
+            return self.dialogue.recommend_at_once(message) or recommendation_reply(message)
+        state = conversation.recommendation
+        if asks_for_recommendations(message) and (
+            state is None or self.dialogue.reader.read(message).liked
+        ):
+            # A new request, or one that names other films, starts a new dialogue.
+            result = self.dialogue.start(message)
+            logger.info("Recommendation dialogue started")
+        elif state is not None:
+            result = self.dialogue.answer(message, state)
+        else:
+            return None
+        if result is None:
+            return None
+        conversation.recommendation = result.state
+        return result.text

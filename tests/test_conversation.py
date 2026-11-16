@@ -166,6 +166,9 @@ class AskingRecommender:
             conversation is not None and conversation.recommendation is not None
         ) or "recommend" in message
 
+    def understands(self, message, conversation):
+        return False
+
     def reply(self, message, conversation):
         if conversation.recommendation is None:
             conversation.recommendation = {"asked": "genre"}

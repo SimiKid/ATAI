@@ -107,7 +107,10 @@ _RECOMMENDATION = re.compile(
     r"|\bany good (?:movies|films)\b"
     # "Give me a good comedy to watch", "something to watch tonight"
     r"|\b(?:give|show|find|get) me (?:a |an |some )?(?:\w+ ){0,2}to watch\b"
-    r"|\bsomething (?:good |nice |fun )?to watch\b",
+    r"|\bsomething (?:good |nice |fun )?to watch\b"
+    # "I'm looking for a good horror movie", "in the mood for some comedies"
+    r"|\b(?:looking for|in the mood for)\s+(?:a|an|some)\s+(?:[\w-]+\s+){0,3}"
+    r"(?:movies?|films?|comed(?:y|ies)|thrillers?|dramas?)\b",
     re.IGNORECASE,
 )
 
