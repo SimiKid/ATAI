@@ -8,6 +8,7 @@ import pytest
 
 from atai_agent import config
 from atai_agent.handlers.smalltalk import (
+    asks_for_recommendations,
     other_language_reply,
     recommendation_reply,
     small_talk_reply,
@@ -205,3 +206,19 @@ def test_english_questions_are_not_taken_for_another_language(message):
 def test_router_asks_for_english_after_the_guardrail(qa_graph):
     reply = Router(qa_graph).answer("Qui a réalisé Dunkirk ?")
     assert reply.startswith("[safe_in_scope] Sorry, I only understand questions in English")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "I'm looking for a good horror movie",
+        "I'm in the mood for some comedies tonight",
+        "I enjoyed The Handmaiden. What else do you recommend?",
+    ],
+)
+def test_requests_for_recommendations(message):
+    assert asks_for_recommendations(message)
+
+
+def test_looking_for_something_else_is_no_request():
+    assert not asks_for_recommendations("I'm looking for the director of Jaws")
