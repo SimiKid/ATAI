@@ -94,6 +94,12 @@ While a dialogue is open, a short answer that reads as a preference ("horror", "
 python scripts/ask.py --conversation scripts/recommendation_dialogues.txt
 ```
 
+To measure the recommender on the course examples, and by leave-one-out on `user_ratings.csv` against item-based collaborative filtering and a rating-only baseline (precision at N and average reciprocal hit rank, as in the Week 7 slides; about two minutes):
+
+```bash
+python scripts/evaluate_recommendations.py --markdown results.md
+```
+
 ### Language model
 
 `atai_agent/llm/` runs an open-weight chat model in the bot process (default preset `qwen2.5-1.5b`, i.e. `Qwen/Qwen2.5-1.5B-Instruct`, about 3 GB). The weights are downloaded into `data/processed/huggingface/` on first use, unless `HF_HOME` is set. The model, device, precision and time limit are set with the `ATAI_LLM_*` variables listed in `.env.example`; on a GPU the default precision is float16. When the model is disabled or cannot be loaded, the bot still starts and the guardrail uses its rules only. The instructions and examples the guardrail sends with every message are processed once at startup and kept in the model's cache, so each message only costs its own tokens. While the graph loads, a separate process reads the files of torch, its CUDA libraries and the cached weights, so that a cold start on network storage loads the model from memory; the log gives the seconds of each loading stage.

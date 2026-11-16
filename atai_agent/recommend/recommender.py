@@ -96,11 +96,16 @@ class Recommender:
     """Finds what liked films share and the best-rated films that share it too."""
 
     def __init__(
-        self, relations: FilmRelations, ratings: Ratings, max_share: float = MAX_SHARE
+        self,
+        relations: FilmRelations,
+        ratings: Ratings,
+        max_share: float = MAX_SHARE,
+        rating_weight: float = RATING_WEIGHT,
     ) -> None:
         self.relations = relations
         self.ratings = ratings
         self.max_share = max_share
+        self.rating_weight = rating_weight
 
     def resolve(self, readings: Sequence[Sequence[URIRef]]) -> list[URIRef]:
         """
@@ -207,7 +212,7 @@ class Recommender:
         The best films for a request, at most ``count`` of them.
 
         A film's match is the weight of the shared relations it has over the weight of
-        all of them, between 0 and 1, and its score adds RATING_WEIGHT times how well it
+        all of them, between 0 and 1, and its score adds ``rating_weight`` times how well it
         is rated (Ratings.quality). When the liked films share nothing, the best-rated
         films with the required relations come first.
         """
@@ -219,7 +224,7 @@ class Recommender:
                 match[film] += item.weight / total
         scored = sorted(
             (
-                (match[film] + RATING_WEIGHT * self.ratings.quality(film), film)
+                (match[film] + self.rating_weight * self.ratings.quality(film), film)
                 for film in self.fitting(request)
             ),
             key=lambda pair: (-pair[0], str(pair[1])),

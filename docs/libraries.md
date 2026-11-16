@@ -27,3 +27,4 @@ Not part of the running agent; listed for completeness.
 | pytest | Unit and regression tests |
 | ruff | Linting and formatting |
 | pre-commit | Running ruff and basic file checks before each commit |
+| numpy | Rating matrix and cosine similarities of the recommendation evaluation (`scripts/evaluate_recommendations.py`); installed with torch |
