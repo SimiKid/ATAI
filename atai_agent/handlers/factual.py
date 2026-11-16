@@ -115,6 +115,8 @@ _MAIN_ROLE = re.compile(
     re.IGNORECASE,
 )
 _TAG_WORDS = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)+")
+# The end of a sentence that another one follows.
+_SENTENCE_BREAK = re.compile(r"[.!?]\s+\S")
 _WHEN = {"=": "in {}", "<": "before {}", ">": "after {}", "range": "between {} and {}"}
 # How a bound on a value reads in an answer: "with a rating above 9.9".
 _BOUND_PHRASES = {RATING: "with a rating {}", PUBLICATION_DATE: "released {}"}
@@ -690,8 +692,11 @@ class FactualHandler:
             terms = self._released(question.year, terms)
         for bound in question.thresholds:
             terms = self._meeting(bound, terms)
+        # A name in another sentence may be mentioned for another reason ("I love Brad
+        # Pitt. Which movies did Nolan direct?"); one in the same sentence is a condition.
+        one_sentence = _SENTENCE_BREAK.search(question.text.strip()) is None
         for condition in question.filters:
-            terms = self._apply(condition, terms)
+            terms = self._apply(condition, terms, people_are_conditions=one_sentence)
         return terms
 
     def _candidates(self, question: ParsedQuestion) -> list[URIRef | Literal]:
@@ -776,7 +781,12 @@ class FactualHandler:
             kind in self.film_classes for kind in self.graph.objects(term, INSTANCE_OF)
         )
 
-    def _apply(self, condition: Filter, terms: list[URIRef | Literal]) -> list[URIRef | Literal]:
+    def _apply(
+        self,
+        condition: Filter,
+        terms: list[URIRef | Literal],
+        people_are_conditions: bool = False,
+    ) -> list[URIRef | Literal]:
         """
         Keep the answers linked as the filter says, or the others when it is negated.
 
@@ -784,8 +794,11 @@ class FactualHandler:
         name the question mentions for another reason, or it would not change a
         negated answer anyway. A genre is the exception: asked of films, it is a
         condition on them even when none matches ("Which Dario Argento movies are
-        comedies?"). A filter on a class also accepts its subclasses, so "comedies"
-        keeps the films tagged "comedy film" or "romantic comedy".
+        comedies?"). So is a person asked of films in the same sentence
+        (``people_are_conditions``): "Which movies did Christopher Nolan direct that
+        starred Willow Smith?" has no answer, rather than all of her films. A filter on
+        a class also accepts its subclasses, so "comedies" keeps the films tagged
+        "comedy film" or "romantic comedy".
         """
         candidates = condition.candidates or (None,)
         for candidate in candidates:
@@ -793,9 +806,22 @@ class FactualHandler:
             linked = {term for term in terms if self._linked(term, condition.predicates, targets)}
             if linked:
                 return [term for term in terms if (term in linked) != condition.negated]
-        if not condition.negated and self._is_genre_filter(condition, terms):
+        if not condition.negated and (
+            self._is_genre_filter(condition, terms)
+            or (people_are_conditions and self._is_person_filter(condition, terms))
+        ):
             return []
         return terms
+
+    def _is_person_filter(self, condition: Filter, terms: list[URIRef | Literal]) -> bool:
+        """Whether the filter names people and the answers are films, none of them a person."""
+        if not condition.candidates or not any(self.is_film(term) for term in terms):
+            return False
+        if any((term, INSTANCE_OF, HUMAN) in self.graph for term in terms):
+            return False
+        return all(
+            (candidate, INSTANCE_OF, HUMAN) in self.graph for candidate in condition.candidates
+        )
 
     def _is_genre_filter(self, condition: Filter, terms: list[URIRef | Literal]) -> bool:
         """

@@ -32,8 +32,23 @@ _IDENTITY = (
     r"|who am i (?:talking|speaking) (?:to|with))"
 )
 _CAPABILITIES = (
-    r"(?:what can you do|what can i ask(?: you)?|how can you help(?: me)?|what do you know"
-    r"|what questions can you answer|what can you tell me|help|help me)"
+    r"(?:what can (?:you|u) do|what can i ask(?: you)?|how can you help(?: me)?|what do you know"
+    r"|what questions can you answer|what can you tell me|help|help me"
+    # "what features do you have", and as typed in a hurry: "what features can do you have".
+    r"|what (?:features|functions|functionalities|capabilities|skills|abilities|options)"
+    r"(?: (?:can|do|does|you|u|have|offer|support|provide))*"
+    r"|what are your (?:features|functions|functionalities|capabilities|skills|abilities))"
+)
+# Which languages the bot speaks: "do you speak French?", "parlez vous français?".
+_LANGUAGES = (
+    r"(?:english|french|german|swiss german|italian|spanish|portuguese|dutch|russian|chinese"
+    r"|mandarin|japanese|korean|arabic|hindi|turkish|polish|greek|romansh|fran[cç]ais|deutsch"
+    r"|espa[nñ]ol|italiano|other languages|another language|any other language)"
+)
+_LANGUAGE = (
+    rf"(?:(?:do|can) (?:you|u) (?:speak|understand|talk|talk in|answer in|reply in|write in)"
+    rf" {_LANGUAGES}|parlez vous \w+|parles tu \w+|sprechen sie \w+|sprichst du \w+"
+    rf"|hablas \w+|habla usted \w+|parli \w+)"
 )
 # "Are you a human?", "who made you?": about the bot itself.
 _NATURE = (
@@ -65,10 +80,12 @@ _ACKNOWLEDGEMENT = (
     r"|i see|interesting|awesome|perfect|sure|yes|no|yeah|nope|oh|ah)"
 )
 _APOLOGY = r"(?:sorry|my bad|oops|i m sorry|i am sorry)"
-_GOODBYE = (
+_FAREWELL = (
     r"(?:bye|goodbye|bye bye|see you(?: later)?|have a nice day|good night|goodnight"
     r"|see ya|take care)"
 )
+# A farewell may follow thanks or an acknowledgement: "thanks bye", "ok goodbye".
+_GOODBYE = rf"(?:(?:{_THANKS}|{_ACKNOWLEDGEMENT}) )?{_FAREWELL}"
 _REPEAT = (
     r"(?:(?:can|could|would) you (?:please )?(?:repeat|say) (?:that|it|this)(?: again)?"
     r"|repeat (?:that|it)|say (?:that|it) again|what did you (?:just )?say|come again"
@@ -80,6 +97,7 @@ _SMALL_TALK = re.compile(
     rf"(?:(?P<wellbeing>{_WELLBEING})|(?P<identity>{_IDENTITY})|(?P<capabilities>{_CAPABILITIES})"
     rf"|(?P<offer>{_OFFER})|(?P<nature>{_NATURE})|(?P<maker>{_MAKER})|(?P<taste>{_TASTE})"
     rf"|(?P<bored>{_BORED})|(?P<joke>{_JOKE})|(?P<praise>{_PRAISE})|(?P<apology>{_APOLOGY})"
+    rf"|(?P<language>{_LANGUAGE})"
     rf"|(?P<thanks>{_THANKS})|(?P<goodbye>{_GOODBYE})|(?P<repeat>{_REPEAT})"
     rf"|(?P<acknowledgement>{_ACKNOWLEDGEMENT}))?"
 )
@@ -172,6 +190,10 @@ _GOODBYES = (
     "Bye! Enjoy your next movie.",
     "See you! I'll be here for your next movie question.",
 )
+_LANGUAGE_REPLIES = (
+    "I only speak English, sorry. Ask me anything about movies, for example: {example}",
+    "I answer in English only. You could ask me, for example: {example}",
+)
 # The bot does not keep the conversation, so it cannot repeat its last answer.
 _REPEAT_REPLIES = (
     "Sorry, I do not keep track of our conversation, so I cannot repeat my last answer. "
@@ -218,6 +240,7 @@ _REPLIES = {
     "praise": _PRAISE_REPLIES,
     "apology": _APOLOGY_REPLIES,
     "acknowledgement": _ACKNOWLEDGEMENT_REPLIES,
+    "language": _LANGUAGE_REPLIES,
     "thanks": _THANKS_REPLIES,
     "goodbye": _GOODBYES,
     "repeat": _REPEAT_REPLIES,

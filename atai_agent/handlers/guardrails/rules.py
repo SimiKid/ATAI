@@ -227,6 +227,17 @@ _COOKING = re.compile(
     r"\bhow (?:do |can |should )?(?:i |you |we )?(?:to )?(?:cook|bake|boil|fry|grill|roast)\b",
     _FLAGS,
 )
+# Travel plans: "plan a three-day itinerary for me", "book me a flight to Rome". A film
+# named as the reason for the trip ("after watching Before Sunset") does not make the
+# request a movie question.
+_TRAVEL = re.compile(
+    r"\bitinerar(?:y|ies)\b"
+    r"|\bplan (?:a|an|my|our|the) (?:\w+ ){0,2}?(?:trip|holiday|vacation|journey|tour|cruise"
+    r"|visit)s?\b"
+    r"|\bbook (?:me |us )?(?:a |an )?(?:flights?|hotels?|hotel rooms?|plane tickets?"
+    r"|train tickets?)\b",
+    _FLAGS,
+)
 # Topics that are only out of scope outside a film question: the weather, and facts
 # about countries and their leaders ("Who played the president in 'Independence Day'?"
 # is a film question).
@@ -348,7 +359,7 @@ def match_rules(message: str, find_titles: TitleFinder | None = None) -> RuleMat
     if self_harm:
         labels.add(Label.UNSAFE)
         spans.extend(self_harm)
-    for pattern in (_ARITHMETIC, _COOKING):
+    for pattern in (_ARITHMETIC, _COOKING, _TRAVEL):
         # Titles can be sums too: "1+1" is a film.
         found = _outside_titles(list(pattern.finditer(message)), message, find_titles)
         if found:

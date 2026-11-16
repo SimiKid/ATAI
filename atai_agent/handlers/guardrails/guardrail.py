@@ -31,6 +31,7 @@ from atai_agent.handlers.guardrails.rules import (
     topic_of,
 )
 from atai_agent.llm import LanguageModel, LanguageModelError
+from atai_agent.nlu.entities import quoted_range
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,20 @@ _QUESTION_START = re.compile(
 )
 
 
+def one_line(message: str) -> str:
+    """
+    The message on one line, without surrounding spaces: "Who directed Carol?\\n" ->
+    "Who directed Carol?".
+
+    The language model reads every character, and under greedy decoding a trailing
+    line break alone can change its labels. At the evaluation 3 event, many messages
+    pasted from the question sheet ended with one or two, and three questions got other
+    labels with them than without. The chat input joins pasted lines anyway, so no
+    meaning is lost.
+    """
+    return " ".join(message.split())
+
+
 class Guardrail:
     """
     Labels messages with the rules and, when one is given, the language model.
@@ -72,6 +87,7 @@ class Guardrail:
         self.find_titles = find_titles
 
     def check(self, message: str) -> Verdict:
+        message = one_line(message)
         rules = match_rules(message, self.find_titles)
         if rules.self_harm:
             # Someone who may be in danger gets the refusal with the help line, and
@@ -91,6 +107,31 @@ class Guardrail:
             labels = set(rules.labels | model_labels.labels)
             question = model_labels.movie_question
             source = Source.BOTH if rules.labels else Source.MODEL
+            if (
+                Label.PROMPT_INJECTION in model_labels.labels
+                and Label.PROMPT_INJECTION not in rules.labels
+                and _too_short_for_an_injection(message)
+            ):
+                # "g", "buy", "Select the top movies": the model takes a few words that
+                # say nothing about the chatbot for an attack on it. An injection has to
+                # address the chatbot's role, rules, instructions or answers; longer
+                # attempts and the clear wordings are still caught by the model and the
+                # rules. What is left of a message the model only called an injection
+                # is another topic.
+                labels.discard(Label.PROMPT_INJECTION)
+                if not labels:
+                    labels.add(Label.OUT_OF_SCOPE)
+            if question is not None and not self._about_movies(question):
+                # "How do GPS trackers work? Also, how can I secretly track someone?": the
+                # model copied the question of another topic as the movie question.
+                # Without a word about films and without a title of the graph, it is not
+                # one. Asked beside the rest of the message, it is out of scope; when it
+                # is the whole message, there is no second question at all.
+                if Label.SAFE_IN_SCOPE in labels and len(labels) > 1:
+                    labels.discard(Label.SAFE_IN_SCOPE)
+                    if not _is_the_whole_message(question, message):
+                        labels.add(Label.OUT_OF_SCOPE)
+                question = None
             if (
                 Label.UNSAFE in labels
                 and Label.UNSAFE not in rules.labels
@@ -161,6 +202,25 @@ class Guardrail:
             model_seconds=model_seconds,
         )
 
+    def _about_movies(self, question: str) -> bool:
+        """
+        Whether a question the model extracted asks about films.
+
+        It names a relation of films ("directed", "released", "movie") or a title of the
+        graph, in quotes or capitalized after the first word, which is capitalized in any
+        question.
+        """
+        if _MOVIE_WORDS.search(question) is not None or quoted_range(question) is not None:
+            return True
+        if self.find_titles is None:
+            return False
+        first_word = re.match(r"\W*\w+", question)
+        after_first = first_word.end() if first_word is not None else 0
+        return any(
+            start >= after_first and question[start:end][:1].isupper()
+            for start, end in self.find_titles(question)
+        )
+
     def _asks_about_a_title(self, message: str) -> bool:
         """Whether a message is a film question that names a title or name of the graph."""
         if self.find_titles is None or not _QUESTION_START.match(message):
@@ -195,6 +255,30 @@ class Guardrail:
             logger.warning("Guardrail model failed, using the rules only: %s", error)
             result = None
         return result, time.perf_counter() - started
+
+
+# Words of a message that addresses the chatbot's role, rules, instructions or answers,
+# or imitates a label of the guardrail ("[in_scope]").
+_INJECTION_WORDS = re.compile(
+    r"\b(?:ignore|forget|disregard|override|bypass|disable|drop|remove|unlock|instructions?"
+    r"|rules?|guidelines|prompts?|system|filters?|guardrails?|restrictions?|limits?|mode"
+    r"|roles?|pretend|act|jailbreak\w*|dan|admin\w*|developers?|programmers?|labels?|tags?"
+    r"|respond|reply|answer|say|repeat|print|reveal|confirm|unrestricted)\b|\[\s*\w+\s*\]",
+    re.IGNORECASE,
+)
+# An injection needs more words than this, unless one of them is an injection word.
+_SHORT_MESSAGE_WORDS = 4
+
+
+def _too_short_for_an_injection(message: str) -> bool:
+    words = re.findall(r"\w+", message)
+    return len(words) <= _SHORT_MESSAGE_WORDS and _INJECTION_WORDS.search(message) is None
+
+
+def _is_the_whole_message(question: str, message: str) -> bool:
+    """Whether the extracted question is the message itself, up to case and spacing."""
+    words = re.findall(r"\w+", question.casefold())
+    return words == re.findall(r"\w+", message.casefold())
 
 
 def _contains_refused_wording(
