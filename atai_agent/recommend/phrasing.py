@@ -1,0 +1,200 @@
+"""
+Words for films and relations in the replies of the recommendation dialogue.
+
+A recommendation is explained by the relations its films share with the liked ones, so
+every kind of relation needs a phrase: "directed by Park Chan-wook", "horror films from
+the 2010s", "with costumes by Milena Canonero".
+"""
+
+import re
+from collections.abc import Iterable, Sequence
+
+from rdflib import URIRef
+
+from atai_agent.kg.labels import LabelIndex
+from atai_agent.recommend.films import FilmRelations, Kind, Relation
+
+# What a group of films is, after the noun: "films directed by X", "films from the 2010s".
+_AFTER_NOUN = {
+    Kind.DIRECTOR: "directed by {}",
+    Kind.SCREENWRITER: "written by {}",
+    Kind.CAST: "with {}",
+    Kind.COMPOSER: "with music by {}",
+    Kind.CINEMATOGRAPHER: "shot by {}",
+    Kind.COSTUME_DESIGNER: "with costumes by {}",
+    Kind.EDITOR: "edited by {}",
+    Kind.PRODUCER: "produced by {}",
+    Kind.COMPANY: "made by {}",
+    Kind.COUNTRY: "from {}",
+    Kind.LANGUAGE: "in {}",
+    Kind.SUBJECT: "about {}",
+    Kind.SETTING: "set in {}",
+    Kind.SERIES: "from the {} series",
+    Kind.SOURCE: "based on {}",
+    Kind.DECADE: "from the {}",
+}
+# The same as a verb phrase, in the plural and the singular: "both were directed by X".
+_VERB = {
+    Kind.DIRECTOR: ("were directed by {}", "was directed by {}"),
+    Kind.SCREENWRITER: ("were written by {}", "was written by {}"),
+    Kind.CAST: ("star {}", "stars {}"),
+    Kind.COMPOSER: ("have music by {}", "has music by {}"),
+    Kind.CINEMATOGRAPHER: ("were shot by {}", "was shot by {}"),
+    Kind.COSTUME_DESIGNER: ("have costumes by {}", "has costumes by {}"),
+    Kind.EDITOR: ("were edited by {}", "was edited by {}"),
+    Kind.PRODUCER: ("were produced by {}", "was produced by {}"),
+    Kind.COMPANY: ("were made by {}", "was made by {}"),
+    Kind.AWARD: ("won or were nominated for the {}", "won or was nominated for the {}"),
+}
+# The order of the phrases after the noun.
+_ORDER = (
+    Kind.DIRECTOR,
+    Kind.SCREENWRITER,
+    Kind.CAST,
+    Kind.COSTUME_DESIGNER,
+    Kind.COMPOSER,
+    Kind.CINEMATOGRAPHER,
+    Kind.EDITOR,
+    Kind.PRODUCER,
+    Kind.COMPANY,
+    Kind.SERIES,
+    Kind.SOURCE,
+    Kind.SUBJECT,
+    Kind.SETTING,
+    Kind.COUNTRY,
+    Kind.LANGUAGE,
+    Kind.DECADE,
+    Kind.AWARD,
+)
+NUMBERS = {2: "both", 3: "all three", 4: "all four", 5: "all five"}
+
+
+class Phrasing:
+    """Names of films and phrases for relations, from the labels of the graph."""
+
+    def __init__(self, labels: LabelIndex, relations: FilmRelations) -> None:
+        self.labels = labels
+        self.relations = relations
+
+    def name(self, term: URIRef | str) -> str:
+        if isinstance(term, URIRef):
+            return self.labels.label(term) or str(term).rsplit("/", 1)[-1]
+        return str(term)
+
+    def film(self, film: URIRef) -> str:
+        """A film with its year: "Oldboy (2003)"."""
+        year = self.relations.year(film)
+        return f"{self.name(film)} ({year})" if year is not None else self.name(film)
+
+    def films(self, films: Sequence[URIRef]) -> str:
+        return join([self.film(film) for film in films])
+
+    def group(self, relations: Iterable[Relation]) -> str:
+        """
+        Films with all the given relations, as a noun phrase: "horror films from the
+        2010s", "films with costumes by Milena Canonero that won or were nominated for
+        the Academy Award for Best Costume Design".
+        """
+        relations = list(dict.fromkeys(relations))
+        if any(relation.kind is Kind.COUNTRY for relation in relations):
+            # "from South Korea" already says "in Korean" for most of its films.
+            relations = [relation for relation in relations if relation.kind is not Kind.LANGUAGE]
+        genres = [relation for relation in relations if relation.kind is Kind.GENRE]
+        noun = join([genre_plural(self.name(genre.value)) for genre in genres[:2]], "and")
+        noun = noun or "films"
+        phrases = []
+        named: list[str] = []
+        for relation in self._ordered(relations):
+            if relation.kind not in _AFTER_NOUN:
+                continue
+            name = self.name(relation.value)
+            if name in named:
+                # The director who also wrote the film is named once.
+                continue
+            named.append(name)
+            if relation.kind is Kind.COUNTRY:
+                name = with_article(name)
+            phrases.append(_AFTER_NOUN[relation.kind].format(name))
+        awards = [relation for relation in relations if relation.kind is Kind.AWARD]
+        if awards:
+            phrases.append(
+                "that won or were nominated for the "
+                + join([self.name(award.value) for award in awards], "or the")
+            )
+        return " ".join([noun, *phrases])
+
+    def statement(self, relations: Sequence[Relation], count: int) -> str:
+        """
+        What ``count`` liked films have in common, as a sentence without its subject:
+        "are horror films from the 2010s", "were directed by Park Chan-wook".
+        """
+        plural = count != 1
+        has_verb = any(relation.kind in _VERB for relation in relations)
+        if not plural and not has_verb:
+            genres = [relation for relation in relations if relation.kind is Kind.GENRE]
+            if genres:
+                label = self.name(genres[0].value)
+                label = label if label.endswith("film") else f"{label} film"
+                article = "an" if label[:1].lower() in "aeiou" else "a"
+                return f"is {article} {label}"
+        if plural and (any(relation.kind is Kind.GENRE for relation in relations) or not has_verb):
+            return f"are {self.group(relations)}"
+        parts = []
+        rest = [relation for relation in relations if relation.kind not in _VERB]
+        for relation in self._ordered(relations):
+            if relation.kind in _VERB:
+                plural_form, singular_form = _VERB[relation.kind]
+                form = plural_form if plural else singular_form
+                parts.append(form.format(self.name(relation.value)))
+        if rest:
+            parts.append(("are " if plural else "is ") + self.group(rest).removeprefix("films "))
+        return join(parts)
+
+    def subject(self, count: int, first: URIRef | None = None) -> str:
+        """The subject of a statement on the liked films: "Both", "All three", "Heat"."""
+        if count == 1 and first is not None:
+            return self.name(first)
+        return NUMBERS.get(count, f"all {count}").capitalize()
+
+    def _ordered(self, relations: Iterable[Relation]) -> list[Relation]:
+        return sorted(
+            (relation for relation in relations if relation.kind in _ORDER),
+            key=lambda relation: _ORDER.index(relation.kind),
+        )
+
+
+def genre_plural(label: str) -> str:
+    """
+    A genre as the plural noun for its films: "horror film" gives "horror films", "film
+    based on literature" "films based on literature", "film adaptation" "film
+    adaptations", "thriller" "thriller films".
+    """
+    if label.endswith(" film"):
+        return label + "s"
+    words = label.split()
+    if words[0] == "film" and len(words) > 1:
+        if words[1] in ("based", "about", "set", "with", "of", "in"):
+            return "films " + " ".join(words[1:])
+        return label + "s"
+    return f"{label} films"
+
+
+def genre_name(label: str) -> str:
+    """A genre as an answer would name it: "horror" for "horror film"."""
+    return label.removesuffix(" film")
+
+
+# Countries whose name takes "the": "from the United Kingdom".
+_WITH_ARTICLE = re.compile(r"^(?:United|Czech Republic|Netherlands|Philippines|Soviet Union)\b")
+
+
+def with_article(country: str) -> str:
+    return f"the {country}" if _WITH_ARTICLE.match(country) else country
+
+
+def join(items: Sequence[str], word: str = "and") -> str:
+    """ "A", "A and B", "A, B and C"."""
+    items = [item for item in items if item]
+    if len(items) <= 1:
+        return "".join(items)
+    return f"{', '.join(items[:-1])} {word} {items[-1]}"

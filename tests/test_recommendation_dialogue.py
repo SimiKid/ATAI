@@ -1,0 +1,380 @@
+import pytest
+from rdflib import RDFS, Literal, URIRef
+from rdflib.namespace import XSD
+
+from atai_agent.conversation import Conversation
+from atai_agent.kg.graph import ENTITY_NAMESPACE, KnowledgeGraph
+from atai_agent.kg.labels import (
+    FILM,
+    HUMAN,
+    INSTANCE_OF,
+    PREDICATE_NAMESPACE,
+    SUBCLASS_OF,
+    LabelIndex,
+    subclasses,
+)
+from atai_agent.nlu.entities import EntityLinker
+from atai_agent.recommend.dialogue import Dialogue, State
+from atai_agent.recommend.films import FilmRelations, Kind, Relation
+from atai_agent.recommend.phrasing import Phrasing, genre_plural, join
+from atai_agent.recommend.preferences import OLD_UNTIL, RECENT_FROM, PreferenceReader
+from atai_agent.recommend.ratings import FilmRating, Ratings
+from atai_agent.recommend.recommender import Recommender
+from atai_agent.router import Router
+
+
+def entity(name: str) -> URIRef:
+    return URIRef(ENTITY_NAMESPACE + name.replace(" ", "_"))
+
+
+def predicate(code: str) -> URIRef:
+    return URIRef(PREDICATE_NAMESPACE + code)
+
+
+GENRES = ["horror film", "mystery film", "romance film", "comedy film", "drama film"]
+PLACES = {"South Korea": "P495", "Canada": "P495", "Australia": "P495", "United States": "P495"}
+PEOPLE = ["Park Chan-wook", "Jordan Peele", "Tom Hanks"]
+
+# title: (year, genres, director, cast, countries)
+FILMS = {
+    "The Handmaiden": (2016, ["romance film"], "Park Chan-wook", [], ["South Korea"]),
+    "Decision to Leave": (
+        2022,
+        ["romance film", "mystery film"],
+        "Park Chan-wook",
+        [],
+        ["South Korea"],
+    ),
+    "Oldboy": (2003, ["mystery film"], "Park Chan-wook", [], ["South Korea"]),
+    "Thirst": (2009, ["horror film"], "Park Chan-wook", [], ["South Korea"]),
+    "Get Out": (2017, ["horror film", "mystery film"], "Jordan Peele", [], ["United States"]),
+    "Us": (2019, ["horror film"], "Jordan Peele", [], ["United States"]),
+    "The Witch": (2015, ["horror film", "mystery film"], None, [], ["Canada"]),
+    "The Babadook": (2014, ["horror film"], None, [], ["Australia"]),
+    "Sinister": (2012, ["horror film"], None, [], ["United States"]),
+    "Insidious": (2010, ["supernatural horror film"], None, [], ["United States"]),
+    "Big": (1988, ["comedy film"], None, ["Tom Hanks"], ["United States"]),
+    "Cast Away": (2000, ["drama film"], None, ["Tom Hanks"], ["United States"]),
+    **{
+        f"Seoul Spring {n}": (1995 + n, ["romance film"], None, [], ["South Korea"])
+        for n in range(1, 7)
+    },
+    # Enough other films for South Korea and horror to be specific (at most 20% of the
+    # films have them), while drama and the United States are too common to count.
+    **{
+        f"Quiet Story {n}": (
+            1950 + n,
+            ["comedy film" if n <= 3 else "drama film"],
+            None,
+            [],
+            ["United States"],
+        )
+        for n in range(1, 41)
+    },
+}
+
+
+@pytest.fixture(scope="module")
+def graph() -> KnowledgeGraph:
+    graph = KnowledgeGraph()
+    graph.add((FILM, RDFS.label, Literal("film")))
+    for name in [*GENRES, "supernatural horror film", *PLACES, *PEOPLE, "Korean", "English"]:
+        graph.add((entity(name), RDFS.label, Literal(name)))
+    graph.add((entity("supernatural horror film"), SUBCLASS_OF, entity("horror film")))
+    for name in PEOPLE:
+        graph.add((entity(name), INSTANCE_OF, HUMAN))
+    for title, (year, genres, director, cast, countries) in FILMS.items():
+        film = entity(title)
+        graph.add((film, RDFS.label, Literal(title)))
+        graph.add((film, INSTANCE_OF, FILM))
+        graph.add((film, predicate("P577"), Literal(f"{year}-05-01", datatype=XSD.date)))
+        for genre in genres:
+            graph.add((film, predicate("P136"), entity(genre)))
+        if director is not None:
+            graph.add((film, predicate("P57"), entity(director)))
+        for actor in cast:
+            graph.add((film, predicate("P161"), entity(actor)))
+        for country in countries:
+            graph.add((film, predicate("P495"), entity(country)))
+            language = "Korean" if country == "South Korea" else "English"
+            graph.add((film, predicate("P364"), entity(language)))
+    return graph
+
+
+@pytest.fixture(scope="module")
+def ratings() -> Ratings:
+    ratings = {entity(title): FilmRating(3.0, 30) for title in FILMS}
+    ratings[entity("Oldboy")] = FilmRating(4.8, 60)
+    ratings[entity("Thirst")] = FilmRating(1.5, 30)
+    ratings[entity("Sinister")] = FilmRating(4.5, 50)
+    return Ratings(ratings)
+
+
+@pytest.fixture(scope="module")
+def labels(graph) -> LabelIndex:
+    return LabelIndex(graph)
+
+
+@pytest.fixture(scope="module")
+def relations(graph) -> FilmRelations:
+    return FilmRelations.from_graph(graph, subclasses(graph, FILM))
+
+
+@pytest.fixture(scope="module")
+def reader(relations, labels) -> PreferenceReader:
+    return PreferenceReader(relations, labels, EntityLinker(labels))
+
+
+@pytest.fixture
+def dialogue(relations, labels, reader, ratings) -> Dialogue:
+    return Dialogue(
+        Recommender(relations, ratings),
+        reader,
+        Phrasing(labels, relations),
+        is_question=lambda message: message.startswith("Who "),
+    )
+
+
+def titles(films) -> list[str]:
+    return [str(film).rsplit("/", 1)[-1].replace("_", " ") for film in films]
+
+
+# --- Reading preferences ---------------------------------------------------------------
+
+
+def test_liked_titles_of_a_request(reader):
+    preferences = reader.read(
+        "I enjoyed The Handmaiden and Decision to Leave. What else do you recommend?"
+    )
+    assert [titles(readings) for readings in preferences.liked] == [
+        ["The Handmaiden"],
+        ["Decision to Leave"],
+    ]
+
+
+def test_disliked_and_seen_films(reader):
+    assert reader.read("I didn't like Oldboy").disliked == [(entity("Oldboy"),)]
+    assert reader.read("I've already seen Oldboy").seen == [(entity("Oldboy"),)]
+    assert reader.read("I liked Thirst but not Oldboy").disliked == [(entity("Oldboy"),)]
+
+
+def test_genres_moods_and_periods(reader):
+    preferences = reader.read("something scary from the 90s, but no comedies")
+    assert preferences.wanted == [Relation(Kind.GENRE, entity("horror film"))]
+    assert preferences.unwanted == [Relation(Kind.GENRE, entity("comedy film"))]
+    assert (preferences.from_year, preferences.to_year) == (1990, 1999)
+
+
+def test_people_in_their_role(reader):
+    assert reader.read("something with Tom Hanks").wanted == [
+        Relation(Kind.CAST, entity("Tom Hanks"))
+    ]
+    assert reader.read("a film by Park Chan-wook").wanted == [
+        Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    ]
+
+
+def test_countries_and_languages(reader):
+    assert reader.read("Korean films please").wanted == [Relation(Kind.LANGUAGE, entity("Korean"))]
+
+
+def test_lower_case_titles_need_a_verb_when_single(reader):
+    assert reader.read("i liked oldboy").liked == [(entity("Oldboy"),)]
+    assert reader.read("big plans tonight").liked == []
+    assert not reader.read("more of his films")
+
+
+@pytest.mark.parametrize(
+    ("message", "years"),
+    [
+        ("something recent", (RECENT_FROM, None)),
+        ("older classics", (None, OLD_UNTIL)),
+        ("after 2010", (2010, None)),
+        ("between 1990 and 2000", (1990, 2000)),
+        ("the eighties", (1980, 1989)),
+        ("not too old", (1990, None)),
+    ],
+)
+def test_periods(reader, message, years):
+    preferences = reader.read(message)
+    assert (preferences.from_year, preferences.to_year) == years
+
+
+# --- Phrasing ---------------------------------------------------------------------------
+
+
+def test_genre_plurals():
+    assert genre_plural("horror film") == "horror films"
+    assert genre_plural("film based on literature") == "films based on literature"
+    assert genre_plural("film adaptation") == "film adaptations"
+    assert genre_plural("thriller") == "thriller films"
+
+
+def test_join():
+    assert join(["A"]) == "A"
+    assert join(["A", "B", "C"]) == "A, B and C"
+    assert join(["A", "B"], "or") == "A or B"
+
+
+def test_group_and_statement(labels, relations):
+    phrasing = Phrasing(labels, relations)
+    park = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    romance = Relation(Kind.GENRE, entity("romance film"))
+    korea = Relation(Kind.COUNTRY, entity("South Korea"))
+    korean = Relation(Kind.LANGUAGE, entity("Korean"))
+    assert phrasing.group([romance, korea, korean]) == "romance films from South Korea"
+    assert phrasing.group([park]) == "films directed by Park Chan-wook"
+    assert phrasing.statement([park], 2) == "were directed by Park Chan-wook"
+    assert phrasing.statement([park], 1) == "was directed by Park Chan-wook"
+    assert phrasing.statement([romance], 1) == "is a romance film"
+    assert phrasing.film(entity("Oldboy")) == "Oldboy (2003)"
+
+
+# --- The dialogue -----------------------------------------------------------------------
+
+
+PARK_REQUEST = "I enjoyed The Handmaiden and Decision to Leave. What else do you recommend?"
+HORROR_REQUEST = "I like The Witch, Get Out and The Babadook. Can you recommend some movies?"
+
+
+def test_a_request_gets_a_question_built_from_what_the_films_share(dialogue):
+    reply = dialogue.start(PARK_REQUEST)
+    assert reply.text.startswith("Both were directed by Park Chan-wook.")
+    assert "more films directed by Park Chan-wook" in reply.text
+    assert "other romance films from South Korea" in reply.text
+    assert reply.state.options is not None and not reply.state.recommended
+
+
+def test_choosing_the_person(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    reply = dialogue.answer("more of his films", state)
+    # The opening words vary from reply to reply; the description does not.
+    assert "films directed by Park Chan-wook" in reply.text
+    # The better rated first.
+    assert titles(state.shown) == ["Oldboy", "Thirst"]
+
+
+def test_choosing_the_kind_of_film(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    reply = dialogue.answer("the second one", state)
+    assert "romance films from South Korea" in reply.text
+    assert all(title.startswith("Seoul Spring") for title in titles(state.shown))
+
+
+def test_a_genre_only_some_films_share_is_offered(dialogue):
+    reply = dialogue.start(HORROR_REQUEST)
+    assert reply.text.startswith(
+        "All three are horror films from the 2010s, and two are also mystery films."
+    )
+    state = reply.state
+    reply = dialogue.answer("just horror", state)
+    assert Relation(Kind.GENRE, entity("mystery film")) in state.ignored
+    assert "horror films from the 2010s" in reply.text
+    # Sinister is the best rated, and the liked films are not recommended.
+    assert titles(state.shown)[0] == "Sinister"
+    assert not {"The Witch", "Get Out", "The Babadook"} & set(titles(state.shown))
+
+
+def test_an_open_request_asks_for_preferences_first(dialogue):
+    reply = dialogue.start("Can you recommend a movie?")
+    assert reply.state.options == () and not reply.state.shown
+    reply = dialogue.answer("something scary", reply.state)
+    assert reply.state.shown or reply.state.options
+    while reply.state.options is not None:
+        reply = dialogue.answer("either", reply.state)
+    assert all(
+        Relation(Kind.GENRE, entity("horror film")) in dialogue.recommender.relations.of(film)
+        for film in reply.state.shown
+    )
+
+
+def test_an_answer_that_is_not_understood_is_asked_again_once(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    reply = dialogue.answer("hmm what?", state)
+    assert reply.text.startswith("Sorry, I didn't quite get that.")
+    reply = dialogue.answer("hmm what?", state)
+    assert state.shown
+
+
+def test_feedback_after_recommendations(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    dialogue.answer("more of his films", state)
+    dialogue.answer("I've seen the first one", state)
+    assert entity("Oldboy") in state.seen
+    assert entity("Oldboy") not in state.shown
+    reply = dialogue.answer("thanks!", state)
+    assert reply.state is None
+
+
+def test_something_older(dialogue):
+    state = dialogue.start(HORROR_REQUEST).state
+    dialogue.answer("just horror", state)
+    dialogue.answer("something older", state)
+    assert state.to_year is not None and state.to_year < 2010
+    assert all(dialogue.recommender.relations.year(film) <= state.to_year for film in state.shown)
+
+
+def test_a_movie_question_is_left_to_the_factual_handler(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert dialogue.answer("Who directed Oldboy?", state) is None
+    dialogue.answer("more of his films", state)
+    assert dialogue.answer("Who directed Oldboy?", state) is None
+
+
+def test_understood_answers(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert dialogue.understands("more of his films", state)
+    assert dialogue.understands("either", state)
+    assert dialogue.understands("horror", state)
+    assert not dialogue.understands("hmm what?", state)
+
+
+def test_recommendations_at_once_without_a_conversation(dialogue):
+    text = dialogue.recommend_at_once(PARK_REQUEST)
+    assert "Oldboy (2003)" in text
+    assert dialogue.recommend_at_once("Can you recommend a movie?") is None
+
+
+def test_state_without_films_asks_again(dialogue):
+    reply = dialogue.start("Can you recommend a movie?")
+    reply = dialogue.answer("I don't know", reply.state)
+    assert reply.text.startswith("No problem!")
+    assert isinstance(reply.state, State)
+
+
+# --- Through the router -----------------------------------------------------------------
+
+
+class OutOfScopeModel:
+    """A guardrail model that takes every message but a request for another topic."""
+
+    name = "out-of-scope"
+
+    def generate(self, messages, max_new_tokens, **options):
+        if "recommend" in messages[-1]["content"]:
+            return '{"labels": ["safe_in_scope"], "movie_question": null}'
+        return '{"labels": ["out_of_scope"], "movie_question": null}'
+
+
+def test_a_dialogue_through_the_router(graph, ratings):
+    router = Router(graph, ratings=ratings)
+    conversation = Conversation()
+    first = router.answer(PARK_REQUEST, conversation)
+    assert first.startswith("[safe_in_scope] Both were directed by Park Chan-wook.")
+    second = router.answer("more of his films", conversation)
+    assert second.startswith("[safe_in_scope] ")
+    assert "films directed by Park Chan-wook" in second
+    assert router.answer("Who directed Oldboy?", conversation) == (
+        "[safe_in_scope] Oldboy was directed by Park Chan-wook."
+    )
+
+
+def test_short_answers_skip_the_guardrail_model(graph, ratings):
+    router = Router(graph, language_model=OutOfScopeModel(), ratings=ratings)
+    conversation = Conversation()
+    router.answer(PARK_REQUEST, conversation)
+    reply = router.answer("more of his films", conversation)
+    assert reply.startswith("[safe_in_scope] ")
+    assert "films directed by Park Chan-wook" in reply
+    # Without a dialogue, the model decides.
+    assert router.answer("more of his films", Conversation()).startswith("[out_of_scope]")

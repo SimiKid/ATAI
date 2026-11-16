@@ -1,0 +1,359 @@
+"""
+Reading what a user wants from a message of a recommendation dialogue.
+
+"I enjoyed The Handmaiden and Decision to Leave", "something scary from the 90s, but no
+slashers", "I've already seen Oldboy": a message names films the user liked, disliked or
+has seen, genres, people, countries or languages they want or do not want, and a period.
+Titles and names are found by the entity linker of the question parser; whether a film
+was liked or not is read from the words before it in its clause ("didn't like", "not",
+"seen").
+"""
+
+import re
+from dataclasses import dataclass, field
+
+from rdflib import URIRef
+
+from atai_agent.kg.labels import LabelIndex, normalize, tokenize
+from atai_agent.nlu.entities import EntityLinker, EntityMention
+from atai_agent.recommend.films import FilmRelations, Kind, Relation
+
+# A genre, country or language must describe at least this many films to be offered as
+# a preference: a label shared by two films is more likely a word that happens to be a
+# genre's name.
+MIN_FILMS = 3
+
+# Kinds of relation a person can have to a film, in the order used when the films
+# of a person are as many in two roles.
+PERSON_KINDS = (
+    Kind.DIRECTOR,
+    Kind.CAST,
+    Kind.SCREENWRITER,
+    Kind.COMPOSER,
+    Kind.COSTUME_DESIGNER,
+    Kind.CINEMATOGRAPHER,
+    Kind.PRODUCER,
+    Kind.EDITOR,
+)
+
+# Words before a name that say which role is meant: "directed by Nolan", "with Tom Hanks".
+_ROLE_CUES = (
+    (re.compile(r"\b(?:directed by|director|by)\s*$"), Kind.DIRECTOR),
+    (re.compile(r"\b(?:with|starring|actor|actress|stars?)\s*$"), Kind.CAST),
+    (re.compile(r"\b(?:written by|writer|screenwriter)\s*$"), Kind.SCREENWRITER),
+    (re.compile(r"\b(?:music by|composer|score by)\s*$"), Kind.COMPOSER),
+    (re.compile(r"\b(?:costumes? by|costume designer)\s*$"), Kind.COSTUME_DESIGNER),
+)
+
+# Moods and common words for genres, by the label of the genre they stand for.
+_MOOD_GENRES = {
+    "scary": "horror film",
+    "creepy": "horror film",
+    "spooky": "horror film",
+    "frightening": "horror film",
+    "funny": "comedy film",
+    "hilarious": "comedy film",
+    "light hearted": "comedy film",
+    "lighthearted": "comedy film",
+    "feel good": "comedy film",
+    "romantic": "romance film",
+    "love story": "romance film",
+    "cartoon": "animated film",
+    "cartoons": "animated film",
+    "animation": "animated film",
+    "sci fi": "science fiction film",
+    "scifi": "science fiction film",
+    "action packed": "action film",
+    "suspenseful": "thriller film",
+    "thrilling": "thriller film",
+    "biopic": "biographical film",
+    "true story": "biographical film",
+    "kids": "children's film",
+}
+
+# Words before a title or a genre that say the user does not want it, or has seen it.
+_NEGATIVE = re.compile(
+    r"\b(?:not|no|never|nothing|without|except|hate[sd]?|dislike[sd]?|can ?t stand|avoid"
+    r"|(?:didn|don|doesn) t (?:like|love|enjoy|want|care for)|other than|instead of"
+    r"|rather than)\b"
+)
+_SEEN = re.compile(r"\b(?:seen|watched|saw|know)\b")
+# A clause ends at a sentence mark or at "but"; "anything but" is a negation instead.
+_CLAUSE_END = re.compile(r"[.;!?]|\bbut\b")
+# An answer word that opens a clause and says nothing about what follows: "No, I liked X".
+_ANSWER_WORD = re.compile(r"^\s*(?:no|nope|yes|yeah|yep|ok|okay|well|hmm)\s*[,!.]\s*")
+# A verb right before a title in a message without capitals, "i liked heat", or before
+# a list of titles, "i liked heat and collateral".
+_LIKING = re.compile(
+    r"\b(?:like|liked|love|loved|enjoy|enjoyed|adore|adored|seen|watched|saw|favou?rite)"
+    r"(?:\s+(?:the\s+)?|\b.*(?:,|\band|\bor)\s*)$"
+)
+_ANYTHING_BUT = re.compile(r"\b(anything|everything|nothing)\s+but\b", re.IGNORECASE)
+
+# Periods: "the 90s", "1990s", "'80s", "the eighties", "after 2010", "before 1980",
+# "between 1990 and 2000", "recent", "old".
+_DECADE = re.compile(r"(?<![\w'])(?:the\s+)?(?:(?P<century>19|20)|')?(?P<tens>\d)0 ?'?s\b")
+_DECADE_WORDS = {
+    "twenties": 1920,
+    "thirties": 1930,
+    "forties": 1940,
+    "fifties": 1950,
+    "sixties": 1960,
+    "seventies": 1970,
+    "eighties": 1980,
+    "nineties": 1990,
+}
+_BETWEEN = re.compile(r"\bbetween\s+(?P<start>(?:19|20)\d\d)\s+and\s+(?P<end>(?:19|20)\d\d)\b")
+_AFTER = re.compile(
+    r"\b(?:after|since|from|later than|newer than|post)\s+(?:the\s+year\s+)?"
+    r"(?P<year>(?:19|20)\d\d)\b(?!\s*s\b)"
+)
+_BEFORE = re.compile(
+    r"\b(?:before|until|till|older than|up to|pre)\s+(?:the\s+year\s+)?"
+    r"(?P<year>(?:19|20)\d\d)\b(?!\s*s\b)"
+)
+_RECENT = re.compile(r"\b(?:recent|newer|newest|latest|modern)\b")
+_OLD = re.compile(r"\b(?:old|older|oldies|classic|classics|vintage)\b")
+# What "recent" and "old" mean, as years.
+RECENT_FROM = 2015
+OLD_UNTIL = 1980
+# What "not too old" means.
+NOT_OLD_FROM = 1990
+
+
+@dataclass
+class Preferences:
+    """
+    What one message says about the user's taste.
+
+    Films are given with all their readings (a title may name several films), to be
+    resolved together with the other titles (Recommender.resolve).
+    """
+
+    liked: list[tuple[URIRef, ...]] = field(default_factory=list)
+    disliked: list[tuple[URIRef, ...]] = field(default_factory=list)
+    seen: list[tuple[URIRef, ...]] = field(default_factory=list)
+    wanted: list[Relation] = field(default_factory=list)
+    unwanted: list[Relation] = field(default_factory=list)
+    from_year: int | None = None
+    to_year: int | None = None
+
+    @property
+    def films(self) -> list[tuple[URIRef, ...]]:
+        return [*self.liked, *self.disliked, *self.seen]
+
+    def __bool__(self) -> bool:
+        return bool(
+            self.films
+            or self.wanted
+            or self.unwanted
+            or self.from_year is not None
+            or self.to_year is not None
+        )
+
+
+class PreferenceReader:
+    """Reads films, genres, people, places and periods from the messages of a dialogue."""
+
+    def __init__(self, relations: FilmRelations, labels: LabelIndex, linker: EntityLinker):
+        self.relations = relations
+        self.labels = labels
+        self.linker = linker
+        self._moods = {
+            key: genre
+            for key, label in _MOOD_GENRES.items()
+            if (genre := self._genre(labels.entities(normalize(label)))) is not None
+        }
+
+    def read(self, message: str) -> Preferences:
+        message = _ANYTHING_BUT.sub(r"\1 except", message)
+        preferences = Preferences()
+        self._read_periods(message.lower(), preferences)
+        tokens = tokenize(message)
+        mentions = self.linker.mentions(message, tokens)
+        taken: list[EntityMention] = []
+        for mention in sorted(mentions, key=lambda mention: mention.start):
+            if any(mention.overlaps(other.start, other.end) for other in taken):
+                continue
+            if self._read_mention(message, tokens, mention, mentions, preferences):
+                taken.append(mention)
+        self._read_moods(message, tokens, taken, preferences)
+        return preferences
+
+    def genre_of(self, words: str) -> Relation | None:
+        """The genre some words name ("horror", "sci-fi"), or None."""
+        key = normalize(words)
+        genre = self._moods.get(key) or self._genre(self.labels.entities(key))
+        return Relation(Kind.GENRE, genre) if genre is not None else None
+
+    def _read_mention(
+        self,
+        message: str,
+        tokens,
+        mention: EntityMention,
+        mentions: list[EntityMention],
+        preferences: Preferences,
+    ) -> bool:
+        before = _clause_before(message, tokens[mention.start].start)
+        negative = _NEGATIVE.search(before) is not None
+        films = tuple(film for film in mention.candidates if film in self.relations.films)
+        if films and mention.quoted:
+            return self._add_film(films, before, negative, preferences)
+        relation = self._description(mention)
+        if relation is not None:
+            (preferences.unwanted if negative else preferences.wanted).append(relation)
+            return True
+        named = _written_as_name(message, tokens, mention)
+        person = self._person(mention, before) if named else None
+        if person is not None:
+            (preferences.unwanted if negative else preferences.wanted).append(person)
+            return True
+        if films and named and not self._modifies_next(mention, mentions):
+            return self._add_film(films, before, negative, preferences)
+        return False
+
+    def _add_film(
+        self, films: tuple[URIRef, ...], before: str, negative: bool, preferences: Preferences
+    ) -> bool:
+        if _SEEN.search(before) is not None and not negative:
+            preferences.seen.append(films)
+        elif negative:
+            preferences.disliked.append(films)
+        else:
+            preferences.liked.append(films)
+        return True
+
+    def _description(self, mention: EntityMention) -> Relation | None:
+        """The genre, country or language a mention names, if it describes enough films."""
+        genre = self._genre(mention.candidates)
+        if genre is not None:
+            return Relation(Kind.GENRE, genre)
+        for kind in (Kind.COUNTRY, Kind.LANGUAGE):
+            for candidate in mention.candidates:
+                if self.relations.frequency(Relation(kind, candidate)) >= MIN_FILMS:
+                    return Relation(kind, candidate)
+        return None
+
+    def _genre(self, candidates) -> URIRef | None:
+        """The genre among candidates that describes the most films."""
+        counts = {
+            candidate: self.relations.frequency(Relation(Kind.GENRE, candidate))
+            for candidate in candidates
+        }
+        best = max(counts, key=counts.get, default=None)
+        return best if best is not None and counts[best] >= MIN_FILMS else None
+
+    def _person(self, mention: EntityMention, before: str) -> Relation | None:
+        """The person a mention names, in the role the words before it give or their main one."""
+        for candidate in mention.candidates:
+            counts = {
+                kind: self.relations.frequency(Relation(kind, candidate)) for kind in PERSON_KINDS
+            }
+            if not any(counts.values()):
+                continue
+            for cue, kind in _ROLE_CUES:
+                if cue.search(before) is not None and counts[kind]:
+                    return Relation(kind, candidate)
+            return Relation(max(PERSON_KINDS, key=counts.get), candidate)
+        return None
+
+    def _modifies_next(self, mention: EntityMention, mentions: list[EntityMention]) -> bool:
+        """
+        Whether a one-word title is the first word of a description that follows it:
+        "South" in "South Korean films" is not the film South.
+        """
+        if mention.end - mention.start > 1:
+            return False
+        return any(
+            other.start == mention.end and self._description(other) is not None
+            for other in mentions
+        )
+
+    def _read_moods(
+        self, message: str, tokens, taken: list[EntityMention], preferences: Preferences
+    ) -> None:
+        words = [token.text for token in tokens]
+        for size in (2, 1):
+            for start in range(len(words) - size + 1):
+                if any(other.overlaps(start, start + size) for other in taken):
+                    continue
+                genre = self._moods.get(" ".join(words[start : start + size]))
+                if genre is None:
+                    continue
+                relation = Relation(Kind.GENRE, genre)
+                if relation in preferences.wanted or relation in preferences.unwanted:
+                    continue
+                before = _clause_before(message, tokens[start].start)
+                negative = _NEGATIVE.search(before) is not None
+                (preferences.unwanted if negative else preferences.wanted).append(relation)
+
+    def _read_periods(self, text: str, preferences: Preferences) -> None:
+        between = _BETWEEN.search(text)
+        if between is not None:
+            preferences.from_year = int(between["start"])
+            preferences.to_year = int(between["end"])
+            return
+        decade = _DECADE.search(text)
+        if decade is not None:
+            start = _decade_start(decade["century"], int(decade["tens"]))
+            preferences.from_year, preferences.to_year = start, start + 9
+        for word, start in _DECADE_WORDS.items():
+            if re.search(rf"\b{word}\b", text):
+                preferences.from_year, preferences.to_year = start, start + 9
+        after, before = _AFTER.search(text), _BEFORE.search(text)
+        if after is not None:
+            preferences.from_year = int(after["year"])
+        if before is not None:
+            preferences.to_year = int(before["year"])
+        if preferences.from_year is not None or preferences.to_year is not None:
+            return
+        old = _OLD.search(text)
+        if old is not None:
+            if _NEGATIVE.search(_clause_before(text, old.start())) is not None:
+                preferences.from_year = NOT_OLD_FROM
+            else:
+                preferences.to_year = OLD_UNTIL
+        elif _RECENT.search(text) is not None:
+            preferences.from_year = RECENT_FROM
+
+
+def _decade_start(century: str | None, tens: int) -> int:
+    """The first year of a decade: "90s" is 1990, "10s" 2010, "1920s" 1920."""
+    if century is not None:
+        return int(century) * 100 + tens * 10
+    # Without a century, the decades up to the current one are this century's.
+    return (2000 if tens <= 2 else 1900) + tens * 10
+
+
+def _clause_before(message: str, position: int) -> str:
+    """The lower-case words of the clause before a position: "i didn't like" for a title."""
+    text = message[:position]
+    ends = list(_CLAUSE_END.finditer(text.lower()))
+    if ends:
+        text = text[ends[-1].end() :]
+    text = text.lower().replace("'", " ").replace("’", " ")
+    return _ANSWER_WORD.sub("", text)
+
+
+def _written_as_name(message: str, tokens, mention: EntityMention) -> bool:
+    """
+    Whether a mention is written like a title or a name.
+
+    A capital letter tells, except at the start of the message, where every sentence
+    has one: there only a title of several words counts ("No, I liked Heat" does not name
+    the film "Nô"). In a message whose only capitals are its first letter and the word
+    "I", the case tells nothing: a mention of several words counts, and a single word
+    only right after "liked", "seen" or the like ("i like heat", but not "more of his
+    films").
+    """
+    capitalized = [
+        position
+        for position, token in enumerate(tokens)
+        if position > 0 and message[token.start].isupper() and token.text != "i"
+    ]
+    if not capitalized:
+        before = message[: tokens[mention.start].start].lower()
+        return mention.end - mention.start > 1 or _LIKING.search(before) is not None
+    if mention.start == 0:
+        return mention.end - mention.start > 1 and message[tokens[0].start].isupper()
+    return message[tokens[mention.start].start].isupper()
