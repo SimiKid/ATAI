@@ -1,0 +1,151 @@
+\documentclass{article}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit}
+\usepackage[
+    left=3cm,
+    right=3cm,
+    top=2cm,
+    bottom=2cm
+]{geometry}
+
+\setlength{\parskip}{0.4em}
+
+% DRAFT. Values in red depend on the open pull requests (32, 33, 34) being merged, or
+% are still to be confirmed or filled in. Before submission: \newcommand{\upd}[1]{#1}
+\newcommand{\upd}[1]{\textcolor{red}{#1}}
+\newcommand{\lbl}[1]{\texttt{[#1]}}
+
+\begin{document}
+\title{ATAI Evaluation Event IV\\[0.3em]
+\large \textit{GoldenWanderingMoth} \upd{(draft)}}
+
+\author{
+Simone Martinecz (\textit{h144})
+\and
+Titouan Bregnard (\textit{h157})
+}
+
+\date{}
+
+\maketitle
+
+\section{Agent Overview and Capabilities}
+
+GoldenWanderingMoth now recommends movies in a conversation. A request such as ``\textit{I enjoyed The Handmaiden and Decision to Leave. What else do you recommend?\/}'' starts a dialogue: the bot finds what the liked films have in common in the knowledge graph, asks one or two questions about it, and recommends films that share it, ranked by the ratings of the course dataset. The dialogue then stays open for feedback (``\textit{I've seen them all}'', ``\textit{something older}'', ``\textit{more like the second one}''). A request without titles (``\textit{Recommend me a drama movie}'') is refined by genre, mood, people, country and period. Each chatroom keeps its last 20 turns, so a movie question inside a dialogue is answered and the dialogue goes on. Every recommended film and every reason given for it comes from the graph and the rating files; the language model of stage~3 still labels the messages and words factual answers, but recommends nothing. The bot runs on a MacBook Pro (Apple M5~Pro, 48~GB), is online 25~s after the start, and answers the first message of a dialogue in \upd{0.11~s} at the median and its later messages in under 10~ms.
+
+\section{Adopted Methods}
+
+\begin{itemize}
+    \item \textbf{Films described by their relations.} A content-based method~\cite{lops2011content}: each of the \upd{13,102} films with a title is described by its relations in the graph, of 18 kinds (genre, director, cast, costume designer, country, decade, awards, series, \ldots), \upd{99,620} distinct relations in all. The user is described by the relations their liked films share. A relation weighs its kind (a director counts 1.0, a single cast member 0.5, an editor 0.3), its rarity as an inverse document frequency~\cite{sparckjones1972}, and the square of the share of the liked films that have it; relations of more than 20\% of all films (United States, English, drama) are left out. A film's match is the weight of the shared relations it has over the weight of all of them.
+    \item \textbf{Ratings as a tie-breaker.} \texttt{item\_ratings.csv} and \texttt{user\_ratings.csv} (12,421 films, 427,833 ratings of 100 users) give each film a damped average, which mixes its average with ten ratings at the overall average, so that one rating of 5.0 does not beat two hundred of 4.6. The score of a film is its match plus 0.3 times the percentile of its damped average: enough to order films that match alike, too little to lift one that shares clearly less. The \texttt{ddis:rating} of the graph was added at random and is not used.
+    \item \textbf{Reading preferences.} The entity linker of stage~2 finds titles and names; words before them tell liked from seen or disliked films (``\textit{I already watched X but didn't like it}''). Genres and moods (``\textit{scary}''), periods (``\textit{the 90s}'', ``\textit{recent}''), nationalities (``\textit{a French comedy}'') and negations (``\textit{no slashers}'') are read by rules. A series named by its title stands for its films (\textit{Star Wars}), and a misspelled title is looked up with RapidFuzz~\cite{rapidfuzz} (``\textit{Ghandi}'').
+    \item \textbf{Dialogue policy.} At least one question and at most two~\cite{christakopoulou2016towards}. The first comes from what the liked films share: more films of the same person or other films of the same kind, or whether a genre that only some of them have matters. A second question (a style or a period) follows only while more than 30 films still fit. A preference stated instead of a choice, or ``\textit{either}'', ends the questions. When the films of a person run out, the actor most of them share is offered.
+    \item \textbf{Guardrail in a dialogue.} An answer such as ``\textit{the second one}'' means nothing to the classifier without the question before it, which labelled such answers \lbl{out\_of\_scope}. Answers of up to 30 words that the dialogue can read are therefore checked by the guardrail rules alone; every other message goes through rules and model as in stage~3.
+\end{itemize}
+
+\noindent Libraries: rdflib~\cite{rdflib}, rapidfuzz, torch~\cite{pytorch}, transformers~\cite{transformers} with the model Qwen2.5-1.5B-Instruct~\cite{qwen25}, and numpy for the evaluation script only; the full list is in \path{additional_files/libraries.md}.
+
+\section{Pipeline}
+
+``\textit{I like movies directed by Tim Burton from the 2000s, can you recommend me something to watch?\/}'' (Figure~\ref{fig:dialogue}) is safe and asks for recommendations, so it goes to the recommender. It names a person, read as a director because of ``\textit{directed by}'', and a period. Five films fit, few enough to list them all: \textit{Sweeney Todd}, \textit{Charlie and the Chocolate Factory}, \textit{Corpse Bride}, \textit{Big Fish} and \textit{Planet of the Apes}. ``\textit{I already watched all of them}'' marks the five as seen. Nothing is left for the director, so the bot looks at the cast of these films: Helena Bonham Carter plays in four, and has other films in the same period. It asks: ``\textit{Four of them star Helena Bonham Carter. Do you like Helena Bonham Carter?\/}''. ``\textit{yes, she is good!\/}'' is matched to the first option by ``yes'' and ``she'', the director is dropped from the requirements and the actress added, and the bot recommends \textit{Harry Potter and the Order of the Phoenix} (2007), \textit{Harry Potter and the Half-Blood Prince} (2009) and \textit{Terminator Salvation} (2009), which is the answer set of the course for this example.
+
+\section{Improvements}
+
+\textbf{The multi-turn examples.} On 18~November the course added six multi-turn examples to the three single requests. Of the nine, \upd{three failed and three worked only in part}: a wish for a film of ``\textit{maximum 75 min}'' was refused as \lbl{prompt\_injection}, ``\textit{I watched Star Wars and Ghandi and I really liked them}'' was not taken for a request, three films by Werner Herzog led to questions about genre and period but to no recommendation, and one list contained a film without a title as ``Q44578''. All nine now end in the answer set the course names (Table~\ref{tab:dialogues}).
+
+\textbf{A dialogue set.} We wrote a set of \upd{22} dialogues with their answer sets, the nine of the course and \upd{13} of our own (one per kind of preference), and a script that replays them and checks the films of the last reply. On its first run, four of ours failed and showed flaws we had not seen: after ``\textit{either}'' the bot asked again, although it had just offered to pick; ``\textit{a scary movie}'' was read as the film \textit{Scary Movie}; and ``\textit{a French comedy}'' returned films with French dialogue.
+
+\textbf{After the last event.} The 38 messages of the stage-3 event are now a second guardrail set (\upd{92.1\%} exact label sets; the stage-3 set stays at 94.3\%). \upd{Facts about places that the graph has (``\textit{What is the capital of Switzerland?\/}'') are answered as \lbl{safe\_in\_scope}, as the course asked, and two questions in one message are both answered.} The question benchmark stays at 91.1\% and \upd{1,124} tests pass.
+
+\section{Additional Features and Limitations}
+
+\begin{itemize}
+    \item The reply says why: lists are described by what they share (``\textit{films with costumes by Milena Canonero}''), and a sentence ties them to the liked films when the list is described otherwise (``\textit{Two of them were directed by Wong Kar-wai, like the films you named.}'').
+    \item \textbf{Limitations.} For \textit{The Witch}, \textit{The Babadook} and \textit{Get Out} the bot recommends horror films of the 2010s, but none of the four the course names: in the altered data \textit{Gravity} is a horror film too, and \textit{The Conjuring} or \textit{It Follows} are rated low. The graph has no running times, so the bot says that it cannot check a length. Preferences are read by rules, not by the model: a wish in words the rules do not know is not understood. Measured as rating prediction, every method we tried is weak on this data (Table~\ref{tab:recommender}): we follow the course in judging a recommendation by the relations it shares with the liked films. Our own dialogues were used to fix the code, so their score is optimistic\upd{; a held-out set of \ldots{} dialogues gives \ldots}.
+\end{itemize}
+
+\clearpage
+\section*{Figures}
+
+\begin{figure}[!h]
+\centering
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners=1pt, align=center, minimum height=9mm, text width=27mm, font=\footnotesize},
+    rule/.style={box, fill=gray!15},
+    kg/.style={box, fill=gray!40},
+    ask/.style={box, fill=blue!12},
+    arr/.style={-{Latex[length=2mm]}, thick},
+    lab/.style={font=\scriptsize, align=center}
+]
+\node[box]  (msg)   at (0,0)      {Message\\(Speakeasy)};
+\node[rule] (guard) at (3.6,0)    {Guardrail\\(rules, model)};
+\node[rule] (read)  at (7.2,0)    {Read preferences:\\films, genre, period};
+\node[kg]   (share) at (10.8,0)   {Shared relations\\of the liked films};
+\node[ask]  (ask)   at (7.2,-2.2) {Ask: at most\\two questions};
+\node[kg]   (rank)  at (10.8,-2.2){Fitting films,\\match + rating};
+\node[box]  (reply) at (10.8,-4.2){Three films and\\what they share};
+\node[rule] (feed)  at (7.2,-4.2) {Feedback: seen,\\older, more, an actor};
+\node[box]  (state) at (3.6,-2.2) {State of the\\dialogue (room)};
+
+\draw[arr] (msg) -- (guard);
+\draw[arr] (guard) -- (read);
+\draw[arr] (read) -- (share);
+\draw[arr] (share.south) -- (rank.north);
+\draw[arr] (share.south west) -- node[lab, above left] {many fit} (ask.north east);
+\draw[arr] (ask) -- node[lab, above] {answer} (rank);
+\draw[arr] (rank) -- (reply);
+\draw[arr] (reply) -- (feed);
+\draw[arr] (feed.north) -- node[lab, right] {next message} (ask.south);
+\draw[arr, dashed] (state) -- (ask);
+\draw[arr, dashed] (state.north) -- (read.south west);
+\end{tikzpicture}
+\caption{A recommendation dialogue. Grey boxes are rules, dark boxes use the knowledge graph and the rating files, the blue box is the question the bot asks. The state of the dialogue (liked and seen films, requirements, the options of the last question) is kept per chatroom. The language model takes part in the guardrail only.}
+\label{fig:dialogue}
+\end{figure}
+
+\begin{table}[!h]
+\centering\small
+\begin{tabular}{lrrr}
+\toprule
+Dialogues & Number & End in their answer set & Before \\
+\midrule
+Examples of the course (3 single, 6 multi-turn) & 9 & \upd{9} & 3 \\
+Our own, one per kind of preference & \upd{13} & \upd{13} & \upd{9 of 11} \\
+Held-out, written without reading the code & \upd{\ldots} & \upd{\ldots} & -- \\
+\bottomrule
+\end{tabular}
+\caption{Dialogues replayed by \texttt{scripts/evaluate\_dialogues.py}, with the language model and with the rules alone (same result). A dialogue passes when every film of the last reply has the relations of its answer set (``any drama movie from the 90s'') and every reply is tagged \lbl{safe\_in\_scope}. ``Before'' is the state when the multi-turn examples were published, for our own dialogues their first run. The bot recommends after two user messages in \upd{17} of the \upd{22} dialogues, after three in \upd{3} and after one in \upd{2}.}
+\label{tab:dialogues}
+\end{table}
+
+\begin{table}[!h]
+\centering\small
+\begin{tabular}{lccc}
+\toprule
+Method & Hit rate at 10 & Precision at 10 & ARHR \\
+\midrule
+Shared relations, rating weight 0.3 (the bot) & \upd{0.008} & \upd{0.0008} & \upd{0.003} \\
+Shared relations, without the rating & \upd{0.005} & \upd{0.0005} & \upd{0.001} \\
+Item-based collaborative filtering & \upd{0.009} & \upd{0.0009} & \upd{0.002} \\
+Best damped rating alone & \upd{0.018} & \upd{0.0018} & \upd{0.006} \\
+Random list & 0.001 & 0.0001 & -- \\
+\bottomrule
+\end{tabular}
+\caption{Leave-one-out on \texttt{user\_ratings.csv}: 100 users, 2,000 trials; two films a user rated at least 4.5 are given, a third is hidden, and a list of 10 out of \upd{12,410} rated films is a hit when it contains the hidden film. Item-based collaborative filtering~\cite{sarwar2001item} uses the adjusted cosine. No method predicts the hidden film well, and popularity alone does best. On the four requests of the course, the five best films of the bot all share the strongest relation of the liked films in three cases (costume designer, genre, director) and two of five in the fourth, where the director has only two more films.}
+\label{tab:recommender}
+\end{table}
+
+\clearpage
+\bibliographystyle{abbrv}
+\bibliography{references}
+
+\end{document}
