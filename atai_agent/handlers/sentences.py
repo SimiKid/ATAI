@@ -75,6 +75,16 @@ PHRASES = {
         "P1412": Phrase("speaks"),
         "P106": Phrase("works as"),
         "P345": Phrase("has the IMDb identifier"),
+        # Places, which the graph describes next to its films.
+        "P36": Phrase("has as its capital"),
+        "P1376": Phrase("is the capital of", "has as its capital"),
+        "P37": Phrase("has as official language"),
+        "P38": Phrase("uses the currency"),
+        "P35": Phrase("has as head of state"),
+        "P6": Phrase("has as head of government"),
+        "P30": Phrase("is located in"),
+        "P17": Phrase("is in"),
+        "P47": Phrase("shares a border with"),
         "ddis:rating": Phrase("has a rating of"),
         "ddis:tag": Phrase("is tagged"),
     }.items()
