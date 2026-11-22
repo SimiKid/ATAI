@@ -598,6 +598,9 @@ class Dialogue:
                 for item in recommendations
             ]
             text = f"Here are {number} films you might like: {'; '.join(described)}."
+        link = self._link_to_liked(state, recommendations, common)
+        if link is not None:
+            text = f"{text} {link}"
         follow_up = choose(
             (
                 "Have you seen any of them, or would you like something different?",
@@ -606,6 +609,41 @@ class Dialogue:
             "recommendation-follow-up",
         )
         return f"{text} {follow_up}"
+
+    def _link_to_liked(self, state: State, recommendations, common: list[Relation]) -> str | None:
+        """
+        What ties the recommendations to the films the user named, when the list is not
+        already described by it: "Two of them were directed by Wong Kar-wai, like the
+        films you named." after "I would prefer drama movies".
+
+        Only a person or a series that all the liked films share is named, and only
+        when at least two of the recommended films have it (or the only one).
+        """
+        if not state.liked:
+            return None
+        described = {relation.value for relation in common}
+        liked = len(state.liked)
+        for item in self.recommender.shared(state.liked):
+            relation = item.relation
+            if (
+                item.count < liked
+                or relation.kind not in (*PERSON_KINDS, Kind.SERIES)
+                or relation.value in described
+                or relation in state.ignored
+                or self.phrasing.labels.label(relation.value) is None
+            ):
+                continue
+            having = sum(1 for other in recommendations if relation in other.reasons)
+            total = len(recommendations)
+            if having < min(2, total):
+                continue
+            if having == total:
+                subject = "It" if total == 1 else self.phrasing.subject(total)
+            else:
+                subject = f"{_number(having).capitalize()} of them"
+            films = "the film you named" if liked == 1 else "the films you named"
+            return f"{subject} {self.phrasing.statement([relation], having)}, like {films}."
+        return None
 
     def _reason(self, reasons: tuple[Relation, ...]) -> str:
         """The strongest reason of a film, as a phrase after its name."""

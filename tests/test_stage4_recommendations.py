@@ -165,3 +165,5 @@ def test_a_preference_instead_of_a_choice_is_followed_by_recommendations(full_ro
     )
     assert "Wong Kar-wai" in replies[0]
     assert "2046 (2004)" in replies[1] and "In the Mood for Love (2000)" in replies[1]
+    # The list is described by the genre asked for; a sentence ties it to the liked films.
+    assert "were directed by Wong Kar-wai, like the films you named." in replies[1]
