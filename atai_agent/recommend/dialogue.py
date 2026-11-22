@@ -284,6 +284,10 @@ class Dialogue:
             state.ignored |= option.ignored
             state.from_year = option.from_year or state.from_year
             state.to_year = option.to_year or state.to_year
+        elif neutral and not preferences:
+            # "either", "I don't mind": the user leaves the choice to the bot, which said
+            # it would then pick the best-rated ones. No further question.
+            state.asked = MAX_QUESTIONS
         elif preferences and state.options:
             # "I would prefer drama movies": the user said what they want instead of
             # choosing between the options, which answers the question; asking again
