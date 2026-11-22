@@ -14,9 +14,10 @@ from atai_agent.recommend.dialogue import Dialogue
 
 logger = logging.getLogger(__name__)
 
-# An answer in a dialogue is short: "horror", "the second one", "more of his films".
-# Longer messages go through the whole guardrail.
-MAX_ANSWER_WORDS = 12
+# An answer in a dialogue is at most a sentence or two: "horror", "the second one", "I do
+# not mind, but I want something short, maximum 75 min, because I don't have all
+# evening". Longer messages go through the whole guardrail.
+MAX_ANSWER_WORDS = 30
 
 
 class RecommendationHandler:
