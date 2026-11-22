@@ -50,6 +50,8 @@ MANY_FILMS = 30
 MIN_CHOICE_FILMS = 5
 # A sub-genre offered in the second question must describe at least this many films.
 MIN_SUBGENRE_FILMS = 5
+# Said once when the user asked for a running time.
+NO_LENGTHS = "My data has no running times, so I cannot check the length."
 
 # Kinds of relation that say what kind of film it is, in the order they describe it in
 # the second option of the first question.
@@ -197,9 +199,40 @@ class Dialogue:
             )
         if self.is_question(message):
             return None
+        kept = self._kept_after_seen(message, state)
+        if kept is not None:
+            return Reply(kept, state)
         if not self._read_feedback(message, text, state):
             return None
         return Reply(self._recommend(state), state)
+
+    def _kept_after_seen(self, message: str, state: State) -> str | None:
+        """
+        "Then Fitzcarraldo and Signs of Life." after "I already watched Nosferatu the
+        Vampyre but I didn't like it": when the user only names films of the list just
+        shown as seen or disliked, the rest of that list still stands.
+        """
+        preferences = self.reader.read(message)
+        named = [*preferences.seen, *preferences.disliked]
+        if (
+            not named
+            or preferences.liked
+            or preferences.wanted
+            or preferences.unwanted
+            or preferences.from_year is not None
+            or preferences.to_year is not None
+        ):
+            return None
+        films = set(self.recommender.resolve(named))
+        rest = [film for film in state.shown if film not in films]
+        if not films or not films <= set(state.shown) or not rest:
+            return None
+        state.seen |= films
+        state.shown = rest
+        return (
+            f"Then I'd go for {self.phrasing.films(rest)}. Would you like more ideas, or "
+            "something different?"
+        )
 
     def understands(self, message: str, state: State) -> bool:
         """
@@ -559,6 +592,9 @@ class Dialogue:
             state.from_year = preferences.from_year
         if preferences.to_year is not None:
             state.to_year = preferences.to_year
+        if preferences.length and "length" not in state.topics:
+            state.topics.add("length")
+            state.intro = NO_LENGTHS
 
     def _choose(self, options: tuple[Option, ...] | None, text: str) -> Option | None:
         """The option an answer picks, by its position or by its words."""
