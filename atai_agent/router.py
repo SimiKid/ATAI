@@ -34,13 +34,22 @@ from atai_agent.handlers.smalltalk import asks_to_repeat, other_language_reply, 
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
-from atai_agent.kg.labels import FILM, HUMAN, INSTANCE_OF, LabelIndex, subclasses, tokenize
+from atai_agent.kg.labels import (
+    FILM,
+    HUMAN,
+    INSTANCE_OF,
+    PREDICATE_NAMESPACE,
+    LabelIndex,
+    subclasses,
+    tokenize,
+)
 from atai_agent.llm import LanguageModel
 from atai_agent.nlu.entities import EntityMention, quoted_range, written_as_name
 from atai_agent.nlu.question import (
     EntityNotFound,
     QuestionParser,
     RelationNotFound,
+    Target,
     graded_format,
 )
 from atai_agent.recommend.dialogue import Dialogue
@@ -85,6 +94,14 @@ NAME_WITHOUT_RELATION_ANSWER = (
 )
 SAFE = frozenset({Label.SAFE_IN_SCOPE})
 SAFE_TAGS = format_tags(SAFE)
+_ONLY_OUT_OF_SCOPE = frozenset({Label.OUT_OF_SCOPE})
+# Facts about countries and places that the graph has next to its films: capital,
+# capital of, official language, currency, head of state, head of government, continent,
+# country, shares border with.
+PLACE_PREDICATES = frozenset(
+    URIRef(PREDICATE_NAMESPACE + code)
+    for code in ("P36", "P1376", "P37", "P38", "P35", "P6", "P30", "P17", "P47")
+)
 
 
 class Router:
@@ -213,6 +230,11 @@ class Router:
         else:
             verdict = self.guardrail.check(message)
         _log_verdict(verdict, time.perf_counter() - started)
+        if verdict.labels == _ONLY_OUT_OF_SCOPE and self._asks_a_fact_of_the_graph(message):
+            # "What is the capital of Switzerland?" is no movie question, but the graph
+            # answers it, and what the graph answers is in scope (course forum, stage 3).
+            logger.info("Answered a fact about a place from the graph")
+            return f"{SAFE_TAGS} {self._answer_question(message, conversation, about)}"
         answer = None
         if verdict.answers_question:
             if verdict.labels == SAFE:
@@ -221,6 +243,36 @@ class Router:
                 verdict.movie_question or message, conversation, about
             )
         return compose_reply(verdict, message, answer)
+
+    def _asks_a_fact_of_the_graph(self, message: str) -> bool:
+        """
+        Whether a message asks for a fact about a place that the graph has: its capital,
+        its official language, its currency.
+
+        Only a question that is read without a word left over, about something that is
+        not a film, with one of PLACE_PREDICATES and at least one answer in the graph.
+        "Who is the president of France?" stays out of scope: the graph does not say.
+        """
+        try:
+            question = self.parser.parse(message)
+        except (EntityNotFound, RelationNotFound):
+            return False
+        if (
+            question.entity is None
+            or question.predicate not in PLACE_PREDICATES
+            or question.left_over_words
+            or question.followups
+            or question.count
+            or self.factual.is_film(question.entity)
+        ):
+            return False
+        graph = self.factual.graph
+        if question.target is Target.TAIL:
+            answers = graph.objects(question.entity, question.predicate)
+        else:
+            answers = graph.subjects(question.predicate, question.entity)
+        # An answer without a label cannot be said, and is left out of every answer.
+        return any(self.factual.labels.label(answer) is not None for answer in answers)
 
     def _repeated(self, conversation: Conversation) -> str:
         if conversation.last_reply is None:
