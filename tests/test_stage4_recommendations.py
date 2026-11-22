@@ -1,6 +1,9 @@
 """Evaluation 4 sample requests (OLAT), recommended from the real graph and rating files."""
 
+import importlib.util
+import json
 import re
+from pathlib import Path
 
 import pytest
 
@@ -167,3 +170,28 @@ def test_a_preference_instead_of_a_choice_is_followed_by_recommendations(full_ro
     assert "2046 (2004)" in replies[1] and "In the Mood for Love (2000)" in replies[1]
     # The list is described by the genre asked for; a sentence ties it to the liked films.
     assert "were directed by Wong Kar-wai, like the films you named." in replies[1]
+
+
+# --- The dialogue set of tests/fixtures/recommendations ----------------------------------
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_the_course_dialogues_of_the_set_end_in_their_answer_set(full_router):
+    spec = importlib.util.spec_from_file_location(
+        "evaluate_dialogues", ROOT / "scripts" / "evaluate_dialogues.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    checker = module.Checker(full_router)
+    entries = [
+        json.loads(line)
+        for line in module.DEFAULT_SET.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    course = [entry for entry in entries if entry["source"] == "course"]
+    assert len(course) == 9
+    failed = {
+        result.name: result.failures for result in map(checker.run, course) if not result.passed
+    }
+    assert failed == {}
