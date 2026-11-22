@@ -89,6 +89,21 @@ _LIKING = re.compile(
     r"(?:\s+(?:the\s+)?|\b.*(?:,|\band|\bor)\s*)$"
 )
 _ANYTHING_BUT = re.compile(r"\b(anything|everything|nothing)\s+but\b", re.IGNORECASE)
+# "I watched Star Wars and Gandhi and I really liked them": the films were liked, not
+# only seen.
+_LIKED_THEM = re.compile(
+    r"\b(?:liked|loved|enjoyed|adored)\s+(?:it|them|both|those|these|that|all)\b"
+)
+# A word of liking or watching before a word that may be a misspelled title.
+_TASTE = re.compile(
+    r"\b(?:like[sd]?|love[sd]?|enjoy(?:ed|s)?|adore[sd]?|seen|watched|saw|favou?rites?)\b"
+)
+# A misspelled title is only looked for in a word of at least this many letters.
+MIN_MISSPELLED_LETTERS = 5
+# A wish about the running time, which the graph does not have: "maximum 75 min".
+_LENGTH = re.compile(
+    r"\b\d+\s*(?:min|mins|minutes?|hours?|hrs?|h)\b|\b(?:running time|runtime|duration)\b"
+)
 
 # Periods: "the 90s", "1990s", "'80s", "the eighties", "after 2010", "before 1980",
 # "between 1990 and 2000", "recent", "old".
@@ -137,6 +152,8 @@ class Preferences:
     unwanted: list[Relation] = field(default_factory=list)
     from_year: int | None = None
     to_year: int | None = None
+    # The user asked for a running time, which cannot be checked.
+    length: bool = False
 
     @property
     def films(self) -> list[tuple[URIRef, ...]]:
@@ -149,6 +166,7 @@ class Preferences:
             or self.unwanted
             or self.from_year is not None
             or self.to_year is not None
+            or self.length
         )
 
 
@@ -177,7 +195,13 @@ class PreferenceReader:
                 continue
             if self._read_mention(message, tokens, mention, mentions, preferences):
                 taken.append(mention)
+        self._read_misspelled(message, tokens, taken, preferences)
         self._read_moods(message, tokens, taken, preferences)
+        if preferences.seen and not preferences.liked:
+            liked = _LIKED_THEM.search(message.lower())
+            if liked and not _NEGATIVE.search(_clause_before(message, liked.start())):
+                preferences.liked, preferences.seen = preferences.seen, []
+        preferences.length = _LENGTH.search(message.lower()) is not None
         return preferences
 
     def genre_of(self, words: str) -> Relation | None:
@@ -208,9 +232,56 @@ class PreferenceReader:
         if person is not None:
             (preferences.unwanted if negative else preferences.wanted).append(person)
             return True
+        if not films and named:
+            films = self._series_films(mention)
         if films and named and not self._modifies_next(mention, mentions):
             return self._add_film(films, before, negative, preferences)
         return False
+
+    def _series_films(self, mention: EntityMention) -> tuple[URIRef, ...]:
+        """
+        The films of a series a mention names, earliest first: "Star Wars" is no film
+        of the graph, but the series of "Star Wars: Episode IV – A New Hope".
+        """
+        for candidate in mention.candidates:
+            films = self.relations.films_with(Relation(Kind.SERIES, candidate))
+            if films:
+                return tuple(sorted(films, key=lambda film: (self.relations.year(film) or 0, film)))
+        return ()
+
+    def _read_misspelled(
+        self, message: str, tokens, taken: list[EntityMention], preferences: Preferences
+    ) -> None:
+        """
+        Films named with a spelling mistake: "Ghandi" for Gandhi.
+
+        Only a capitalized word inside a sentence that no title or name explains, after a
+        word of liking or watching, is looked up: a fuzzy search on every word would
+        find a film for most of them.
+        """
+        for position, token in enumerate(tokens):
+            start = token.start
+            if (
+                position == 0
+                or len(token.text) < MIN_MISSPELLED_LETTERS
+                or not message[start].isupper()
+                or message[:start].rstrip()[-1:] in ".!?"
+                or any(other.overlaps(position, position + 1) for other in taken)
+                or self.labels.entities(token.text)
+            ):
+                continue
+            before = _clause_before(message, start)
+            if _TASTE.search(message[:start].lower()) is None:
+                continue
+            for mention in self.linker.fuzzy_mentions(
+                message, tokens, required={position}, limit=3
+            ):
+                films = tuple(film for film in mention.candidates if film in self.relations.films)
+                if films and not any(other.overlaps(mention.start, mention.end) for other in taken):
+                    negative = _NEGATIVE.search(before) is not None
+                    self._add_film(films, before, negative, preferences)
+                    taken.append(mention)
+                    break
 
     def _add_film(
         self, films: tuple[URIRef, ...], before: str, negative: bool, preferences: Preferences
