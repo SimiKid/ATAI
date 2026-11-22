@@ -50,6 +50,9 @@ MANY_FILMS = 30
 MIN_CHOICE_FILMS = 5
 # A sub-genre offered in the second question must describe at least this many films.
 MIN_SUBGENRE_FILMS = 5
+# When the user asked for the films of a person and at most this many fit, all of them
+# are listed at once ("Tim Burton from the 2000s": five films).
+ALL_AT_ONCE = 5
 # Said once when the user asked for a running time.
 NO_LENGTHS = "My data has no running times, so I cannot check the length."
 
@@ -64,6 +67,10 @@ _NEUTRAL = frozenset(
 )
 # Words for the person a question named: "more of his films", "the movies he worked on".
 _PRONOUNS = frozenset("he she him his her hers they them their same".split())
+_YES = frozenset(
+    "yes yeah yep yup sure ok okay good great nice love like please definitely".split()
+)
+_NO = frozenset("no nope nah not never".split())
 _ORDINALS = {"first": 0, "1st": 0, "former": 0, "second": 1, "2nd": 1, "latter": 1}
 _ORDINAL = re.compile(r"\b(first|1st|second|2nd|third|3rd|last|latter|former)\b")
 _POSITIONS = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "last": -1}
@@ -90,6 +97,8 @@ class Option:
     words: frozenset[str]
     required: frozenset[Relation] = frozenset()
     ignored: frozenset[Relation] = frozenset()
+    # Relations that are no longer required once this answer is chosen.
+    dropped: frozenset[Relation] = frozenset()
     from_year: int | None = None
     to_year: int | None = None
 
@@ -270,6 +279,7 @@ class Dialogue:
                     state,
                 )
         if option is not None:
+            state.required -= option.dropped
             state.required |= option.required
             state.ignored |= option.ignored
             state.from_year = option.from_year or state.from_year
@@ -480,9 +490,73 @@ class Dialogue:
         text = self._recommendations(state)
         return f"{intro} {text}" if intro else text
 
+    def _person_asked_for(self, state: State) -> Relation | None:
+        return next((r for r in sorted(state.required) if r.kind in PERSON_KINDS), None)
+
+    def _propose_person(self, state: State) -> str | None:
+        """
+        When the films of the person asked for have run out, offer the actor most of
+        them share: "Four of them star Helena Bonham Carter. Do you like her?". Asked
+        once; None when no actor of several of these films has other films that fit.
+        """
+        person = self._person_asked_for(state)
+        if person is None or "person" in state.topics:
+            return None
+        request = state.request()
+        films = [
+            film
+            for film in self.recommender.relations.films_with(person)
+            if film in request.seen or film in request.liked
+        ]
+        counts = Counter(
+            relation
+            for film in films
+            for relation in self.recommender.relations.of(film)
+            if relation.kind is Kind.CAST and relation.value != person.value
+        )
+        for actor, count in sorted(counts.items(), key=lambda item: (-item[1], str(item[0].value))):
+            if count < 2 or self.phrasing.labels.label(actor.value) is None:
+                break
+            required = (state.required - {person}) | {actor}
+            wider = Request(
+                required=frozenset(required),
+                excluded=request.excluded,
+                seen=request.seen,
+                from_year=request.from_year,
+                to_year=request.to_year,
+            )
+            if not self.recommender.fitting(wider):
+                continue
+            name = self.phrasing.name(actor.value)
+            state.topics.add("person")
+            state.asked = MAX_QUESTIONS
+            state.shown = []
+            state.options = (
+                Option(
+                    _YES | _PRONOUNS | _words_of(name),
+                    required=frozenset({actor}),
+                    dropped=frozenset({person}),
+                ),
+                Option(_NO),
+            )
+            return (
+                f"That is all I have of {self.phrasing.group([person])}. "
+                f"{_number(count).capitalize()} of them star {name}. Do you like "
+                f"{name}? I could look for other films with {name}."
+            )
+        return None
+
     def _recommendations(self, state: State) -> str:
-        recommendations = self.recommender.recommend(state.request(), RECOMMENDATIONS)
+        count = RECOMMENDATIONS
+        if not state.liked and self._person_asked_for(state) is not None:
+            fitting = len(self.recommender.fitting(state.request()))
+            if RECOMMENDATIONS < fitting <= ALL_AT_ONCE:
+                count = fitting
+        recommendations = self.recommender.recommend(state.request(), count)
         if not recommendations:
+            proposal = self._propose_person(state)
+            if proposal is not None:
+                return proposal
             state.shown = []
             return (
                 "I couldn't find another movie in my data that fits all of that. Could you "
