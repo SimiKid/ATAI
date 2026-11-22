@@ -175,7 +175,13 @@ def test_people_in_their_role(reader):
 
 
 def test_countries_and_languages(reader):
-    assert reader.read("Korean films please").wanted == [Relation(Kind.LANGUAGE, entity("Korean"))]
+    # A nationality word means the country of a film; "in Korean" means its language.
+    assert reader.read("Korean films please").wanted == [
+        Relation(Kind.COUNTRY, entity("South Korea"))
+    ]
+    assert reader.read("films in Korean please").wanted == [
+        Relation(Kind.LANGUAGE, entity("Korean"))
+    ]
 
 
 def test_lower_case_titles_need_a_verb_when_single(reader):

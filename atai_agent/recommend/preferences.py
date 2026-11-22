@@ -71,6 +71,32 @@ _MOOD_GENRES = {
     "kids": "children's film",
 }
 
+# Nationality words, which name a language in the graph ("French") but mean the country
+# of a film in a request: "a French comedy" is a comedy from France, not any film with
+# French dialogue. "in French" keeps the language.
+_NATIONALITIES = {
+    "american": "United States of America",
+    "british": "United Kingdom",
+    "french": "France",
+    "german": "Germany",
+    "italian": "Italy",
+    "spanish": "Spain",
+    "japanese": "Japan",
+    "korean": "South Korea",
+    "south korean": "South Korea",
+    "chinese": "People's Republic of China",
+    "indian": "India",
+    "russian": "Russia",
+    "swedish": "Sweden",
+    "danish": "Denmark",
+    "australian": "Australia",
+    "canadian": "Canada",
+    "mexican": "Mexico",
+    "brazilian": "Brazil",
+    "iranian": "Iran",
+}
+_IN_A_LANGUAGE = re.compile(r"\b(?:in|speaking|spoken|language)\s*$")
+
 # Words before a title or a genre that say the user does not want it, or has seen it.
 _NEGATIVE = re.compile(
     r"\b(?:not|no|never|nothing|without|except|hate[sd]?|dislike[sd]?|can ?t stand|avoid"
@@ -225,7 +251,7 @@ class PreferenceReader:
         films = tuple(film for film in mention.candidates if film in self.relations.films)
         if films and mention.quoted:
             return self._add_film(films, before, negative, preferences)
-        relation = self._description(mention)
+        relation = self._nationality(mention, before) or self._description(mention)
         if relation is not None:
             (preferences.unwanted if negative else preferences.wanted).append(relation)
             return True
@@ -305,6 +331,17 @@ class PreferenceReader:
             for candidate in mention.candidates:
                 if self.relations.frequency(Relation(kind, candidate)) >= MIN_FILMS:
                     return Relation(kind, candidate)
+        return None
+
+    def _nationality(self, mention: EntityMention, before: str) -> Relation | None:
+        """The country a nationality word stands for ("French" for France), if it has films."""
+        country = _NATIONALITIES.get(normalize(mention.text))
+        if country is None or _IN_A_LANGUAGE.search(before) is not None:
+            return None
+        for candidate in self.labels.entities(normalize(country)):
+            relation = Relation(Kind.COUNTRY, candidate)
+            if self.relations.frequency(relation) >= MIN_FILMS:
+                return relation
         return None
 
     def _genre(self, candidates) -> URIRef | None:
