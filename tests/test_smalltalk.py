@@ -231,6 +231,9 @@ def test_looking_for_something_else_is_no_request():
         "Which films should I see next?",
         "Do you know any similar movies?",
         "I want something similar to Heat",
+        "I loved Parasite. What else should I watch?",
+        "I want a Korean thriller",
+        "I'd like to watch a comedy",
     ],
 )
 def test_more_wordings_ask_for_recommendations(message):
@@ -239,7 +242,11 @@ def test_more_wordings_ask_for_recommendations(message):
 
 @pytest.mark.parametrize(
     "message",
-    ["Which films did Greta Gerwig direct?", "What movies has Tom Hanks acted in?"],
+    [
+        "Which films did Greta Gerwig direct?",
+        "What movies has Tom Hanks acted in?",
+        "I want to know who directed a film called Heat",
+    ],
 )
 def test_questions_about_films_do_not_ask_for_recommendations(message):
     assert not asks_for_recommendations(message)
