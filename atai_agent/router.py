@@ -244,6 +244,9 @@ class Router:
         self, message: str, conversation: Conversation | None, about: "_About"
     ) -> str:
         graded = graded_format(message)
+        questions = _questions_in_a_row(message) if not graded else None
+        if questions is not None:
+            return self._answer_each(questions, conversation, about)
         if conversation is not None:
             message = self._with_what_was_said_before(message, conversation)
         follow_up_answer = FOLLOW_UP_ANSWER if conversation is None else UNKNOWN_REFERENCE_ANSWER
@@ -294,6 +297,32 @@ class Router:
             return answers[0]
         # Two questions in one message get one sentence each.
         return ". ".join(part.rstrip(".") for part in answers) + "."
+
+    def _answer_each(
+        self, questions: list[str], conversation: Conversation | None, about: "_About"
+    ) -> str:
+        """
+        One answer per question of a message, in order: "Who directed Jaws? Who composed
+        its music?".
+
+        A later question may refer to what an earlier one was about ("its music"), as a
+        later message of a chatroom may: each question is answered in a copy of the
+        conversation that remembers the questions before it.
+        """
+        within = Conversation()
+        if conversation is not None:
+            within.turns.extend(conversation.turns)
+        answers = []
+        for question in questions:
+            found = _About()
+            answer = self._answer_question(question, within, found)
+            within.remember(Turn(question, answer, tuple(found.films), tuple(found.people)))
+            about.films.extend(found.films)
+            about.people.extend(found.people)
+            # One "I don't know which movie you mean" is enough for a message.
+            if not (answer in _NOT_UNDERSTOOD and any(a in _NOT_UNDERSTOOD for a in answers)):
+                answers.append(answer)
+        return " ".join(answers)
 
     def _note(self, about: "_About", entity: URIRef | Literal | None) -> None:
         """Keep a film or a person an answer is about, for the questions that follow."""
@@ -518,6 +547,40 @@ def _without_tags(reply: str) -> str:
 _FILM_REFERENCE = re.compile(
     r"\b(?:it|(?:that|this|the) (?:movie|film)|(?:that|this) one)\b", re.IGNORECASE
 )
+
+
+# Replies that say a question was not understood.
+_NOT_UNDERSTOOD = frozenset(
+    {ENTITY_NOT_FOUND_ANSWER, FOLLOW_UP_ANSWER, UNKNOWN_REFERENCE_ANSWER, RELATION_NOT_FOUND_ANSWER}
+)
+# How a question opens. A question mark alone does not make one: the title "Where's
+# Picone? Part 2" has one in the middle, and "Really?" is no question to answer.
+_QUESTION_OPENING = re.compile(
+    r"\W*(?:(?:and|so|also|then|but)\s+)?(?:(?:in|on|for|by|with|from)\s+)?"
+    r"(?:who|whom|whose|what|when|where|which|why|how|is|are|was|were|did|does|do|has|have"
+    r"|had|can|could)\b[\s'’]\s*\S",
+    re.IGNORECASE,
+)
+# A message of several questions is answered question by question up to this many.
+MAX_QUESTIONS_IN_A_ROW = 3
+
+
+def _questions_in_a_row(message: str) -> list[str] | None:
+    """
+    The questions of a message that is nothing but two or three of them: "Who directed
+    Jaws? Who composed its music?". None for any other message, a long one included,
+    which is read from its last question (question_part).
+    """
+    if len(message) > LONG_MESSAGE_CHARS:
+        return None
+    sentences = _sentences(message)
+    if not 2 <= len(sentences) <= MAX_QUESTIONS_IN_A_ROW:
+        return None
+    if not all(
+        sentence.endswith("?") and _QUESTION_OPENING.match(sentence) for sentence in sentences
+    ):
+        return None
+    return sentences
 
 
 def _sentences(message: str) -> list[str]:
