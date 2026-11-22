@@ -88,6 +88,8 @@ _LIKING = re.compile(
     r"\b(?:like|liked|love|loved|enjoy|enjoyed|adore|adored|seen|watched|saw|favou?rite)"
     r"(?:\s+(?:the\s+)?|\b.*(?:,|\band|\bor)\s*)$"
 )
+# An article right before some words makes them a description: "a scary movie".
+_ARTICLE_BEFORE = re.compile(r"\b(?:a|an|some|any|another)\s*$")
 _ANYTHING_BUT = re.compile(r"\b(anything|everything|nothing)\s+but\b", re.IGNORECASE)
 # "I watched Star Wars and Gandhi and I really liked them": the films were liked, not
 # only seen.
@@ -424,7 +426,10 @@ def _written_as_name(message: str, tokens, mention: EntityMention) -> bool:
     ]
     if not capitalized:
         before = message[: tokens[mention.start].start].lower()
-        return mention.end - mention.start > 1 or _LIKING.search(before) is not None
+        if _LIKING.search(before) is not None:
+            return True
+        # "suggest a scary movie" describes a film; it does not name "Scary Movie".
+        return mention.end - mention.start > 1 and _ARTICLE_BEFORE.search(before) is None
     if mention.start == 0:
         return mention.end - mention.start > 1 and message[tokens[0].start].isupper()
     return message[tokens[mention.start].start].isupper()
