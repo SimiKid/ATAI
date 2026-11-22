@@ -57,9 +57,11 @@ _DESCRIPTIVE = (Kind.GENRE, Kind.COUNTRY, Kind.LANGUAGE, Kind.DECADE, Kind.AWARD
 
 # Answers that leave the choice to the bot.
 _NEUTRAL = frozenset(
-    "either any anything whatever both matter care surprise pick choose decide preference "
+    "either any anything whatever both matter care mind surprise pick choose decide preference "
     "best fine all".split()
 )
+# Words for the person a question named: "more of his films", "the movies he worked on".
+_PRONOUNS = frozenset("he she him his her hers they them their same".split())
 _ORDINALS = {"first": 0, "1st": 0, "former": 0, "second": 1, "2nd": 1, "latter": 1}
 _ORDINAL = re.compile(r"\b(first|1st|second|2nd|third|3rd|last|latter|former)\b")
 _POSITIONS = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "last": -1}
@@ -113,6 +115,8 @@ class State:
     asked_again: bool = False
     shown: list[URIRef] = field(default_factory=list)
     recommended: set[URIRef] = field(default_factory=set)
+    # A sentence said before the next recommendations, then forgotten.
+    intro: str | None = None
 
     def request(self) -> Request:
         return Request(
@@ -237,6 +241,12 @@ class Dialogue:
             state.ignored |= option.ignored
             state.from_year = option.from_year or state.from_year
             state.to_year = option.to_year or state.to_year
+        elif preferences and state.options:
+            # "I would prefer drama movies": the user said what they want instead of
+            # choosing between the options, which answers the question; asking again
+            # would not listen. An open question ("a movie you enjoyed, or a genre?") is
+            # different: its answer is where the dialogue starts.
+            state.asked = MAX_QUESTIONS
         self._apply(state, preferences)
         state.options = None
         state.asked_again = False
@@ -269,7 +279,9 @@ class Dialogue:
             )
         question = None
         if state.asked == 0:
-            question = self._first_question(state) or self._second_question(state)
+            question = self._first_question(state)
+            if question is None and state.intro is None:
+                question = self._second_question(state)
         elif state.asked < MAX_QUESTIONS and (
             len(self.recommender.fitting(state.request())) > MANY_FILMS
         ):
@@ -301,11 +313,15 @@ class Dialogue:
                 [relation for relation in full if relation.kind in _DESCRIPTIVE], state
             )
             first = Option(
-                _words_of(self.phrasing.name(person.value)) | {"his", "her", "their", "same"},
+                _words_of(self.phrasing.name(person.value)) | _PRONOUNS,
                 required=frozenset({person}),
             )
             statement = f"{subject} {self.phrasing.statement([person], count)}."
             if not kind_of_film:
+                # Nothing else the films share is worth a choice (three films by Werner
+                # Herzog of three genres): his other films are recommended at once.
+                state.required.add(person)
+                state.intro = statement
                 return None
             second = Option(
                 frozenset().union(*(self._relation_words(r) for r in kind_of_film))
@@ -385,6 +401,8 @@ class Dialogue:
         )
         subgenres: dict[str, Relation] = {}
         for relation, count in counts.most_common():
+            if self.phrasing.labels.label(relation.value) is None:
+                continue
             name = genre_name(self.phrasing.name(relation.value))
             # "film adaptation" or "film based on literature" says where a film comes
             # from, not what style it has.
@@ -425,6 +443,11 @@ class Dialogue:
         return text, options
 
     def _recommend(self, state: State) -> str:
+        intro, state.intro = state.intro, None
+        text = self._recommendations(state)
+        return f"{intro} {text}" if intro else text
+
+    def _recommendations(self, state: State) -> str:
         recommendations = self.recommender.recommend(state.request(), RECOMMENDATIONS)
         if not recommendations:
             state.shown = []
@@ -547,7 +570,11 @@ class Dialogue:
             if index < len(options):
                 return options[index]
         words = set(text.split())
-        scores = [len(option.words & words) for option in options]
+        # A pronoun for the person of the question counts double: "the movies he worked
+        # on, even if he didn't win an award" picks the person, not the award.
+        scores = [
+            len(option.words & words) + len(option.words & words & _PRONOUNS) for option in options
+        ]
         best = max(scores)
         if best > 0 and scores.count(best) == 1:
             return options[scores.index(best)]
