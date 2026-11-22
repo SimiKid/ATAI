@@ -88,7 +88,7 @@ A request for recommendations starts a dialogue (`atai_agent/recommend/`, evalua
 2. A second question (a style or a period) follows only while more than 30 films still fit.
 3. The recommendations name the relations that explain them, and the dialogue stays open for feedback: films already seen, "more", "something older", "more like the second one". A movie question in between is answered as usual.
 
-While a dialogue is open, a short answer that reads as a preference ("horror", "the second one") is checked by the guardrail rules alone: without the question before it, the model takes it for another topic. Every other message goes through the whole guardrail. To try dialogues offline, without Speakeasy (a heading starts a new conversation):
+While a dialogue is open, an answer of up to 30 words that reads as a preference ("horror", "the second one") is checked by the guardrail rules alone: without the question before it, the model takes it for another topic. Every other message goes through the whole guardrail. To try dialogues offline, without Speakeasy (a heading starts a new conversation):
 
 ```bash
 python scripts/ask.py --conversation scripts/recommendation_dialogues.txt
@@ -98,6 +98,12 @@ To measure the recommender on the course examples, and by leave-one-out on `user
 
 ```bash
 python scripts/evaluate_recommendations.py --markdown results.md
+```
+
+To replay the recommendation dialogues of `tests/fixtures/recommendations/dialogues.jsonl` (the nine examples of the evaluation 4 description and our own) and check that each ends in its answer set, with the guardrail rules alone or with the language model (the format is described in the README of that folder):
+
+```bash
+python scripts/evaluate_dialogues.py --model --verbose
 ```
 
 ### Language model
