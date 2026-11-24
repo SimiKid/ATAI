@@ -380,6 +380,13 @@ def test_a_running_time_in_the_request_does_not_skip_the_question(dialogue):
     assert NO_LENGTHS not in dialogue.answer("more of his films", reply.state).text
 
 
+def test_a_misspelled_title_is_read_only_in_a_list_after_a_word_of_liking(reader):
+    oldboy = (entity("Oldboy"),)
+    assert oldboy in reader.read("I watched Get Out and Oldbuy and liked them").liked
+    # A capitalized word after "with" names someone, not a film.
+    assert reader.read("I watched Get Out with Oldbuy").films == [(entity("Get Out"),)]
+
+
 # --- Through the router -----------------------------------------------------------------
 
 

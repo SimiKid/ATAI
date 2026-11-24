@@ -147,6 +147,16 @@ def test_an_actor_turned_down_is_not_recommended(full_router):
     assert "Harry Potter" not in replies[2]
 
 
+def test_friends_named_beside_a_film_are_not_read_as_films(full_router):
+    reader = full_router.recommender.dialogue.reader
+    labels = full_router.factual.labels
+    preferences = reader.read(
+        "I watched Inception with Simone and Marcus and liked it. Can you recommend something "
+        "similar?"
+    )
+    assert [labels.label(films[0]) for films in preferences.films] == ["Inception"]
+
+
 def test_a_series_and_a_misspelled_title_share_their_costume_designer(full_router):
     replies = talk(
         full_router,

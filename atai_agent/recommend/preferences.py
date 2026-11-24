@@ -128,6 +128,9 @@ _TASTE = re.compile(
 )
 # A misspelled title is only looked for in a word of at least this many letters.
 MIN_MISSPELLED_LETTERS = 5
+# Words that may stand between a word of liking and the titles it lists: "watched Star
+# Wars and Ghandi", "liked both the movie Gandhi and ...".
+_LIST_WORDS = frozenset("and or the a an both also too movie movies film films".split())
 # A wish about the running time, which the graph does not have: "maximum 75 min".
 _LENGTH = re.compile(
     r"\b\d+\s*(?:min|mins|minutes?|hours?|hrs?|h)\b|\b(?:running time|runtime|duration)\b"
@@ -283,9 +286,10 @@ class PreferenceReader:
         """
         Films named with a spelling mistake: "Ghandi" for Gandhi.
 
-        Only a capitalized word inside a sentence that no title or name explains, after a
-        word of liking or watching, is looked up: a fuzzy search on every word would
-        find a film for most of them.
+        Only a capitalized word inside a sentence that no title or name explains, in the
+        titles listed after a word of liking or watching, is looked up: a fuzzy search on
+        every word would find a film for most of them, and "watched Inception with Simone"
+        names a friend, not the film Simon.
         """
         for position, token in enumerate(tokens):
             start = token.start
@@ -298,9 +302,9 @@ class PreferenceReader:
                 or self.labels.entities(token.text)
             ):
                 continue
-            before = _clause_before(message, start)
-            if _TASTE.search(message[:start].lower()) is None:
+            if not _listed_after_taste(tokens, position, taken):
                 continue
+            before = _clause_before(message, start)
             for mention in self.linker.fuzzy_mentions(
                 message, tokens, required={position}, limit=3
             ):
@@ -433,6 +437,27 @@ def _decade_start(century: str | None, tens: int) -> int:
         return int(century) * 100 + tens * 10
     # Without a century, the decades up to the current one are this century's.
     return (2000 if tens <= 2 else 1900) + tens * 10
+
+
+def _listed_after_taste(tokens, position: int, taken: list[EntityMention]) -> bool:
+    """
+    Whether the word at ``position`` follows a word of liking or watching, directly or
+    after titles already read and the words that join them: "Ghandi" in "I watched Star
+    Wars and Ghandi", but not "Simone" in "I watched Inception with Simone".
+    """
+    index = position - 1
+    while index >= 0:
+        title = next((mention for mention in taken if mention.start <= index < mention.end), None)
+        if title is not None:
+            index = title.start - 1
+            continue
+        word = tokens[index].text
+        if _TASTE.fullmatch(word):
+            return True
+        if word not in _LIST_WORDS:
+            return False
+        index -= 1
+    return False
 
 
 def _clause_before(message: str, position: int) -> str:
