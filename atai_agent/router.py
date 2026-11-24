@@ -246,11 +246,14 @@ class Router:
         graded = graded_format(message)
         questions = _questions_in_a_row(message) if not graded else None
         if questions is not None:
-            return self._answer_each(questions, conversation, about)
+            answer = self._answer_each(questions, conversation, about)
+            if answer is not None:
+                return answer
         if conversation is not None:
             message = self._with_what_was_said_before(message, conversation)
         follow_up_answer = FOLLOW_UP_ANSWER if conversation is None else UNKNOWN_REFERENCE_ANSWER
         if only_refers_back(message):
+            about.understood = False
             return follow_up_answer
         message = question_part(self._with_the_film_named_before(message))
         comparison = self.parser.parse_comparison(message)
@@ -270,9 +273,14 @@ class Router:
             question = self.parser.parse(message)
         except EntityNotFound:
             if refers_back(message):
+                about.understood = False
                 return follow_up_answer
-            return _not_in_data(message) or ENTITY_NOT_FOUND_ANSWER
+            not_in_data = _not_in_data(message)
+            if not_in_data is None:
+                about.understood = False
+            return not_in_data or ENTITY_NOT_FOUND_ANSWER
         except RelationNotFound as error:
+            about.understood = False
             return self._relation_not_found(error.mention, message)
         logger.info(
             "Parsed as %s %s, looking for the %s (%s approach)",
@@ -300,7 +308,7 @@ class Router:
 
     def _answer_each(
         self, questions: list[str], conversation: Conversation | None, about: "_About"
-    ) -> str:
+    ) -> str | None:
         """
         One answer per question of a message, in order: "Who directed Jaws? Who composed
         its music?".
@@ -308,20 +316,28 @@ class Router:
         A later question may refer to what an earlier one was about ("its music"), as a
         later message of a chatroom may: each question is answered in a copy of the
         conversation that remembers the questions before it.
+
+        None when one of them is not understood: "Did you like Jaws? Who directed it?"
+        asks one question of the graph, and the message is read as a whole, as before.
         """
         within = Conversation()
         if conversation is not None:
             within.turns.extend(conversation.turns)
         answers = []
+        films: list[URIRef] = []
+        people: list[URIRef] = []
         for question in questions:
             found = _About()
             answer = self._answer_question(question, within, found)
+            if not found.understood:
+                logger.info("Read the questions as one message: %r is not understood", question)
+                return None
             within.remember(Turn(question, answer, tuple(found.films), tuple(found.people)))
-            about.films.extend(found.films)
-            about.people.extend(found.people)
-            # One "I don't know which movie you mean" is enough for a message.
-            if not (answer in _NOT_UNDERSTOOD and any(a in _NOT_UNDERSTOOD for a in answers)):
-                answers.append(answer)
+            answers.append(answer)
+            films.extend(found.films)
+            people.extend(found.people)
+        about.films.extend(films)
+        about.people.extend(people)
         return " ".join(answers)
 
     def _note(self, about: "_About", entity: URIRef | Literal | None) -> None:
@@ -538,6 +554,8 @@ class _About:
 
     films: list[URIRef] = field(default_factory=list)
     people: list[URIRef] = field(default_factory=list)
+    # False when the reply says that the question was not understood.
+    understood: bool = True
 
 
 def _without_tags(reply: str) -> str:
@@ -549,10 +567,6 @@ _FILM_REFERENCE = re.compile(
 )
 
 
-# Replies that say a question was not understood.
-_NOT_UNDERSTOOD = frozenset(
-    {ENTITY_NOT_FOUND_ANSWER, FOLLOW_UP_ANSWER, UNKNOWN_REFERENCE_ANSWER, RELATION_NOT_FOUND_ANSWER}
-)
 # How a question opens. A question mark alone does not make one: the title "Where's
 # Picone? Part 2" has one in the middle, and "Really?" is no question to answer.
 _QUESTION_OPENING = re.compile(

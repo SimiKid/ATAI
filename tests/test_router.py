@@ -219,7 +219,14 @@ def test_each_question_of_a_message_is_answered(router, message, answer):
 
 def test_two_questions_that_are_not_understood_get_one_reply(router):
     reply = router.answer_question("Who directed Xyzzy? When was it released?")
-    assert reply == ENTITY_NOT_FOUND_ANSWER
+    assert reply == FOLLOW_UP_ANSWER
+
+
+def test_a_question_that_is_not_one_for_the_graph_keeps_the_message_whole(router):
+    # "Did you see Dunkirk?" is no question of its own: "it" in the next one is Dunkirk.
+    assert router.answer_question("Did you see Dunkirk? Who directed it?") == (
+        "Dunkirk was directed by Christopher Nolan."
+    )
 
 
 def test_a_word_with_a_question_mark_before_a_question_is_not_a_question(router):
