@@ -233,6 +233,8 @@ def test_looking_for_something_else_is_no_request():
         "I want something similar to Heat",
         "I loved Parasite. What else should I watch?",
         "I want a Korean thriller",
+        "I want a list of good horror movies",
+        "I'd like a list of some good comedies",
         "I'd like to watch a comedy",
     ],
 )
@@ -247,6 +249,8 @@ def test_more_wordings_ask_for_recommendations(message):
         "What movies has Tom Hanks acted in?",
         "I want to know who directed a film called Heat",
         "I want a list of the movies directed by Christopher Nolan",
+        "I want a list of the movies of Christopher Nolan",
+        "I want a list of films with Tom Hanks",
     ],
 )
 def test_questions_about_films_do_not_ask_for_recommendations(message):
