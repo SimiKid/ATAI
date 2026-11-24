@@ -115,10 +115,12 @@ _RECOMMENDATION = re.compile(
     # "I'm looking for a good horror movie", "in the mood for some comedies"
     r"|\b(?:looking for|in the mood for)\s+(?:a|an|some)\s+(?:[\w-]+\s+){0,3}"
     r"(?:movies?|films?|comed(?:y|ies)|thrillers?|dramas?)\b"
-    # "I want a Korean thriller", "I'd like to watch a comedy"
+    # "I want a Korean thriller", "I'd like to watch a comedy"; "I want a list of the
+    # movies of Nolan" asks for facts.
     r"|\bi(?: want|(?:'d|’d| would) like| wanna| feel like)(?: to (?:watch|see))?\s+"
-    r"(?:a|an|some|something)\s+(?:[\w-]+\s+){0,3}(?:movies?|films?|comed(?:y|ies)|thrillers?"
-    r"|dramas?|westerns?|horror|cartoons?|animation|documentar(?:y|ies)|musicals?)\b",
+    r"(?:a|an|some|something)\s+(?!list\b)(?:[\w-]+\s+){0,3}"
+    r"(?:movies?|films?|comed(?:y|ies)|thrillers?|dramas?|westerns?|horror|cartoons?"
+    r"|animation|documentar(?:y|ies)|musicals?)\b",
     re.IGNORECASE,
 )
 

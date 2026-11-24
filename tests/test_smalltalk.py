@@ -246,6 +246,7 @@ def test_more_wordings_ask_for_recommendations(message):
         "Which films did Greta Gerwig direct?",
         "What movies has Tom Hanks acted in?",
         "I want to know who directed a film called Heat",
+        "I want a list of the movies directed by Christopher Nolan",
     ],
 )
 def test_questions_about_films_do_not_ask_for_recommendations(message):
