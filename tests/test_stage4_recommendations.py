@@ -135,6 +135,18 @@ def test_the_films_of_a_director_run_out_and_an_actor_of_them_is_proposed(full_r
     assert "Harry Potter and the Order of the Phoenix (2007)" in replies[2]
 
 
+def test_an_actor_turned_down_is_not_recommended(full_router):
+    replies = talk(
+        full_router,
+        "I like movies directed by Tim Burton from the 2000s, can you recommend me something "
+        "to watch?",
+        "I already watched all of them",
+        "No, I don't like her.",
+    )
+    assert "Helena Bonham Carter" in replies[1]
+    assert "Harry Potter" not in replies[2]
+
+
 def test_a_series_and_a_misspelled_title_share_their_costume_designer(full_router):
     replies = talk(
         full_router,

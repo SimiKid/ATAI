@@ -70,7 +70,16 @@ _PRONOUNS = frozenset("he she him his her hers they them their same".split())
 _YES = frozenset(
     "yes yeah yep yup sure ok okay good great nice love like please definitely".split()
 )
-_NO = frozenset("no nope nah not never".split())
+# normalize() splits "don't" into "don" and "t".
+_NO = frozenset("no nope nah not never don doesn didn".split())
+# Words that turn down what follows them in an answer: "No, I don't like her".
+_NEGATIONS = _NO | {"hate", "dislike"}
+# "I don't mind", "it doesn't matter": a negation that leaves the choice to the bot.
+_INDIFFERENT = frozenset("mind matter care".split())
+# How many words after a negation it covers, up to a word of contrast ("not him, but
+# his writer").
+NEGATION_SCOPE = 3
+_CONTRAST = frozenset("but rather instead though prefer".split())
 _ORDINALS = {"first": 0, "1st": 0, "former": 0, "second": 1, "2nd": 1, "latter": 1}
 _ORDINAL = re.compile(r"\b(first|1st|second|2nd|third|3rd|last|latter|former)\b")
 _POSITIONS = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "last": -1}
@@ -126,8 +135,14 @@ class State:
     asked_again: bool = False
     shown: list[URIRef] = field(default_factory=list)
     recommended: set[URIRef] = field(default_factory=set)
-    # A sentence said before the next recommendations, then forgotten.
+    # Sentences said before the next question or recommendations, then forgotten.
     intro: str | None = None
+    # The liked films leave nothing to ask about: recommend without a question.
+    at_once: bool = False
+
+    def say_first(self, sentence: str) -> None:
+        """Say a sentence before the next question or recommendations."""
+        self.intro = f"{self.intro} {sentence}" if self.intro else sentence
 
     def request(self) -> Request:
         return Request(
@@ -327,7 +342,7 @@ class Dialogue:
         question = None
         if state.asked == 0:
             question = self._first_question(state)
-            if question is None and state.intro is None:
+            if question is None and not state.at_once:
                 question = self._second_question(state)
         elif state.asked < MAX_QUESTIONS and (
             len(self.recommender.fitting(state.request())) > MANY_FILMS
@@ -336,7 +351,8 @@ class Dialogue:
         if question is not None:
             text, state.options = question
             state.asked += 1
-            return Reply(text, state)
+            intro, state.intro = state.intro, None
+            return Reply(f"{intro} {text}" if intro else text, state)
         return Reply(self._recommend(state), state)
 
     def _first_question(self, state: State) -> tuple[str, tuple[Option, ...]] | None:
@@ -368,7 +384,8 @@ class Dialogue:
                 # Nothing else the films share is worth a choice (three films by Werner
                 # Herzog of three genres): his other films are recommended at once.
                 state.required.add(person)
-                state.intro = statement
+                state.at_once = True
+                state.say_first(statement)
                 return None
             second = Option(
                 frozenset().union(*(self._relation_words(r) for r in kind_of_film))
@@ -519,8 +536,10 @@ class Dialogue:
             if relation.kind is Kind.CAST and relation.value != person.value
         )
         for actor, count in sorted(counts.items(), key=lambda item: (-item[1], str(item[0].value))):
-            if count < 2 or self.phrasing.labels.label(actor.value) is None:
+            if count < 2:
                 break
+            if self.phrasing.labels.label(actor.value) is None:
+                continue
             required = (state.required - {person}) | {actor}
             wider = Request(
                 required=frozenset(required),
@@ -710,7 +729,7 @@ class Dialogue:
             state.to_year = preferences.to_year
         if preferences.length and "length" not in state.topics:
             state.topics.add("length")
-            state.intro = NO_LENGTHS
+            state.say_first(NO_LENGTHS)
 
     def _choose(self, options: tuple[Option, ...] | None, text: str) -> Option | None:
         """The option an answer picks, by its position or by its words."""
@@ -721,7 +740,7 @@ class Dialogue:
             index = _ORDINALS[ordinal[1]]
             if index < len(options):
                 return options[index]
-        words = set(text.split())
+        words = _answer_words(text)
         # A pronoun for the person of the question counts double: "the movies he worked
         # on, even if he didn't win an award" picks the person, not the award.
         scores = [
@@ -747,6 +766,31 @@ def _describing(relations: list[Relation]) -> list[Relation]:
             continue
         others.append(relation)
     return [*genres, *others[:2]]
+
+
+def _answer_words(text: str) -> set[str]:
+    """
+    The words of a normalized answer that can pick an option.
+
+    The words a negation covers are left out, so that "No, I don't like her" picks "no"
+    rather than the option of the actress, and so is a negation that only says the user
+    does not mind ("I don't mind").
+    """
+    words = text.split()
+    kept = set(words)
+    for index, word in enumerate(words):
+        if word not in _NEGATIONS:
+            continue
+        following = [other for other in words[index + 1 :] if other != "t"][:NEGATION_SCOPE]
+        if following[:1] and following[0] in _INDIFFERENT:
+            kept.discard(word)
+            continue
+        for other in following:
+            if other in _CONTRAST:
+                break
+            if other not in _NEGATIONS:
+                kept.discard(other)
+    return kept
 
 
 def _words_of(name: str) -> frozenset[str]:

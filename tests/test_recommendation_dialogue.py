@@ -14,7 +14,7 @@ from atai_agent.kg.labels import (
     subclasses,
 )
 from atai_agent.nlu.entities import EntityLinker
-from atai_agent.recommend.dialogue import Dialogue, State
+from atai_agent.recommend.dialogue import NO_LENGTHS, Dialogue, State, _answer_words
 from atai_agent.recommend.films import FilmRelations, Kind, Relation
 from atai_agent.recommend.phrasing import Phrasing, genre_plural, join
 from atai_agent.recommend.preferences import OLD_UNTIL, RECENT_FROM, PreferenceReader
@@ -346,6 +346,38 @@ def test_state_without_films_asks_again(dialogue):
     reply = dialogue.answer("I don't know", reply.state)
     assert reply.text.startswith("No problem!")
     assert isinstance(reply.state, State)
+
+
+@pytest.mark.parametrize(
+    ("answer", "kept", "left_out"),
+    [
+        ("no i don t like her", {"no"}, {"like", "her"}),
+        ("i don t mind", {"mind"}, {"don"}),
+        ("the movies he worked on even if he didn t win an award", {"he", "movies"}, {"award"}),
+        ("not him but his writer", {"his", "writer"}, {"him"}),
+        ("yes she is good", {"yes", "she", "good"}, set()),
+    ],
+)
+def test_words_a_negation_covers_do_not_pick_an_option(answer, kept, left_out):
+    words = _answer_words(answer)
+    assert kept <= words and not left_out & words
+
+
+def test_a_turned_down_option_is_not_chosen(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    person, kind_of_film = state.options
+    assert dialogue._choose(state.options, "no not his films other romance films") is kind_of_film
+    reply = dialogue.answer("No, not his films. Other romance films please.", state)
+    assert "romance films from South Korea" in reply.text
+    assert all(title.startswith("Seoul Spring") for title in titles(state.shown))
+
+
+def test_a_running_time_in_the_request_does_not_skip_the_question(dialogue):
+    reply = dialogue.start("I enjoyed The Handmaiden and Decision to Leave, at most 90 minutes")
+    assert reply.text.startswith(NO_LENGTHS + " Both were directed by Park Chan-wook.")
+    assert reply.state.options and not reply.state.shown
+    # Said once.
+    assert NO_LENGTHS not in dialogue.answer("more of his films", reply.state).text
 
 
 # --- Through the router -----------------------------------------------------------------
