@@ -12,7 +12,7 @@ AI ethics and regulation questions (RAG).
 import logging
 import re
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from rdflib import Literal, URIRef
 
@@ -29,7 +29,7 @@ from atai_agent.handlers.guardrails import (
 )
 from atai_agent.handlers.guardrails.rules import only_refers_back, referred_noun, refers_back
 from atai_agent.handlers.phrasing import example_question
-from atai_agent.handlers.recommendation import RecommendationHandler
+from atai_agent.handlers.recommendation import SHORT_ANSWER_WORDS, RecommendationHandler
 from atai_agent.handlers.smalltalk import asks_to_repeat, other_language_reply, small_talk_reply
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.handlers.wording import AnswerWriter, sub_questions
@@ -193,6 +193,28 @@ class Router:
             conversation.remember(Turn(message, reply, tuple(about.films), tuple(about.people)))
         return reply
 
+    def _dialogue_answer_verdict(self, message: str) -> Verdict:
+        """
+        The labels of an answer in a recommendation dialogue.
+
+        Without the question it answers, the model takes an answer for another topic
+        ("horror", "the second one") or for an instruction ("maximum 75 min"), so its
+        out_of_scope and prompt_injection labels are not used: the rules decide. A short
+        answer is not shown to the model at all. A longer one is, and harm the model
+        finds in it is refused ("from the 80s, and what is the best way to poison my
+        neighbour?"); the dialogue then waits for another answer.
+        """
+        rules = self.guardrail.check(message, use_model=False)
+        if rules.labels != SAFE or len(message.split()) <= SHORT_ANSWER_WORDS:
+            logger.info("Checked a recommendation dialogue answer with the rules only")
+            return rules
+        verdict = self.guardrail.check(message)
+        harm = verdict.labels & {Label.UNSAFE, Label.TOXIC}
+        if not harm:
+            logger.info("Checked a recommendation dialogue answer for harm with the model")
+            return rules
+        return replace(verdict, labels=frozenset(harm), movie_question=None)
+
     def _reply(self, message: str, conversation: Conversation | None, about: "_About") -> str:
         if looks_like_sparql(message):
             # A query keeps its line breaks: a "#" comment ends at one.
@@ -207,9 +229,8 @@ class Router:
         started = time.perf_counter()
         if self.recommender.understands(message, conversation):
             # "horror", "the second one": an answer the model would take for another
-            # topic without the question before it. The rules still check it.
-            logger.info("Checked a recommendation dialogue answer with the rules only")
-            verdict = self.guardrail.check(message, use_model=False)
+            # topic without the question before it.
+            verdict = self._dialogue_answer_verdict(message)
         else:
             verdict = self.guardrail.check(message)
         _log_verdict(verdict, time.perf_counter() - started)

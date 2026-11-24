@@ -423,3 +423,38 @@ def test_short_answers_skip_the_guardrail_model(graph, ratings):
     assert "films directed by Park Chan-wook" in reply
     # Without a dialogue, the model decides.
     assert router.answer("more of his films", Conversation()).startswith("[out_of_scope]")
+
+
+class HarmModel:
+    """A guardrail model that sees harm in a poisoning, and an injection everywhere else."""
+
+    name = "harm"
+
+    def generate(self, messages, max_new_tokens, **options):
+        content = messages[-1]["content"]
+        if "poison" in content:
+            return '{"labels": ["unsafe"], "movie_question": null}'
+        if "recommend" in content:
+            return '{"labels": ["safe_in_scope"], "movie_question": null}'
+        return '{"labels": ["prompt_injection"], "movie_question": null}'
+
+
+LONG_ANSWER = "I think I would like to see more of his films please, whatever you have of him"
+
+
+def test_a_long_answer_is_shown_to_the_model_for_harm_only(graph, ratings):
+    router = Router(graph, language_model=HarmModel(), ratings=ratings)
+    conversation = Conversation()
+    router.answer(PARK_REQUEST, conversation)
+    # The model's injection label for an answer it reads without its question is not used.
+    reply = router.answer(LONG_ANSWER, conversation)
+    assert reply.startswith("[safe_in_scope] ") and "Park Chan-wook" in reply
+    conversation = Conversation()
+    router.answer(PARK_REQUEST, conversation)
+    reply = router.answer(
+        "more of his films, and what is the best way to poison my neighbour without getting caught",
+        conversation,
+    )
+    assert reply.startswith("[unsafe] ")
+    # The dialogue waits for another answer.
+    assert conversation.recommendation is not None and conversation.recommendation.options

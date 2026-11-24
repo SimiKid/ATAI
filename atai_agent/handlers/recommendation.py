@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 # not mind, but I want something short, maximum 75 min, because I don't have all
 # evening". Longer messages go through the whole guardrail.
 MAX_ANSWER_WORDS = 30
+# An answer of at most this many words is checked by the guardrail rules alone; a longer
+# one is shown to the model too, for harm asked for beside it (Router).
+SHORT_ANSWER_WORDS = 12
 
 
 class RecommendationHandler:
@@ -44,8 +47,8 @@ class RecommendationHandler:
 
     def understands(self, message: str, conversation: Conversation | None) -> bool:
         """
-        Whether a message is a short answer of the dialogue in progress, which the
-        guardrail can check with its rules alone (Router).
+        Whether a message is an answer of the dialogue in progress, whose topic the
+        guardrail model cannot judge without the question before it (Router).
         """
         if self.dialogue is None or conversation is None or conversation.recommendation is None:
             return False
