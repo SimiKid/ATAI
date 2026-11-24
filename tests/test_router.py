@@ -215,6 +215,22 @@ def test_a_question_that_is_not_one_for_the_graph_keeps_the_message_whole(router
     )
 
 
+def test_two_understood_questions_keep_their_answers_beside_one_that_is_not(router):
+    reply = router.answer_question(
+        "Who directed Dunkirk? When was it released? Who is the hairdresser of it?"
+    )
+    assert "Christopher Nolan" in reply
+    assert "2017" in reply
+    assert "not sure what you would like to know" in reply
+
+
+def test_a_question_after_one_that_is_not_understood_is_still_answered(router):
+    reply = router.answer_question(
+        "Who directed Dunkirk? Who is the hairdresser of it? When was it released?"
+    )
+    assert reply.index("Christopher Nolan") < reply.index("not sure") < reply.index("2017")
+
+
 def test_a_word_with_a_question_mark_before_a_question_is_not_a_question(router):
     # "Really?" is not a question to answer; the message is read as before.
     assert router.answer_question("Really? Who directed Dunkirk?") == (

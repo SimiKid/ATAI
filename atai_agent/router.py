@@ -317,25 +317,35 @@ class Router:
         later message of a chatroom may: each question is answered in a copy of the
         conversation that remembers the questions before it.
 
-        None when one of them is not understood: "Did you like Jaws? Who directed it?"
-        asks one question of the graph, and the message is read as a whole, as before.
+        None when fewer than two of them are understood: "Did you like Jaws? Who directed
+        it?" asks one question of the graph, and the message is read as a whole, as
+        before. With two answers or more, the answers are kept and the reply says once
+        what was not understood.
         """
         within = Conversation()
         if conversation is not None:
             within.turns.extend(conversation.turns)
         answers = []
+        understood = 0
+        said_not_understood = False
         films: list[URIRef] = []
         people: list[URIRef] = []
         for question in questions:
             found = _About()
             answer = self._answer_question(question, within, found)
             if not found.understood:
-                logger.info("Read the questions as one message: %r is not understood", question)
-                return None
+                if not said_not_understood:
+                    answers.append(answer)
+                    said_not_understood = True
+                continue
+            understood += 1
             within.remember(Turn(question, answer, tuple(found.films), tuple(found.people)))
             answers.append(answer)
             films.extend(found.films)
             people.extend(found.people)
+        if understood < MIN_UNDERSTOOD_QUESTIONS:
+            logger.info("Read the questions as one message: %d understood", understood)
+            return None
         about.films.extend(films)
         about.people.extend(people)
         return " ".join(answers)
@@ -577,6 +587,8 @@ _QUESTION_OPENING = re.compile(
 )
 # A message of several questions is answered question by question up to this many.
 MAX_QUESTIONS_IN_A_ROW = 3
+# With fewer understood questions than this, the message is read as a whole instead.
+MIN_UNDERSTOOD_QUESTIONS = 2
 
 
 def _questions_in_a_row(message: str) -> list[str] | None:
