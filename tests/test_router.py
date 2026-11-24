@@ -176,20 +176,6 @@ def test_two_titles_joined_by_and_are_each_looked_up(qa_graph):
     )
 
 
-@pytest.mark.parametrize(
-    ("message", "first", "last", "longer"),
-    [
-        ("Steven Spielberg", 0, 2, False),
-        ("Who played Walter White?", 3, 4, True),
-        ("Ask about Bill Murray", 3, 4, True),
-        ("Why did Jack die in Titanic?", 5, 6, False),
-    ],
-)
-def test_not_sure_reply_names_only_a_whole_name(message, first, last, longer):
-    mention = SimpleNamespace(start=first, end=last)
-    assert _inside_a_longer_name(message, mention) is longer
-
-
 # --- Several questions in one message ------------------------------------------------------
 
 
@@ -252,3 +238,17 @@ def test_a_question_in_the_course_format_is_not_split(router):
         "directed it?"
     )
     assert router.answer(question).startswith(SAFE + "The factual answer is: ")
+
+
+@pytest.mark.parametrize(
+    ("message", "first", "last", "longer"),
+    [
+        ("Steven Spielberg", 0, 2, False),
+        ("Who played Walter White?", 3, 4, True),
+        ("Ask about Bill Murray", 3, 4, True),
+        ("Why did Jack die in Titanic?", 5, 6, False),
+    ],
+)
+def test_not_sure_reply_names_only_a_whole_name(message, first, last, longer):
+    mention = SimpleNamespace(start=first, end=last)
+    assert _inside_a_longer_name(message, mention) is longer
