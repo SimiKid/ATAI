@@ -14,7 +14,13 @@ from atai_agent.kg.labels import (
     subclasses,
 )
 from atai_agent.nlu.entities import EntityLinker
-from atai_agent.recommend.dialogue import NO_LENGTHS, Dialogue, State, _answer_words
+from atai_agent.recommend.dialogue import (
+    NO_LENGTHS,
+    NOT_UNDERSTOOD_FEEDBACK,
+    Dialogue,
+    State,
+    _answer_words,
+)
 from atai_agent.recommend.films import FilmRelations, Kind, Relation
 from atai_agent.recommend.phrasing import Phrasing, genre_plural, join
 from atai_agent.recommend.preferences import OLD_UNTIL, RECENT_FROM, PreferenceReader
@@ -387,6 +393,74 @@ def test_a_misspelled_title_is_read_only_in_a_list_after_a_word_of_liking(reader
     assert reader.read("I watched Get Out with Oldbuy").films == [(entity("Get Out"),)]
 
 
+@pytest.mark.parametrize(
+    "message", ["something fun", "a movie to cheer me up", "something to make me laugh"]
+)
+def test_moods_for_a_comedy(reader, message):
+    assert reader.read(message).wanted == [Relation(Kind.GENRE, entity("comedy film"))]
+
+
+def test_an_unknown_title_is_said_to_be_unknown(reader, dialogue):
+    assert reader.read("I really liked Xyzabc Qwerty, any ideas?").unknown == ["Xyzabc Qwerty"]
+    reply = dialogue.start("I really liked Xyzabc Qwerty, can you recommend similar movies?")
+    assert reply.text.startswith("I don't know 'Xyzabc Qwerty', I'm afraid")
+
+
+def test_the_first_question_also_follows_an_open_one(dialogue):
+    state = dialogue.start("Can you recommend a movie?").state
+    reply = dialogue.answer("I enjoyed The Handmaiden and Decision to Leave", state)
+    assert reply.text.startswith("Both were directed by Park Chan-wook.")
+
+
+def test_a_period_alone_is_enough_to_recommend(dialogue):
+    state = dialogue.start("Can you recommend a movie?").state
+    reply = dialogue.answer("something from the 2010s", state)
+    while reply.state.options is not None:
+        reply = dialogue.answer("either", reply.state)
+    years = [dialogue.recommender.relations.year(film) for film in reply.state.shown]
+    assert years and all(2010 <= year <= 2019 for year in years)
+
+
+def test_leaving_everything_to_the_bot_gets_the_best_rated(dialogue):
+    state = dialogue.start("Surprise me with a movie!").state
+    reply = dialogue.answer("surprise me", state)
+    assert "best-rated films in my data" in reply.text
+    assert titles(state.shown)[0] == "Oldboy"
+
+
+def test_more_of_his_films_answers_a_pending_question(dialogue):
+    state = dialogue.start("I like films directed by Park Chan-wook").state
+    assert state.options
+    dialogue.answer("more of his films", state)
+    director = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    assert state.shown and all(
+        director in dialogue.recommender.relations.of(film) for film in state.shown
+    )
+
+
+def test_why_the_first_one_is_explained_from_its_reasons(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    dialogue.answer("more of his films", state)
+    assert dialogue.understands("why the first one?", state)
+    reply = dialogue.answer("why the first one?", state)
+    assert reply.text.startswith("Oldboy (2003) was directed by Park Chan-wook")
+    assert "4.8 out of 5 (60 ratings)" in reply.text
+    reply = dialogue.answer("Why these?", state)
+    assert reply.text.startswith("Both were directed by Park Chan-wook")
+
+
+def test_why_during_a_question_says_what_the_answer_is_for(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert dialogue.answer("why?", state).text.startswith("So that I can pick the right ones")
+    assert state.options
+
+
+def test_feedback_the_dialogue_cannot_read_is_said_so(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    dialogue.answer("more of his films", state)
+    assert dialogue.answer("I don't like violent films", state).text == NOT_UNDERSTOOD_FEEDBACK
+
+
 # --- Through the router -----------------------------------------------------------------
 
 
@@ -458,3 +532,22 @@ def test_a_long_answer_is_shown_to_the_model_for_harm_only(graph, ratings):
     assert reply.startswith("[unsafe] ")
     # The dialogue waits for another answer.
     assert conversation.recommendation is not None and conversation.recommendation.options
+
+
+def test_a_question_about_a_film_shown_names_it(graph, ratings):
+    router = Router(graph, ratings=ratings)
+    conversation = Conversation()
+    router.answer(PARK_REQUEST, conversation)
+    router.answer("more of his films", conversation)
+    assert router.answer("Who directed the first one?", conversation) == (
+        "[safe_in_scope] Oldboy was directed by Park Chan-wook."
+    )
+
+
+def test_a_question_after_a_filler_word_leaves_the_dialogue_waiting(graph, ratings):
+    router = Router(graph, ratings=ratings)
+    conversation = Conversation()
+    router.answer(PARK_REQUEST, conversation)
+    reply = router.answer("Actually, who directed Get Out?", conversation)
+    assert reply == "[safe_in_scope] Get Out was directed by Jordan Peele."
+    assert conversation.recommendation.options

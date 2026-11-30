@@ -194,6 +194,37 @@ def test_a_preference_instead_of_a_choice_is_followed_by_recommendations(full_ro
     assert "were directed by Wong Kar-wai, like the films you named." in replies[1]
 
 
+def test_a_person_without_a_name_in_the_graph_is_never_shown_by_its_identifier(full_router):
+    # Quentin Tarantino (Q3772) has no label in the course graph.
+    replies = talk(
+        full_router,
+        "I liked Pulp Fiction and Reservoir Dogs. Any recommendations?",
+        "the second one",
+        "either",
+        "why these?",
+    )
+    assert all(re.search(r"\bQ\d+\b", reply) is None for reply in replies)
+    # "the second one" chooses an option; it is not the film "Sharknado 2: The Second One".
+    assert all("Sharknado" not in reply for reply in replies)
+
+
+def test_a_question_about_a_recommended_film_is_about_that_film(full_router):
+    replies = talk(
+        full_router,
+        "I enjoyed The Handmaiden and Decision to Leave. What else do you recommend?",
+        "more of his films",
+        "Who directed the second one?",
+    )
+    assert replies[2] == "[safe_in_scope] Thirst (2009) was directed by Park Chan-wook."
+
+
+def test_a_war_movie_is_a_genre_and_a_comedy_is_no_kind_of_comedy(full_router):
+    war = talk(full_router, "Recommend me a war movie", "either")
+    assert "A War" not in war[0] and "war films" in war[1]
+    comedy = talk(full_router, "Recommend me a comedy")[0]
+    assert "like comedy," not in comedy
+
+
 # --- The dialogue set of tests/fixtures/recommendations ----------------------------------
 
 ROOT = Path(__file__).resolve().parent.parent
