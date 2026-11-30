@@ -123,17 +123,26 @@ _RECOMMENDATION = re.compile(
     r"(?:of|by|with|directed|starring|featuring|that)\b)"
     r"(?:list of\s+)?(?:[\w-]+\s+){0,3}"
     r"(?:movies?|films?|comed(?:y|ies)|thrillers?|dramas?|westerns?|horror|cartoons?"
-    r"|animation|documentar(?:y|ies)|musicals?)\b",
+    r"|animation|documentar(?:y|ies)|musicals?)\b"
+    # "Surprise me with a movie", "movies like Inception", "something like Heat but newer"
+    r"|\bsurprise me\b"
+    r"|\b(?:something|anything|movies?|films?) (?:a bit |kind of )?like\b"
+    r"(?! (?:it|that|this|them|to)\b)"
+    # "I like Wes Anderson movies", "I really love horror films"
+    r"|\bi (?:really |also |just )?(?:like|love|enjoy|adore)d? (?:[\w-]+ ){0,3}(?:movies|films)\b"
+    # "What are the best movies of all time?", "top 10 films"
+    r"|\b(?:best|greatest|top(?: \d+)?) (?:[\w-]+ ){0,2}(?:movies|films)\b",
     re.IGNORECASE,
 )
 
 _INTRODUCTIONS = (
     "Hi! I am a movie chatbot. I can tell you who directed or starred in a movie, when it "
-    "came out, its genre, its awards or its rating. For example, ask me: {example}",
-    "Hello! I answer questions about movies and the people who make them: directors, cast, "
-    "release dates, genres, awards and ratings. You could try: {example}",
-    "Hi there! Ask me about any movie, for example who directed it, who is in it or when "
-    "it was released. Something like: {example}",
+    "came out or its genre, and recommend movies from the ones you liked. For example, ask "
+    "me: {example}",
+    "Hello! I answer questions about movies and the people who make them, and I recommend "
+    "movies: just tell me a few you enjoyed. You could also try: {example}",
+    "Hi there! Ask me about any movie, for example who directed it or when it was released, "
+    "or ask me to recommend one. Something like: {example}",
 )
 _WELLBEING_REPLIES = (
     "I'm doing great, thanks for asking! Do you have a movie question? For example: {example}",
@@ -149,7 +158,8 @@ _IDENTITY_REPLIES = (
 )
 _CAPABILITY_REPLIES = (
     "I can tell you who directed or starred in a movie, when it came out, its genre, its "
-    "awards, its rating or its box office. Ask me for example: {example}",
+    "awards or its rating, and recommend movies like the ones you enjoyed. Ask me for "
+    "example: {example}",
     "I answer questions about movies and the people who make them. I can also count and "
     "compare, as in 'How many movies did Christopher Nolan direct?'. Try: {example}",
 )
@@ -171,12 +181,13 @@ _MAKER_REPLIES = (
     "such as: {example}",
 )
 _TASTE_REPLIES = (
-    "I don't have favorites of my own, but I know a lot about movies. You could ask me, "
-    "for example: {example}",
+    "I don't have favorites of my own, but I can recommend movies: tell me a few you "
+    "enjoyed. Or ask me, for example: {example}",
     "I don't watch movies myself, but I can tell you all about them. Try: {example}",
 )
 _BORED_REPLIES = (
-    "How about a little movie trivia, then? Ask me, for example: {example}",
+    "How about a movie, then? Tell me one you enjoyed and I'll recommend similar ones. "
+    "Or ask me, for example: {example}",
     "Let's find something interesting about a movie! You could ask: {example}",
 )
 _JOKE_REPLIES = (

@@ -56,6 +56,16 @@ class RecommendationHandler:
             return False
         return self.dialogue.understands(message, conversation.recommendation)
 
+    def _starts_over(self, message: str, state) -> bool:
+        """
+        Whether a request in a dialogue in progress asks for something new: it names
+        films, or it names a genre or a person after recommendations were given ("now
+        can you recommend me a horror movie?"). "Can you recommend some from the 80s?"
+        goes on with the dialogue.
+        """
+        preferences = self.dialogue.reader.read(message)
+        return bool(preferences.liked or (preferences.wanted and state.recommended))
+
     def reply(self, message: str, conversation: Conversation | None) -> str | None:
         if self.dialogue is None:
             return recommendation_reply(message)
@@ -65,7 +75,7 @@ class RecommendationHandler:
             return self.dialogue.recommend_at_once(message) or recommendation_reply(message)
         state = conversation.recommendation
         if asks_for_recommendations(message) and (
-            state is None or self.dialogue.reader.read(message).liked
+            state is None or self._starts_over(message, state)
         ):
             # A new request, or one that names other films, starts a new dialogue.
             result = self.dialogue.start(message)

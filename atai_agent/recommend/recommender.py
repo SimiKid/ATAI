@@ -194,13 +194,16 @@ class Recommender:
         """
         The films a request allows before any ranking: all the films with every required
         relation, without the excluded ones, in the period, not liked and not seen. With
-        nothing required, the films that have at least one relation the liked films share.
+        nothing required, the films that have at least one relation the liked films share,
+        or every film when no film was liked ("something from the 2000s").
         """
         if request.required:
             ordered = sorted(request.required, key=self.relations.frequency)
             films = set(self.relations.films_with(ordered[0]))
             for relation in ordered[1:]:
                 films &= self.relations.films_with(relation)
+        elif not request.liked:
+            films = set(self.relations.films)
         else:
             films = set()
             for item in self._shared(request):

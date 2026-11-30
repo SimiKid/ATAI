@@ -243,6 +243,7 @@ class Router:
             # "Thanks a lot"), so it needs no guardrail: it is answered at once.
             logger.info("Answered small talk without the guardrail")
             return f"{SAFE_TAGS} {small_talk}"
+        message = self._with_the_film_shown(message, conversation)
         started = time.perf_counter()
         if self.recommender.understands(message, conversation):
             # "horror", "the second one": an answer the model would take for another
@@ -294,6 +295,28 @@ class Router:
             answers = graph.subjects(question.predicate, question.entity)
         # An answer without a label cannot be said, and is left out of every answer.
         return any(self.factual.labels.label(answer) is not None for answer in answers)
+
+    def _with_the_film_shown(self, message: str, conversation: Conversation | None) -> str:
+        """
+        A question about a film of the recommendations just shown, with its title written
+        out: "Who directed 'Thirst'?" for "Who directed the second one?". Only a question
+        is rewritten: "more like the second one" is feedback for the dialogue.
+        """
+        state = conversation.recommendation if conversation is not None else None
+        shown = getattr(state, "shown", None)
+        if not shown or _QUESTION_START.match(message) is None:
+            return message
+
+        def title(reference: re.Match) -> str:
+            index = _SHOWN_POSITIONS[reference[1].lower()]
+            if not -len(shown) <= index < len(shown):
+                return reference[0]
+            return f"'{self.factual.labels.label(shown[index])}'"
+
+        resolved = _SHOWN_FILM.sub(title, message)
+        if resolved != message:
+            logger.info("Read %r as %r from the recommendations shown", message, resolved)
+        return resolved
 
     def _repeated(self, conversation: Conversation) -> str:
         if conversation.last_reply is None:
@@ -606,10 +629,22 @@ def _not_in_data(message: str) -> str | None:
 LONG_MESSAGE_CHARS = 300
 # The start of a question: a movie question in a recommendation dialogue begins so.
 _QUESTION_START = re.compile(
-    r"^\W*(?:who|whom|whose|what|which|when|where|how|did|does|do|is|was|are|were"
+    # Words before a question that do not change it: "Actually, who directed The Godfather?"
+    r"^\W*(?:(?:actually|ok|okay|so|and|also|oh|wait|hey|well|btw|by the way|sorry|but"
+    r"|quick question|one more thing)\W+)*"
+    r"(?:who|whom|whose|what|which|when|where|how|did|does|do|is|was|are|were"
     r"|can you tell|tell me)\b",
     re.IGNORECASE,
 )
+# A film of the list the recommender has just shown: "Who directed the second one?"
+# "the first film directed by Christopher Nolan" is a film of the graph, not of the list.
+_SHOWN_FILM = re.compile(
+    r"\bthe (first|second|third|last|1st|2nd|3rd) (?:one|film|movie)\b"
+    r"(?! (?:of|by|from|in|with|about|that|which|where|directed|written|produced|starring"
+    r"|made|he|she|they|ever)\b)",
+    re.IGNORECASE,
+)
+_SHOWN_POSITIONS = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "last": -1}
 _SENTENCES = re.compile(r"[^.!?]+[.!?]*")
 # A period after these does not end a sentence: "Dr. Strangelove", "Mr. Nobody", "E.T.".
 _ABBREVIATION = re.compile(

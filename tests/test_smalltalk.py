@@ -236,6 +236,11 @@ def test_looking_for_something_else_is_no_request():
         "I want a list of good horror movies",
         "I'd like a list of some good comedies",
         "I'd like to watch a comedy",
+        "Surprise me with a movie!",
+        "Something like Interstellar but more recent",
+        "Any movies like Inception?",
+        "I like Wes Anderson movies",
+        "What are the best movies of all time?",
     ],
 )
 def test_more_wordings_ask_for_recommendations(message):
@@ -251,6 +256,7 @@ def test_more_wordings_ask_for_recommendations(message):
         "I want a list of the movies directed by Christopher Nolan",
         "I want a list of the movies of Christopher Nolan",
         "I want a list of films with Tom Hanks",
+        "Who directed it? I would watch something like that",
     ],
 )
 def test_questions_about_films_do_not_ask_for_recommendations(message):
