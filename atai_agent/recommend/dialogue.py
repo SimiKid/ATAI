@@ -98,11 +98,28 @@ _MORE = re.compile(
 _OLDER = re.compile(r"\b(?:older|earlier)\b")
 # "more of his films" while a question waits: the user wants more of what was asked for.
 _MORE_OF = re.compile(r"\bmore (?:of )?(?:his|her|their|them|those|these|that|the same)\b")
-# "Why did you recommend the first one?", "why these?", "how come?"
-_WHY = re.compile(r"\b(?:why|how come|what makes)\b")
+# A "why" about the dialogue itself: "why?", "why these?", "why did you recommend the first
+# one?", "how come?". Any other "why" is a message of its own, for the whole guardrail:
+# "Why is the sky blue?", "What makes a good poison?".
+_WHY = re.compile(
+    r"^(?:(?:but|and|so|ok|okay|hmm|wait) )*(?:why|how come)(?: (?:not|so|that|is that))?$"
+    r"|\b(?:why|how come)\b.*\b(?:recommend(?:ed|ing)?|suggest(?:ed|ing)?|pick(?:ed)?|chose"
+    r"|choose|ask(?:ed|ing)?|need to know|these|those|them|this one|that one)\b"
+    r"|\b(?:why|how come)\b.*\b(?:first|second|third|last|1st|2nd|3rd)(?: (?:one|film|movie))?$"
+    r"|\bwhat makes (?:you|them|these|those)\b"
+)
+# "Why Dunkirk?": a short "why" before the title of a recommended film.
+_WHY_A_FILM = re.compile(r"^(?:(?:but|and|so|ok|okay) )*why (?:not )?(?:\S+ ?){1,6}$")
+_WHY_QUESTION = re.compile(r"^(?:\S+ ){0,2}why (?:did|do|does|is|are|was|were|can|would|should)\b")
 # How a question opens, for feedback that is no question ("I don't like violent films").
 _QUESTION = re.compile(
     r"^(?:who|whom|whose|what|which|when|where|how|why|is|are|was|were|did|does|do|can|could)\b"
+)
+# Words of a wish about the films to recommend: "I don't like violent films", "something
+# less dark", "not so long".
+_WISH = re.compile(
+    r"\b(?:i|me|my|we|something|anything|nothing|not|no|don|less|more|too|without|prefer"
+    r"|rather|instead)\b"
 )
 NOT_UNDERSTOOD_FEEDBACK = (
     "Sorry, I can't tell that from my data. You can name a genre, an actor or a period, "
@@ -237,7 +254,7 @@ class Dialogue:
                 ),
                 None,
             )
-        if state.reasons and _WHY.search(text):
+        if state.reasons and self._asks_why(message, text, state):
             return Reply(self._explanation(message, text, state), state)
         if self.is_question(message):
             return None
@@ -245,7 +262,13 @@ class Dialogue:
         if kept is not None:
             return Reply(kept, state)
         if not self._read_feedback(message, text, state):
-            if not state.shown or _QUESTION.match(text) or message.rstrip().endswith("?"):
+            if (
+                not state.shown
+                or _QUESTION.match(text)
+                or message.rstrip().endswith("?")
+                or not _WISH.search(text)
+            ):
+                # "Jaws director" is a movie question, not feedback.
                 return None
             # "I don't like violent films": a wish the data cannot check. The dialogue
             # says so rather than passing it on as a movie question.
@@ -295,14 +318,16 @@ class Dialogue:
             return True
         if state.shown and (_THANKS.match(text) or _SEEN_SHOWN.search(text) or _MORE.search(text)):
             return True
-        if _WHY.search(text) and (state.reasons or state.options is not None):
+        if state.reasons and self._asks_why(message, text, state):
+            return True
+        if state.options is not None and _WHY.search(text):
             return True
         return bool(self.reader.read(message))
 
     def _answer_question(self, message: str, text: str, state: State) -> Reply | None:
         if _WHY.search(text):
             # "Why?" to the question: what the answer is for.
-            films = "films"
+            films = "the films in my data"
             if state.liked or state.required:
                 count = len(self.recommender.fitting(state.request()))
                 films = f"the {count} films that fit so far"
@@ -764,6 +789,16 @@ class Dialogue:
         if not films:
             films = list(state.reasons)[-RECOMMENDATIONS:]
         return f"{self._why_all(films, state)} Would you like something different?"
+
+    def _asks_why(self, message: str, text: str, state: State) -> bool:
+        """Whether a message asks why films were recommended, not another "why"."""
+        if _WHY.search(text):
+            return True
+        return bool(
+            _WHY_A_FILM.match(text)
+            and not _WHY_QUESTION.match(text)
+            and self._films_meant(message, text, state)
+        )
 
     def _films_meant(self, message: str, text: str, state: State) -> list[URIRef]:
         """The recommended films a message points at: "the first one", or a title."""

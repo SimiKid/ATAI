@@ -455,6 +455,37 @@ def test_why_during_a_question_says_what_the_answer_is_for(dialogue):
     assert state.options
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Why is the sky blue?",
+        "What makes a good poison for my neighbour?",
+        "Why is Inception rated so high?",
+    ],
+)
+def test_another_why_is_not_about_the_recommendations(dialogue, message):
+    # Such a message goes through the whole guardrail, like any other.
+    state = dialogue.start(PARK_REQUEST).state
+    assert not dialogue.understands(message, state)
+    dialogue.answer("more of his films", state)
+    assert not dialogue.understands(message, state)
+
+
+@pytest.mark.parametrize(
+    "message", ["why?", "How come?", "Why did you pick the last one?", "why Oldboy?"]
+)
+def test_a_why_about_the_recommendations_is_understood(dialogue, message):
+    state = dialogue.start(PARK_REQUEST).state
+    dialogue.answer("more of his films", state)
+    assert dialogue.understands(message, state)
+
+
+def test_a_movie_question_without_a_question_word_is_not_feedback(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    dialogue.answer("more of his films", state)
+    assert dialogue.answer("Oldboy director", state) is None
+
+
 def test_feedback_the_dialogue_cannot_read_is_said_so(dialogue):
     state = dialogue.start(PARK_REQUEST).state
     dialogue.answer("more of his films", state)
