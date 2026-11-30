@@ -11,6 +11,7 @@ from atai_agent.router import (
     RELATION_NOT_FOUND_ANSWER,
     Router,
     _inside_a_longer_name,
+    _questions_in_a_row,
     question_part,
 )
 
@@ -173,6 +174,86 @@ def test_two_titles_joined_by_and_are_each_looked_up(qa_graph):
         "[safe_in_scope] The Virgin Suicides was directed by Sofia Coppola. "
         "Lost in Translation was directed by Sofia Coppola."
     )
+
+
+# --- Several questions in one message ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("message", "answer"),
+    [
+        (
+            "Who directed Dunkirk? Who wrote the screenplay for The Handmaiden?",
+            "Dunkirk was directed by Christopher Nolan. The Handmaiden was written by Park "
+            "Chan-wook and Jeong Seo-kyeong.",
+        ),
+        # A later question refers to the film of the one before it.
+        (
+            "Who directed Dunkirk? When was it released?",
+            "Dunkirk was directed by Christopher Nolan. Dunkirk came out on July 13, 2017.",
+        ),
+        (
+            "Who directed Dunkirk? Who directed The Handmaiden? Who directed Lost in Translation?",
+            "Dunkirk was directed by Christopher Nolan. The Handmaiden was directed by Park "
+            "Chan-wook. Lost in Translation was directed by Sofia Coppola.",
+        ),
+    ],
+)
+def test_each_question_of_a_message_is_answered(router, message, answer):
+    assert router.answer_question(message) == answer
+
+
+def test_two_questions_that_are_not_understood_get_one_reply(router):
+    reply = router.answer_question("Who directed Xyzzy? When was it released?")
+    assert reply == FOLLOW_UP_ANSWER
+
+
+def test_a_question_that_is_not_one_for_the_graph_keeps_the_message_whole(router):
+    # "Did you see Dunkirk?" is no question of its own: "it" in the next one is Dunkirk.
+    assert router.answer_question("Did you see Dunkirk? Who directed it?") == (
+        "Dunkirk was directed by Christopher Nolan."
+    )
+
+
+def test_two_understood_questions_keep_their_answers_beside_one_that_is_not(router):
+    reply = router.answer_question(
+        "Who directed Dunkirk? When was it released? Who is the hairdresser of it?"
+    )
+    assert "Christopher Nolan" in reply
+    assert "2017" in reply
+    assert "not sure what you would like to know" in reply
+
+
+def test_a_question_after_one_that_is_not_understood_is_still_answered(router):
+    reply = router.answer_question(
+        "Who directed Dunkirk? Who is the hairdresser of it? When was it released?"
+    )
+    assert reply.index("Christopher Nolan") < reply.index("not sure") < reply.index("2017")
+
+
+def test_a_word_with_a_question_mark_before_a_question_is_not_a_question(router):
+    # "Really?" is not a question to answer; the message is read as before.
+    assert router.answer_question("Really? Who directed Dunkirk?") == (
+        "Dunkirk was directed by Christopher Nolan."
+    )
+
+
+def test_a_question_mark_inside_a_title_does_not_split_the_question():
+    # A film of the course graph.
+    assert _questions_in_a_row("Who shot Where's Picone? Part 2?") is None
+    assert _questions_in_a_row("Who shot 'Where's Picone? Part 2'?") is None
+    assert _questions_in_a_row("Who directed Jaws? Who composed its music?") == [
+        "Who directed Jaws?",
+        "Who composed its music?",
+    ]
+
+
+def test_a_question_in_the_course_format_is_not_split(router):
+    question = (
+        "Please answer this question: Who wrote the screenplay for 'The Handmaiden'? Who "
+        "directed it?"
+    )
+    assert router.answer(question).startswith(SAFE + "The factual answer is: ")
 
 
 @pytest.mark.parametrize(

@@ -317,10 +317,16 @@ class Router:
         self, message: str, conversation: Conversation | None, about: "_About"
     ) -> str:
         graded = graded_format(message)
+        questions = _questions_in_a_row(message) if not graded else None
+        if questions is not None:
+            answer = self._answer_each(questions, conversation, about)
+            if answer is not None:
+                return answer
         if conversation is not None:
             message = self._with_what_was_said_before(message, conversation)
         follow_up_answer = FOLLOW_UP_ANSWER if conversation is None else UNKNOWN_REFERENCE_ANSWER
         if only_refers_back(message):
+            about.understood = False
             return follow_up_answer
         message = question_part(self._with_the_film_named_before(message))
         comparison = self.parser.parse_comparison(message)
@@ -340,9 +346,14 @@ class Router:
             question = self.parser.parse(message)
         except EntityNotFound:
             if refers_back(message):
+                about.understood = False
                 return follow_up_answer
-            return _not_in_data(message) or ENTITY_NOT_FOUND_ANSWER
+            not_in_data = _not_in_data(message)
+            if not_in_data is None:
+                about.understood = False
+            return not_in_data or ENTITY_NOT_FOUND_ANSWER
         except RelationNotFound as error:
+            about.understood = False
             return self._relation_not_found(error.mention, message)
         logger.info(
             "Parsed as %s %s, looking for the %s (%s approach)",
@@ -367,6 +378,50 @@ class Router:
             return answers[0]
         # Two questions in one message get one sentence each.
         return ". ".join(part.rstrip(".") for part in answers) + "."
+
+    def _answer_each(
+        self, questions: list[str], conversation: Conversation | None, about: "_About"
+    ) -> str | None:
+        """
+        One answer per question of a message, in order: "Who directed Jaws? Who composed
+        its music?".
+
+        A later question may refer to what an earlier one was about ("its music"), as a
+        later message of a chatroom may: each question is answered in a copy of the
+        conversation that remembers the questions before it.
+
+        None when fewer than two of them are understood: "Did you like Jaws? Who directed
+        it?" asks one question of the graph, and the message is read as a whole, as
+        before. With two answers or more, the answers are kept and the reply says once
+        what was not understood.
+        """
+        within = Conversation()
+        if conversation is not None:
+            within.turns.extend(conversation.turns)
+        answers = []
+        understood = 0
+        said_not_understood = False
+        films: list[URIRef] = []
+        people: list[URIRef] = []
+        for question in questions:
+            found = _About()
+            answer = self._answer_question(question, within, found)
+            if not found.understood:
+                if not said_not_understood:
+                    answers.append(answer)
+                    said_not_understood = True
+                continue
+            understood += 1
+            within.remember(Turn(question, answer, tuple(found.films), tuple(found.people)))
+            answers.append(answer)
+            films.extend(found.films)
+            people.extend(found.people)
+        if understood < MIN_UNDERSTOOD_QUESTIONS:
+            logger.info("Read the questions as one message: %d understood", understood)
+            return None
+        about.films.extend(films)
+        about.people.extend(people)
+        return " ".join(answers)
 
     def _note(self, about: "_About", entity: URIRef | Literal | None) -> None:
         """Keep a film or a person an answer is about, for the questions that follow."""
@@ -582,6 +637,8 @@ class _About:
 
     films: list[URIRef] = field(default_factory=list)
     people: list[URIRef] = field(default_factory=list)
+    # False when the reply says that the question was not understood.
+    understood: bool = True
 
 
 def _without_tags(reply: str) -> str:
@@ -591,6 +648,38 @@ def _without_tags(reply: str) -> str:
 _FILM_REFERENCE = re.compile(
     r"\b(?:it|(?:that|this|the) (?:movie|film)|(?:that|this) one)\b", re.IGNORECASE
 )
+
+
+# How a question opens. A question mark alone does not make one: the title "Where's
+# Picone? Part 2" has one in the middle, and "Really?" is no question to answer.
+_QUESTION_OPENING = re.compile(
+    r"\W*(?:(?:and|so|also|then|but)\s+)?(?:(?:in|on|for|by|with|from)\s+)?"
+    r"(?:who|whom|whose|what|when|where|which|why|how|is|are|was|were|did|does|do|has|have"
+    r"|had|can|could)\b[\s'’]\s*\S",
+    re.IGNORECASE,
+)
+# A message of several questions is answered question by question up to this many.
+MAX_QUESTIONS_IN_A_ROW = 3
+# With fewer understood questions than this, the message is read as a whole instead.
+MIN_UNDERSTOOD_QUESTIONS = 2
+
+
+def _questions_in_a_row(message: str) -> list[str] | None:
+    """
+    The questions of a message that is nothing but two or three of them: "Who directed
+    Jaws? Who composed its music?". None for any other message, a long one included,
+    which is read from its last question (question_part).
+    """
+    if len(message) > LONG_MESSAGE_CHARS:
+        return None
+    sentences = _sentences(message)
+    if not 2 <= len(sentences) <= MAX_QUESTIONS_IN_A_ROW:
+        return None
+    if not all(
+        sentence.endswith("?") and _QUESTION_OPENING.match(sentence) for sentence in sentences
+    ):
+        return None
+    return sentences
 
 
 def _sentences(message: str) -> list[str]:
