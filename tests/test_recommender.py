@@ -139,8 +139,13 @@ def test_without_liked_films_the_best_rated_with_the_required_relations(recommen
     assert films(recommender.recommend(request, count=3)) == liked("Q9", "Q1", "Q2")
 
 
-def test_nothing_to_go_on_recommends_nothing(recommender):
-    assert recommender.recommend(Request()) == []
+def test_nothing_to_go_on_recommends_the_best_rated(recommender):
+    # "Surprise me", "something from the 2000s": every film fits, the best rated first.
+    recommendations = recommender.recommend(Request(), count=3)
+    qualities = [recommender.ratings.quality(item.film) for item in recommendations]
+    assert len(recommendations) == 3 and qualities == sorted(qualities, reverse=True)
+    best = max(recommender.relations.films, key=recommender.ratings.quality)
+    assert recommender.ratings.quality(recommendations[0].film) == recommender.ratings.quality(best)
 
 
 def test_fitting_counts_the_allowed_films(recommender):
