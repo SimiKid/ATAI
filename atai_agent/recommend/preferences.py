@@ -52,7 +52,34 @@ _MOOD_GENRES = {
     "spooky": "horror film",
     "frightening": "horror film",
     "funny": "comedy film",
+    "fun": "comedy film",
     "hilarious": "comedy film",
+    "comedic": "comedy film",
+    # "something to cheer me up", "a movie to make me laugh"
+    "cheer": "comedy film",
+    "laugh": "comedy film",
+    "sad movie": "drama film",
+    "sad film": "drama film",
+    "something sad": "drama film",
+    "tearjerker": "drama film",
+    "cry": "drama film",
+    "emotional": "drama film",
+    "exciting": "action film",
+    "adrenaline": "action film",
+    "intense": "thriller film",
+    "mysterious": "mystery film",
+    "war": "war film",
+    "family": "family film",
+    "children": "children's film",
+    "kid": "children's film",
+    "romcom": "romantic comedy",
+    "rom com": "romantic comedy",
+    "superhero": "superhero film",
+    "christmas": "Christmas film",
+    "heist": "heist film",
+    "spy": "spy film",
+    "zombie": "zombie film",
+    "zombies": "zombie film",
     "light hearted": "comedy film",
     "lighthearted": "comedy film",
     "feel good": "comedy film",
@@ -114,6 +141,12 @@ _LIKING = re.compile(
     r"\b(?:like|liked|love|loved|enjoy|enjoyed|adore|adored|seen|watched|saw|favou?rite)"
     r"(?:\s+(?:the\s+)?|\b.*(?:,|\band|\bor)\s*)$"
 )
+# Words that choose an option or a film shown: "the second one", "the last one".
+_CHOICE_WORDS = frozenset(
+    "the a first second third last other former latter 1st 2nd 3rd one ones".split()
+)
+# Nouns after a description of a film: "a war movie".
+_FILM_NOUNS = frozenset("movie movies film films one".split())
 # An article right before some words makes them a description: "a scary movie".
 _ARTICLE_BEFORE = re.compile(r"\b(?:a|an|some|any|another)\s*$")
 _ANYTHING_BUT = re.compile(r"\b(anything|everything|nothing)\s+but\b", re.IGNORECASE)
@@ -185,6 +218,8 @@ class Preferences:
     to_year: int | None = None
     # The user asked for a running time, which cannot be checked.
     length: bool = False
+    # Titles or names after a word of liking that the graph does not have: "Xyzabc".
+    unknown: list[str] = field(default_factory=list)
 
     @property
     def films(self) -> list[tuple[URIRef, ...]]:
@@ -291,8 +326,14 @@ class PreferenceReader:
         every word would find a film for most of them, and "watched Inception with Simone"
         names a friend, not the film Simon.
         """
+        unknown_end = -1
         for position, token in enumerate(tokens):
             start = token.start
+            if position == unknown_end and message[start].isupper():
+                # The next word of an unknown title: "Xyzabc Qwerty".
+                preferences.unknown[-1] += message[tokens[position - 1].end : token.end]
+                unknown_end = position + 1
+                continue
             if (
                 position == 0
                 or len(token.text) < MIN_MISSPELLED_LETTERS
@@ -314,6 +355,9 @@ class PreferenceReader:
                     self._add_film(films, before, negative, preferences)
                     taken.append(mention)
                     break
+            else:
+                preferences.unknown.append(message[start : token.end])
+                unknown_end = position + 1
 
     def _add_film(
         self, films: tuple[URIRef, ...], before: str, negative: bool, preferences: Preferences
@@ -487,9 +531,21 @@ def _written_as_name(message: str, tokens, mention: EntityMention) -> bool:
         if position > 0 and message[token.start].isupper() and token.text != "i"
     ]
     if not capitalized:
+        words = [token.text for token in tokens[mention.start : mention.end]]
+        if _CHOICE_WORDS.issuperset(words):
+            # "the second one" chooses an option; it does not name "Sharknado 2: The
+            # Second One".
+            return False
         before = message[: tokens[mention.start].start].lower()
         if _LIKING.search(before) is not None:
             return True
+        if (
+            tokens[mention.start].text in ("a", "an")
+            and mention.end < len(tokens)
+            and tokens[mention.end].text in _FILM_NOUNS
+        ):
+            # "recommend me a war movie" describes a film; it does not name "A War".
+            return False
         # "suggest a scary movie" describes a film; it does not name "Scary Movie".
         return mention.end - mention.start > 1 and _ARTICLE_BEFORE.search(before) is None
     if mention.start == 0:
