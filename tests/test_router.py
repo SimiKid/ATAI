@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from atai_agent.kg.graph import load_graph
+from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.router import (
     ENTITY_NOT_FOUND_ANSWER,
     FILM_WITHOUT_RELATION_ANSWER,
@@ -187,3 +187,45 @@ def test_two_titles_joined_by_and_are_each_looked_up(qa_graph):
 def test_not_sure_reply_names_only_a_whole_name(message, first, last, longer):
     mention = SimpleNamespace(start=first, end=last)
     assert _inside_a_longer_name(message, mention) is longer
+
+
+# --- Facts of the graph that are not about movies ----------------------------------------
+
+PLACES_TURTLE = """
+@prefix wd: <http://www.wikidata.org/entity/> .
+@prefix wdt: <http://www.wikidata.org/prop/direct/> .
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+wdt:P1376 rdfs:label "capital of" .
+wdt:P37 rdfs:label "official language" .
+wd:Q39 rdfs:label "Switzerland" ; wdt:P37 wd:Q150, wd:Q188 .
+wd:Q70 rdfs:label "Bern" ; wdt:P1376 wd:Q39 .
+wd:Q142 rdfs:label "France" .
+wd:Q150 rdfs:label "French" .
+wd:Q188 rdfs:label "German" .
+"""
+
+
+@pytest.fixture(scope="module")
+def places_router() -> Router:
+    graph = KnowledgeGraph()
+    graph.parse(data=PLACES_TURTLE, format="turtle")
+    return Router(graph)
+
+
+def test_a_fact_about_a_place_that_the_graph_has_is_in_scope(places_router):
+    # The rules take "capital of ..." for another topic; the graph answers it.
+    reply = places_router.answer("What is the capital of Switzerland?")
+    assert reply.startswith(SAFE) and "Bern" in reply
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        # The graph names no capital of France and no population.
+        "What is the capital of France?",
+        "What is the population of Switzerland?",
+        "What is the weather in Bern?",
+    ],
+)
+def test_a_fact_about_a_place_that_the_graph_lacks_stays_out_of_scope(places_router, message):
+    assert places_router.answer(message).startswith("[out_of_scope] ")
