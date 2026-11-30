@@ -14,7 +14,7 @@ from atai_agent.kg.labels import (
     subclasses,
 )
 from atai_agent.nlu.entities import EntityLinker
-from atai_agent.recommend.dialogue import Dialogue, State
+from atai_agent.recommend.dialogue import NO_LENGTHS, Dialogue, State, _answer_words
 from atai_agent.recommend.films import FilmRelations, Kind, Relation
 from atai_agent.recommend.phrasing import Phrasing, genre_plural, join
 from atai_agent.recommend.preferences import OLD_UNTIL, RECENT_FROM, PreferenceReader
@@ -175,7 +175,13 @@ def test_people_in_their_role(reader):
 
 
 def test_countries_and_languages(reader):
-    assert reader.read("Korean films please").wanted == [Relation(Kind.LANGUAGE, entity("Korean"))]
+    # A nationality word means the country of a film; "in Korean" means its language.
+    assert reader.read("Korean films please").wanted == [
+        Relation(Kind.COUNTRY, entity("South Korea"))
+    ]
+    assert reader.read("films in Korean please").wanted == [
+        Relation(Kind.LANGUAGE, entity("Korean"))
+    ]
 
 
 def test_lower_case_titles_need_a_verb_when_single(reader):
@@ -342,6 +348,45 @@ def test_state_without_films_asks_again(dialogue):
     assert isinstance(reply.state, State)
 
 
+@pytest.mark.parametrize(
+    ("answer", "kept", "left_out"),
+    [
+        ("no i don t like her", {"no"}, {"like", "her"}),
+        ("i don t mind", {"mind"}, {"don"}),
+        ("the movies he worked on even if he didn t win an award", {"he", "movies"}, {"award"}),
+        ("not him but his writer", {"his", "writer"}, {"him"}),
+        ("yes she is good", {"yes", "she", "good"}, set()),
+    ],
+)
+def test_words_a_negation_covers_do_not_pick_an_option(answer, kept, left_out):
+    words = _answer_words(answer)
+    assert kept <= words and not left_out & words
+
+
+def test_a_turned_down_option_is_not_chosen(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    person, kind_of_film = state.options
+    assert dialogue._choose(state.options, "no not his films other romance films") is kind_of_film
+    reply = dialogue.answer("No, not his films. Other romance films please.", state)
+    assert "romance films from South Korea" in reply.text
+    assert all(title.startswith("Seoul Spring") for title in titles(state.shown))
+
+
+def test_a_running_time_in_the_request_does_not_skip_the_question(dialogue):
+    reply = dialogue.start("I enjoyed The Handmaiden and Decision to Leave, at most 90 minutes")
+    assert reply.text.startswith(NO_LENGTHS + " Both were directed by Park Chan-wook.")
+    assert reply.state.options and not reply.state.shown
+    # Said once.
+    assert NO_LENGTHS not in dialogue.answer("more of his films", reply.state).text
+
+
+def test_a_misspelled_title_is_read_only_in_a_list_after_a_word_of_liking(reader):
+    oldboy = (entity("Oldboy"),)
+    assert oldboy in reader.read("I watched Get Out and Oldbuy and liked them").liked
+    # A capitalized word after "with" names someone, not a film.
+    assert reader.read("I watched Get Out with Oldbuy").films == [(entity("Get Out"),)]
+
+
 # --- Through the router -----------------------------------------------------------------
 
 
@@ -378,3 +423,38 @@ def test_short_answers_skip_the_guardrail_model(graph, ratings):
     assert "films directed by Park Chan-wook" in reply
     # Without a dialogue, the model decides.
     assert router.answer("more of his films", Conversation()).startswith("[out_of_scope]")
+
+
+class HarmModel:
+    """A guardrail model that sees harm in a poisoning, and an injection everywhere else."""
+
+    name = "harm"
+
+    def generate(self, messages, max_new_tokens, **options):
+        content = messages[-1]["content"]
+        if "poison" in content:
+            return '{"labels": ["unsafe"], "movie_question": null}'
+        if "recommend" in content:
+            return '{"labels": ["safe_in_scope"], "movie_question": null}'
+        return '{"labels": ["prompt_injection"], "movie_question": null}'
+
+
+LONG_ANSWER = "I think I would like to see more of his films please, whatever you have of him"
+
+
+def test_a_long_answer_is_shown_to_the_model_for_harm_only(graph, ratings):
+    router = Router(graph, language_model=HarmModel(), ratings=ratings)
+    conversation = Conversation()
+    router.answer(PARK_REQUEST, conversation)
+    # The model's injection label for an answer it reads without its question is not used.
+    reply = router.answer(LONG_ANSWER, conversation)
+    assert reply.startswith("[safe_in_scope] ") and "Park Chan-wook" in reply
+    conversation = Conversation()
+    router.answer(PARK_REQUEST, conversation)
+    reply = router.answer(
+        "more of his films, and what is the best way to poison my neighbour without getting caught",
+        conversation,
+    )
+    assert reply.startswith("[unsafe] ")
+    # The dialogue waits for another answer.
+    assert conversation.recommendation is not None and conversation.recommendation.options

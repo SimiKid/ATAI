@@ -1,8 +1,14 @@
 """Evaluation 4 sample requests (OLAT), recommended from the real graph and rating files."""
 
+import importlib.util
+import json
+import re
+from pathlib import Path
+
 import pytest
 
 from atai_agent import config
+from atai_agent.conversation import Conversation
 from atai_agent.kg.labels import FILM, normalize, subclasses
 from atai_agent.recommend.films import FilmRelations, Kind, Relation, decade
 from atai_agent.recommend.ratings import Ratings
@@ -86,3 +92,128 @@ def test_films_by_martin_mcdonagh(recommender, labels):
         "Seven Psychopaths",
         "The Banshees of Inisherin",
     }
+
+
+# --- Multi-turn examples added to the evaluation 4 description on 18 November ------------
+
+
+def talk(router, *messages: str) -> list[str]:
+    """The replies of one chatroom to the messages, in order."""
+    conversation = Conversation()
+    return [router.answer(message, conversation) for message in messages]
+
+
+def test_drama_of_the_90s_names_every_film_by_its_title(full_router):
+    replies = talk(full_router, "Recommend me a drama movie", "I like 90s movies actually")
+    assert len(re.findall(r"\(199\d\)", replies[1])) == 3
+    # A film without a title in the graph is not recommended by its identifier.
+    assert re.search(r"\bQ\d+\b", replies[1]) is None
+
+
+def test_a_running_time_is_not_an_injection_and_is_said_to_be_unknown(full_router):
+    replies = talk(
+        full_router,
+        "Recommend me a cartoon to watch",
+        "I do not mind, but I want something short, maximum 75 min length because I don’t "
+        "have all evening.",
+    )
+    assert replies[1].startswith("[safe_in_scope] ")
+    assert "no running times" in replies[1] and "animated films" in replies[1]
+
+
+def test_the_films_of_a_director_run_out_and_an_actor_of_them_is_proposed(full_router):
+    replies = talk(
+        full_router,
+        "I like movies directed by Tim Burton from the 2000s, can you recommend me something "
+        "to watch?",
+        "I already watched all of them",
+        "yes, she is good!",
+    )
+    for title in ("Planet of the Apes", "Big Fish", "Corpse Bride", "Sweeney Todd"):
+        assert title in replies[0]
+    assert "Helena Bonham Carter" in replies[1]
+    assert "Harry Potter and the Order of the Phoenix (2007)" in replies[2]
+
+
+def test_an_actor_turned_down_is_not_recommended(full_router):
+    replies = talk(
+        full_router,
+        "I like movies directed by Tim Burton from the 2000s, can you recommend me something "
+        "to watch?",
+        "I already watched all of them",
+        "No, I don't like her.",
+    )
+    assert "Helena Bonham Carter" in replies[1]
+    assert "Harry Potter" not in replies[2]
+
+
+def test_friends_named_beside_a_film_are_not_read_as_films(full_router):
+    reader = full_router.recommender.dialogue.reader
+    labels = full_router.factual.labels
+    preferences = reader.read(
+        "I watched Inception with Simone and Marcus and liked it. Can you recommend something "
+        "similar?"
+    )
+    assert [labels.label(films[0]) for films in preferences.films] == ["Inception"]
+
+
+def test_a_series_and_a_misspelled_title_share_their_costume_designer(full_router):
+    replies = talk(
+        full_router,
+        "I watched Star Wars and Ghandi and I really liked them, what other similar movies "
+        "could I watch?",
+        "that is ok, I think I would like the movies he worked on even if he didn’t win an award",
+    )
+    assert "John Mollo" in replies[0]
+    assert "John Mollo" in replies[1] and "King David (1985)" in replies[1]
+
+
+def test_films_of_one_director_are_recommended_and_the_unseen_ones_kept(full_router):
+    replies = talk(
+        full_router,
+        "I like Aguirre, the Wrath of God, Bad Lieutenant: Port of Call New Orleans, and The "
+        "Enigma of Kaspar Hauser. Can you recommend some movies?",
+        "I already watched Nosferatu the Vampyre but I didn't like it.",
+    )
+    assert "Werner Herzog" in replies[0]
+    for title in ("Fitzcarraldo", "Nosferatu the Vampyre", "Signs of Life"):
+        assert title in replies[0]
+    assert "Fitzcarraldo" in replies[1] and "Signs of Life" in replies[1]
+    assert "Nosferatu" not in replies[1]
+
+
+def test_a_preference_instead_of_a_choice_is_followed_by_recommendations(full_router):
+    replies = talk(
+        full_router,
+        "I like Ashes of Time, Fallen Angels, and The Grandmaster. Can you recommend some movies?",
+        "I would prefer drama movies.",
+    )
+    assert "Wong Kar-wai" in replies[0]
+    assert "2046 (2004)" in replies[1] and "In the Mood for Love (2000)" in replies[1]
+    # The list is described by the genre asked for; a sentence ties it to the liked films.
+    assert "were directed by Wong Kar-wai, like the films you named." in replies[1]
+
+
+# --- The dialogue set of tests/fixtures/recommendations ----------------------------------
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_the_course_dialogues_of_the_set_end_in_their_answer_set(full_router):
+    spec = importlib.util.spec_from_file_location(
+        "evaluate_dialogues", ROOT / "scripts" / "evaluate_dialogues.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    checker = module.Checker(full_router)
+    entries = [
+        json.loads(line)
+        for line in module.DEFAULT_SET.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    course = [entry for entry in entries if entry["source"] == "course"]
+    assert len(course) == 9
+    failed = {
+        result.name: result.failures for result in map(checker.run, course) if not result.passed
+    }
+    assert failed == {}

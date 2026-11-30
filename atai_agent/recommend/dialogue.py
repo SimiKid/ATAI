@@ -50,6 +50,11 @@ MANY_FILMS = 30
 MIN_CHOICE_FILMS = 5
 # A sub-genre offered in the second question must describe at least this many films.
 MIN_SUBGENRE_FILMS = 5
+# When the user asked for the films of a person and at most this many fit, all of them
+# are listed at once ("Tim Burton from the 2000s": five films).
+ALL_AT_ONCE = 5
+# Said once when the user asked for a running time.
+NO_LENGTHS = "My data has no running times, so I cannot check the length."
 
 # Kinds of relation that say what kind of film it is, in the order they describe it in
 # the second option of the first question.
@@ -57,9 +62,24 @@ _DESCRIPTIVE = (Kind.GENRE, Kind.COUNTRY, Kind.LANGUAGE, Kind.DECADE, Kind.AWARD
 
 # Answers that leave the choice to the bot.
 _NEUTRAL = frozenset(
-    "either any anything whatever both matter care surprise pick choose decide preference "
+    "either any anything whatever both matter care mind surprise pick choose decide preference "
     "best fine all".split()
 )
+# Words for the person a question named: "more of his films", "the movies he worked on".
+_PRONOUNS = frozenset("he she him his her hers they them their same".split())
+_YES = frozenset(
+    "yes yeah yep yup sure ok okay good great nice love like please definitely".split()
+)
+# normalize() splits "don't" into "don" and "t".
+_NO = frozenset("no nope nah not never don doesn didn".split())
+# Words that turn down what follows them in an answer: "No, I don't like her".
+_NEGATIONS = _NO | {"hate", "dislike"}
+# "I don't mind", "it doesn't matter": a negation that leaves the choice to the bot.
+_INDIFFERENT = frozenset("mind matter care".split())
+# How many words after a negation it covers, up to a word of contrast ("not him, but
+# his writer").
+NEGATION_SCOPE = 3
+_CONTRAST = frozenset("but rather instead though prefer".split())
 _ORDINALS = {"first": 0, "1st": 0, "former": 0, "second": 1, "2nd": 1, "latter": 1}
 _ORDINAL = re.compile(r"\b(first|1st|second|2nd|third|3rd|last|latter|former)\b")
 _POSITIONS = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "last": -1}
@@ -86,6 +106,8 @@ class Option:
     words: frozenset[str]
     required: frozenset[Relation] = frozenset()
     ignored: frozenset[Relation] = frozenset()
+    # Relations that are no longer required once this answer is chosen.
+    dropped: frozenset[Relation] = frozenset()
     from_year: int | None = None
     to_year: int | None = None
 
@@ -113,6 +135,14 @@ class State:
     asked_again: bool = False
     shown: list[URIRef] = field(default_factory=list)
     recommended: set[URIRef] = field(default_factory=set)
+    # Sentences said before the next question or recommendations, then forgotten.
+    intro: str | None = None
+    # The liked films leave nothing to ask about: recommend without a question.
+    at_once: bool = False
+
+    def say_first(self, sentence: str) -> None:
+        """Say a sentence before the next question or recommendations."""
+        self.intro = f"{self.intro} {sentence}" if self.intro else sentence
 
     def request(self) -> Request:
         return Request(
@@ -193,9 +223,40 @@ class Dialogue:
             )
         if self.is_question(message):
             return None
+        kept = self._kept_after_seen(message, state)
+        if kept is not None:
+            return Reply(kept, state)
         if not self._read_feedback(message, text, state):
             return None
         return Reply(self._recommend(state), state)
+
+    def _kept_after_seen(self, message: str, state: State) -> str | None:
+        """
+        "Then Fitzcarraldo and Signs of Life." after "I already watched Nosferatu the
+        Vampyre but I didn't like it": when the user only names films of the list just
+        shown as seen or disliked, the rest of that list still stands.
+        """
+        preferences = self.reader.read(message)
+        named = [*preferences.seen, *preferences.disliked]
+        if (
+            not named
+            or preferences.liked
+            or preferences.wanted
+            or preferences.unwanted
+            or preferences.from_year is not None
+            or preferences.to_year is not None
+        ):
+            return None
+        films = set(self.recommender.resolve(named))
+        rest = [film for film in state.shown if film not in films]
+        if not films or not films <= set(state.shown) or not rest:
+            return None
+        state.seen |= films
+        state.shown = rest
+        return (
+            f"Then I'd go for {self.phrasing.films(rest)}. Would you like more ideas, or "
+            "something different?"
+        )
 
     def understands(self, message: str, state: State) -> bool:
         """
@@ -233,10 +294,21 @@ class Dialogue:
                     state,
                 )
         if option is not None:
+            state.required -= option.dropped
             state.required |= option.required
             state.ignored |= option.ignored
             state.from_year = option.from_year or state.from_year
             state.to_year = option.to_year or state.to_year
+        elif neutral and not preferences:
+            # "either", "I don't mind": the user leaves the choice to the bot, which said
+            # it would then pick the best-rated ones. No further question.
+            state.asked = MAX_QUESTIONS
+        elif preferences and state.options:
+            # "I would prefer drama movies": the user said what they want instead of
+            # choosing between the options, which answers the question; asking again
+            # would not listen. An open question ("a movie you enjoyed, or a genre?") is
+            # different: its answer is where the dialogue starts.
+            state.asked = MAX_QUESTIONS
         self._apply(state, preferences)
         state.options = None
         state.asked_again = False
@@ -269,7 +341,9 @@ class Dialogue:
             )
         question = None
         if state.asked == 0:
-            question = self._first_question(state) or self._second_question(state)
+            question = self._first_question(state)
+            if question is None and not state.at_once:
+                question = self._second_question(state)
         elif state.asked < MAX_QUESTIONS and (
             len(self.recommender.fitting(state.request())) > MANY_FILMS
         ):
@@ -277,7 +351,8 @@ class Dialogue:
         if question is not None:
             text, state.options = question
             state.asked += 1
-            return Reply(text, state)
+            intro, state.intro = state.intro, None
+            return Reply(f"{intro} {text}" if intro else text, state)
         return Reply(self._recommend(state), state)
 
     def _first_question(self, state: State) -> tuple[str, tuple[Option, ...]] | None:
@@ -301,11 +376,16 @@ class Dialogue:
                 [relation for relation in full if relation.kind in _DESCRIPTIVE], state
             )
             first = Option(
-                _words_of(self.phrasing.name(person.value)) | {"his", "her", "their", "same"},
+                _words_of(self.phrasing.name(person.value)) | _PRONOUNS,
                 required=frozenset({person}),
             )
             statement = f"{subject} {self.phrasing.statement([person], count)}."
             if not kind_of_film:
+                # Nothing else the films share is worth a choice (three films by Werner
+                # Herzog of three genres): his other films are recommended at once.
+                state.required.add(person)
+                state.at_once = True
+                state.say_first(statement)
                 return None
             second = Option(
                 frozenset().union(*(self._relation_words(r) for r in kind_of_film))
@@ -385,6 +465,8 @@ class Dialogue:
         )
         subgenres: dict[str, Relation] = {}
         for relation, count in counts.most_common():
+            if self.phrasing.labels.label(relation.value) is None:
+                continue
             name = genre_name(self.phrasing.name(relation.value))
             # "film adaptation" or "film based on literature" says where a film comes
             # from, not what style it has.
@@ -425,8 +507,79 @@ class Dialogue:
         return text, options
 
     def _recommend(self, state: State) -> str:
-        recommendations = self.recommender.recommend(state.request(), RECOMMENDATIONS)
+        intro, state.intro = state.intro, None
+        text = self._recommendations(state)
+        return f"{intro} {text}" if intro else text
+
+    def _person_asked_for(self, state: State) -> Relation | None:
+        return next((r for r in sorted(state.required) if r.kind in PERSON_KINDS), None)
+
+    def _propose_person(self, state: State) -> str | None:
+        """
+        When the films of the person asked for have run out, offer the actor most of
+        them share: "Four of them star Helena Bonham Carter. Do you like her?". Asked
+        once; None when no actor of several of these films has other films that fit.
+        """
+        person = self._person_asked_for(state)
+        if person is None or "person" in state.topics:
+            return None
+        request = state.request()
+        films = [
+            film
+            for film in self.recommender.relations.films_with(person)
+            if film in request.seen or film in request.liked
+        ]
+        counts = Counter(
+            relation
+            for film in films
+            for relation in self.recommender.relations.of(film)
+            if relation.kind is Kind.CAST and relation.value != person.value
+        )
+        for actor, count in sorted(counts.items(), key=lambda item: (-item[1], str(item[0].value))):
+            if count < 2:
+                break
+            if self.phrasing.labels.label(actor.value) is None:
+                continue
+            required = (state.required - {person}) | {actor}
+            wider = Request(
+                required=frozenset(required),
+                excluded=request.excluded,
+                seen=request.seen,
+                from_year=request.from_year,
+                to_year=request.to_year,
+            )
+            if not self.recommender.fitting(wider):
+                continue
+            name = self.phrasing.name(actor.value)
+            state.topics.add("person")
+            state.asked = MAX_QUESTIONS
+            state.shown = []
+            state.options = (
+                Option(
+                    _YES | _PRONOUNS | _words_of(name),
+                    required=frozenset({actor}),
+                    dropped=frozenset({person}),
+                ),
+                Option(_NO),
+            )
+            return (
+                f"That is all I have of {self.phrasing.group([person])}. "
+                f"{_number(count).capitalize()} of them star {name}. Do you like "
+                f"{name}? I could look for other films with {name}."
+            )
+        return None
+
+    def _recommendations(self, state: State) -> str:
+        count = RECOMMENDATIONS
+        if not state.liked and self._person_asked_for(state) is not None:
+            fitting = len(self.recommender.fitting(state.request()))
+            if RECOMMENDATIONS < fitting <= ALL_AT_ONCE:
+                count = fitting
+        recommendations = self.recommender.recommend(state.request(), count)
         if not recommendations:
+            proposal = self._propose_person(state)
+            if proposal is not None:
+                return proposal
             state.shown = []
             return (
                 "I couldn't find another movie in my data that fits all of that. Could you "
@@ -468,6 +621,9 @@ class Dialogue:
                 for item in recommendations
             ]
             text = f"Here are {number} films you might like: {'; '.join(described)}."
+        link = self._link_to_liked(state, recommendations, common)
+        if link is not None:
+            text = f"{text} {link}"
         follow_up = choose(
             (
                 "Have you seen any of them, or would you like something different?",
@@ -476,6 +632,41 @@ class Dialogue:
             "recommendation-follow-up",
         )
         return f"{text} {follow_up}"
+
+    def _link_to_liked(self, state: State, recommendations, common: list[Relation]) -> str | None:
+        """
+        What ties the recommendations to the films the user named, when the list is not
+        already described by it: "Two of them were directed by Wong Kar-wai, like the
+        films you named." after "I would prefer drama movies".
+
+        Only a person or a series that all the liked films share is named, and only
+        when at least two of the recommended films have it (or the only one).
+        """
+        if not state.liked:
+            return None
+        described = {relation.value for relation in common}
+        liked = len(state.liked)
+        for item in self.recommender.shared(state.liked):
+            relation = item.relation
+            if (
+                item.count < liked
+                or relation.kind not in (*PERSON_KINDS, Kind.SERIES)
+                or relation.value in described
+                or relation in state.ignored
+                or self.phrasing.labels.label(relation.value) is None
+            ):
+                continue
+            having = sum(1 for other in recommendations if relation in other.reasons)
+            total = len(recommendations)
+            if having < min(2, total):
+                continue
+            if having == total:
+                subject = "It" if total == 1 else self.phrasing.subject(total)
+            else:
+                subject = f"{_number(having).capitalize()} of them"
+            films = "the film you named" if liked == 1 else "the films you named"
+            return f"{subject} {self.phrasing.statement([relation], having)}, like {films}."
+        return None
 
     def _reason(self, reasons: tuple[Relation, ...]) -> str:
         """The strongest reason of a film, as a phrase after its name."""
@@ -536,6 +727,9 @@ class Dialogue:
             state.from_year = preferences.from_year
         if preferences.to_year is not None:
             state.to_year = preferences.to_year
+        if preferences.length and "length" not in state.topics:
+            state.topics.add("length")
+            state.say_first(NO_LENGTHS)
 
     def _choose(self, options: tuple[Option, ...] | None, text: str) -> Option | None:
         """The option an answer picks, by its position or by its words."""
@@ -546,8 +740,12 @@ class Dialogue:
             index = _ORDINALS[ordinal[1]]
             if index < len(options):
                 return options[index]
-        words = set(text.split())
-        scores = [len(option.words & words) for option in options]
+        words = _answer_words(text)
+        # A pronoun for the person of the question counts double: "the movies he worked
+        # on, even if he didn't win an award" picks the person, not the award.
+        scores = [
+            len(option.words & words) + len(option.words & words & _PRONOUNS) for option in options
+        ]
         best = max(scores)
         if best > 0 and scores.count(best) == 1:
             return options[scores.index(best)]
@@ -568,6 +766,31 @@ def _describing(relations: list[Relation]) -> list[Relation]:
             continue
         others.append(relation)
     return [*genres, *others[:2]]
+
+
+def _answer_words(text: str) -> set[str]:
+    """
+    The words of a normalized answer that can pick an option.
+
+    The words a negation covers are left out, so that "No, I don't like her" picks "no"
+    rather than the option of the actress, and so is a negation that only says the user
+    does not mind ("I don't mind").
+    """
+    words = text.split()
+    kept = set(words)
+    for index, word in enumerate(words):
+        if word not in _NEGATIONS:
+            continue
+        following = [other for other in words[index + 1 :] if other != "t"][:NEGATION_SCOPE]
+        if following[:1] and following[0] in _INDIFFERENT:
+            kept.discard(word)
+            continue
+        for other in following:
+            if other in _CONTRAST:
+                break
+            if other not in _NEGATIONS:
+                kept.discard(other)
+    return kept
 
 
 def _words_of(name: str) -> frozenset[str]:

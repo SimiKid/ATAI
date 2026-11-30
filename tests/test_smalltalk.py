@@ -222,3 +222,36 @@ def test_requests_for_recommendations(message):
 
 def test_looking_for_something_else_is_no_request():
     assert not asks_for_recommendations("I'm looking for the director of Jaws")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "I watched Star Wars and Gandhi, what other similar movies could I watch?",
+        "Which films should I see next?",
+        "Do you know any similar movies?",
+        "I want something similar to Heat",
+        "I loved Parasite. What else should I watch?",
+        "I want a Korean thriller",
+        "I want a list of good horror movies",
+        "I'd like a list of some good comedies",
+        "I'd like to watch a comedy",
+    ],
+)
+def test_more_wordings_ask_for_recommendations(message):
+    assert asks_for_recommendations(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Which films did Greta Gerwig direct?",
+        "What movies has Tom Hanks acted in?",
+        "I want to know who directed a film called Heat",
+        "I want a list of the movies directed by Christopher Nolan",
+        "I want a list of the movies of Christopher Nolan",
+        "I want a list of films with Tom Hanks",
+    ],
+)
+def test_questions_about_films_do_not_ask_for_recommendations(message):
+    assert not asks_for_recommendations(message)

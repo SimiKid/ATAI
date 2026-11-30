@@ -15,7 +15,7 @@ from collections import defaultdict
 from enum import StrEnum
 from typing import NamedTuple
 
-from rdflib import URIRef
+from rdflib import RDFS, URIRef
 
 from atai_agent.kg.graph import KnowledgeGraph
 from atai_agent.kg.labels import INSTANCE_OF, PREDICATE_NAMESPACE, SUBCLASS_OF
@@ -127,6 +127,13 @@ class FilmRelations:
             film: set()
             for film, kind in graph.subject_objects(INSTANCE_OF)
             if kind in film_classes and isinstance(film, URIRef)
+        }
+        # A film without a title cannot be named in a recommendation (11 in the course
+        # graph, such as the Titanic of 1997).
+        found = {
+            film: relations
+            for film, relations in found.items()
+            if next(graph.objects(film, RDFS.label), None) is not None
         }
         # One object per distinct relation, shared by all the films that have it.
         interned: dict[Relation, Relation] = {}

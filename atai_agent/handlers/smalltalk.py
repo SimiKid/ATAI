@@ -103,14 +103,27 @@ _SMALL_TALK = re.compile(
 )
 _RECOMMENDATION = re.compile(
     r"\b(?:recommend|recommendations?|suggest|suggestions?)\b"
-    r"|\bwhat (?:movie |film )?(?:should|could|can) i watch\b"
+    r"|\bwhat (?:movie |film |else )?(?:should|could|can) i (?:watch|see)\b"
     r"|\bany good (?:movies|films)\b"
+    # "what other similar movies could I watch?", "which films should I see next?"
+    r"|\b(?:what|which) (?:(?:other|else|similar|more|good|kind of) )*(?:movies?|films?) "
+    r"(?:could|should|can|would|do) (?:i|you) (?:watch|see|try|recommend|suggest)\b"
+    r"|\bsimilar (?:movies|films)\b|\b(?:movies|films|something|anything) similar to\b"
     # "Give me a good comedy to watch", "something to watch tonight"
     r"|\b(?:give|show|find|get) me (?:a |an |some )?(?:\w+ ){0,2}to watch\b"
     r"|\bsomething (?:good |nice |fun )?to watch\b"
     # "I'm looking for a good horror movie", "in the mood for some comedies"
     r"|\b(?:looking for|in the mood for)\s+(?:a|an|some)\s+(?:[\w-]+\s+){0,3}"
-    r"(?:movies?|films?|comed(?:y|ies)|thrillers?|dramas?)\b",
+    r"(?:movies?|films?|comed(?:y|ies)|thrillers?|dramas?)\b"
+    # "I want a Korean thriller", "I'd like to watch a comedy", "I want a list of good
+    # horror movies"; "I want a list of the movies of Nolan" asks for facts.
+    r"|\bi(?: want|(?:'d|’d| would) like| wanna| feel like)(?: to (?:watch|see))?\s+"
+    r"(?:a|an|some|something)\s+"
+    r"(?!list of\s+(?:[\w-]+\s+){0,2}(?:movies|films)\s+"
+    r"(?:of|by|with|directed|starring|featuring|that)\b)"
+    r"(?:list of\s+)?(?:[\w-]+\s+){0,3}"
+    r"(?:movies?|films?|comed(?:y|ies)|thrillers?|dramas?|westerns?|horror|cartoons?"
+    r"|animation|documentar(?:y|ies)|musicals?)\b",
     re.IGNORECASE,
 )
 
