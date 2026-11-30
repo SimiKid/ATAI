@@ -637,8 +637,12 @@ _QUESTION_START = re.compile(
     re.IGNORECASE,
 )
 # A film of the list the recommender has just shown: "Who directed the second one?"
+# "the first film directed by Christopher Nolan" is a film of the graph, not of the list.
 _SHOWN_FILM = re.compile(
-    r"\bthe (first|second|third|last|1st|2nd|3rd) (?:one|film|movie)\b", re.IGNORECASE
+    r"\bthe (first|second|third|last|1st|2nd|3rd) (?:one|film|movie)\b"
+    r"(?! (?:of|by|from|in|with|about|that|which|where|directed|written|produced|starring"
+    r"|made|he|she|they|ever)\b)",
+    re.IGNORECASE,
 )
 _SHOWN_POSITIONS = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "last": -1}
 _SENTENCES = re.compile(r"[^.!?]+[.!?]*")

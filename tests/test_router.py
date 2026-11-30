@@ -4,6 +4,7 @@ import pytest
 
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.router import (
+    _SHOWN_FILM,
     ENTITY_NOT_FOUND_ANSWER,
     FILM_WITHOUT_RELATION_ANSWER,
     FOLLOW_UP_ANSWER,
@@ -310,3 +311,10 @@ def test_a_fact_about_a_place_that_the_graph_has_is_in_scope(places_router):
 )
 def test_a_fact_about_a_place_that_the_graph_lacks_stays_out_of_scope(places_router, message):
     assert places_router.answer(message).startswith("[out_of_scope] ")
+
+
+def test_a_film_of_the_graph_is_not_taken_for_a_film_of_the_list_shown():
+    assert _SHOWN_FILM.search("Who directed the second one?")
+    assert _SHOWN_FILM.search("What is the rating of the first movie?")
+    assert not _SHOWN_FILM.search("What was the first film directed by Christopher Nolan?")
+    assert not _SHOWN_FILM.search("Is the last movie of Stanley Kubrick Eyes Wide Shut?")
