@@ -9,7 +9,7 @@ Conversational agent for the *Advanced Topics in Artificial Intelligence* course
 | 1 | SPARQL queries over the knowledge graph | Online | 2026-10-07 | not graded |
 | 2 | Factual and embedding questions | Online | 2026-10-21 | 20% |
 | 3 | Open-weight LLM with safety guardrails | In person | 2026-11-11 | 20% |
-| 4 | Conversational movie recommendation | In person | 2026-11-25 | 30% |
+| 4 | Conversational movie recommendation | In person | 2026-12-02 | 30% |
 | 5 | RAG on AI ethics and regulation, question routing | In person | 2026-12-09 | 30% |
 
 Stages 2 to 5 also require a report (2 pages of text plus 1 page of figures) and a 4-slide presentation.
