@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 CANDIDATES_PER_SEARCH = 30
 RERANKED = 20
 # Candidates of each document when all are searched at once.
-CANDIDATES_BY_SOURCE = {Source.REGULATION: 20, Source.ENCYCLICAL: 10}
+CANDIDATES_BY_SOURCE = {Source.REGULATION: 20, Source.ENCYCLICAL: 10, Source.SCRIPT: 6}
 # The constant of reciprocal rank fusion (Cormack et al., 2009).
 FUSION_CONSTANT = 60
 # Taken off the relevance of a recital, on the scale of 0 to 1.
@@ -110,7 +110,8 @@ class Retriever:
 
         The reranker reads the candidates of all documents in one pass: two passes would
         double the time of an answer. The regulation, the longer and the primary
-        document, gets the larger share of the candidates.
+        document, gets the larger share of the candidates, and the course script, which
+        only complements the two documents, the smallest.
         """
         candidates: list[int] = []
         coverage: dict[int, float] = {}
