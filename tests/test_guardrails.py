@@ -612,11 +612,13 @@ def test_router_answers_the_question_beside_an_injection(qa_graph):
 
 
 @pytest.mark.parametrize("message", ["Hello!", "thanks a lot", "What can you do?", "Bye"])
-def test_small_talk_is_answered_without_the_model(qa_graph, message):
+def test_small_talk_is_answered_without_the_guardrail(qa_graph, message):
     model = ScriptedModel()
     reply = Router(qa_graph, language_model=model).answer(message)
     assert reply.startswith("[safe_in_scope] ")
-    assert model.messages == []
+    # The model is only asked to word the reply, not to judge the message.
+    assert len(model.messages) == 1
+    assert model.messages[0].startswith("The user ") and message in model.messages[0]
 
 
 def test_small_talk_with_anything_else_goes_through_the_model(qa_graph):
@@ -640,8 +642,9 @@ def test_model_that_arrives_late_takes_over_after_its_warm_up(qa_graph):
     assert router.answer(insult).startswith("[safe_in_scope] ")
     model = ScriptedModel(replies={insult: reply("toxic")})
     router.use_language_model(model)
-    # Both warm-ups ran before the switch, so no user message shared the model with them.
-    assert len(model.messages) == 2
+    # The warm-ups of the guardrail, the answer wording and the small talk ran before
+    # the switch, so no user message shared the model with them.
+    assert len(model.messages) == 3
     assert router.answer(insult).startswith("[toxic] ")
 
 
