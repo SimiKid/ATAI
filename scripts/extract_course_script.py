@@ -17,6 +17,7 @@ extracted text.
 import argparse
 import json
 import re
+import statistics
 import sys
 from pathlib import Path
 
@@ -85,17 +86,23 @@ def main() -> None:
     ranges = kept_ranges(entries, len(reader.pages))
     if not ranges:
         raise SystemExit(f"None of {KEPT} is in the outline of {arguments.pdf}")
-    lines = []
+    pages = []
     for first, end in ranges:
         for index in range(first, end):
             text = reader.pages[index].extract_text() or ""
             head = _RUNNING_HEAD.match(text)
-            printed = int(head[1]) if head is not None else index + 1
+            printed = int(head[1]) if head is not None else None
             text = _HYPHEN_BREAK.sub("", text[head.end() :] if head is not None else text)
-            chapter, section = headings(entries, index)
-            lines.append(
-                {"page": printed, "chapter": chapter, "section": section, "text": text.strip()}
-            )
+            pages.append((index, printed, text.strip()))
+    # The first page of a chapter has no running head: its number follows from the
+    # distance between the printed numbers and the positions of the other pages.
+    offsets = [printed - index for index, printed, _ in pages if printed is not None]
+    offset = statistics.mode(offsets) if offsets else 1
+    lines = []
+    for index, printed, text in pages:
+        chapter, section = headings(entries, index)
+        number = printed if printed is not None else index + offset
+        lines.append({"page": number, "chapter": chapter, "section": section, "text": text})
     arguments.directory.mkdir(parents=True, exist_ok=True)
     path = arguments.directory / COURSE_SCRIPT_FILE
     content = "".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines)
