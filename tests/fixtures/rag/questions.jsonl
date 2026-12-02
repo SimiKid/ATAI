@@ -56,3 +56,11 @@
 {"question": "What is lost when an algorithm decides who is worthy without anyone bearing responsibility?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 103"], "answer_has": ["political responsibility"]}
 {"question": "What is the false realism about war?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 205"], "answer_has": ["inevitable part of human nature"]}
 {"question": "What should every technical or economic decision include?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 240"], "answer_has": ["spiritual discernment"]}
+{"question": "What is demographic parity?", "origin": "team", "source": "Course script", "places": ["Fairness in AI, p. 385", "Fairness in AI, p. 387"], "answer_has": ["group"]}
+{"question": "What is the trolley problem?", "origin": "team", "source": "Course script", "places": ["Ethics in AI, p. 354", "Ethics in AI, p. 366"], "answer_has": ["trolley"]}
+{"question": "What does explainable AI mean?", "origin": "team", "source": "Course script", "places": ["Explainable AI, p. 389", "Explainable AI, p. 390"], "answer_has": ["understandable"]}
+{"question": "What is the alignment problem in AI safety?", "origin": "team", "source": "Course script", "places": ["AI Safety, p. 406"], "answer_has": ["goal"]}
+{"question": "Which legal framework for algorithmic systems is proposed for Switzerland?", "origin": "team", "source": "Course script", "places": ["Legal Considerations of AI, p. 369", "Proposed Legal Framework for Switzerland, p. 372"], "answer_has": ["Thouvenin"]}
+{"question": "What is artificial general intelligence?", "origin": "team", "source": "Course script", "places": ["What is Artificial General Intelligence?, p. 401"], "answer_has": ["any intellectual task"]}
+{"question": "What does equalized odds require?", "origin": "team", "source": "Course script", "places": ["Fairness in AI, p. 385"], "answer_has": ["true positives", "false positives"]}
+{"question": "What is AIXI?", "origin": "team", "source": "Course script", "places": ["AIXI, p. 404", "AIXI, p. 405"], "answer_has": ["reinforcement learning"]}
