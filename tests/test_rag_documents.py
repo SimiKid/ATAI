@@ -1,6 +1,16 @@
 """Tests for cutting the RAG documents into passages that can be cited."""
 
-from atai_agent.rag.documents import MAX_WORDS, Source, parse_ai_act, parse_encyclical
+import json
+
+from atai_agent.rag.documents import (
+    MAX_WORDS,
+    WINDOW_WORDS,
+    Source,
+    load_passages,
+    parse_ai_act,
+    parse_course_script,
+    parse_encyclical,
+)
 
 
 def cell(number: str, text: str) -> str:
@@ -139,3 +149,44 @@ def test_the_numbered_paragraphs_of_the_encyclical():
     assert second.heading == "Remaining human"
     assert second.text.endswith("7. Out of order, so part of paragraph 2.")
     assert "footnote" not in second.text
+
+
+def page(number: int, section: str, text: str) -> str:
+    chapter = "Ethical AI and Legal Considerations"
+    return json.dumps({"page": number, "chapter": chapter, "section": section, "text": text})
+
+
+def test_the_pages_of_the_course_script_by_section():
+    lines = "\n".join(
+        [
+            page(365, "Ethics in AI", "Ethics asks which rules\npeople consider good."),
+            page(366, "Ethics in AI", "It differs between cultures."),
+            page(379, "Legal Considerations of AI", "The law binds everyone."),
+        ]
+    )
+    ethics, law = parse_course_script(lines)
+    assert ethics.source is Source.SCRIPT
+    assert ethics.citation == "Course script, Ethics in AI, p. 365"
+    assert ethics.heading == "Ethical AI and Legal Considerations: Ethics in AI"
+    # The text runs over the page break.
+    assert (
+        ethics.text == "Ethics asks which rules people consider good. It differs between cultures."
+    )
+    assert law.citation == "Course script, Legal Considerations of AI, p. 379"
+
+
+def test_a_long_section_of_the_script_is_cited_by_the_page_a_window_starts_on():
+    words = " ".join(f"w{number}" for number in range(WINDOW_WORDS))
+    lines = "\n".join(page(number, "Fairness in AI", words) for number in (385, 386))
+    passages = parse_course_script(lines)
+    assert len(passages) > 2
+    assert all(len(passage.text.split()) <= WINDOW_WORDS for passage in passages)
+    assert passages[0].place == "Fairness in AI, p. 385"
+    assert passages[-1].place == "Fairness in AI, p. 386"
+
+
+def test_the_course_script_is_optional(tmp_path, caplog):
+    with caplog.at_level("ERROR"):
+        assert load_passages(tmp_path) == []
+    assert "course_script.jsonl" not in caplog.text
+    assert "ai_act.html" in caplog.text
