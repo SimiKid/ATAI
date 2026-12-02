@@ -1,0 +1,62 @@
+"""Loads the models of the RAG stage after the bot has started."""
+
+import logging
+import threading
+import time
+
+from atai_agent import config
+
+logger = logging.getLogger(__name__)
+
+
+def load_rag_models(handler, after: threading.Event | None = None) -> threading.Thread:
+    """
+    Give ``handler`` (handlers/rag.py) its models from a background thread.
+
+    Until they have loaded, the passages are found by their words alone and quoted. The
+    thread first waits for ``after``, the loading of the chat model: two loads at once
+    are slower than one after the other. Every failure is logged and leaves the handler
+    as it is; the bot keeps answering.
+    """
+
+    def load() -> None:
+        if after is not None:
+            after.wait()
+        started = time.perf_counter()
+        try:
+            if config.RAG_MODELS_ENABLED:
+                # Imported here so that torch is only loaded when the models are used.
+                from atai_agent.rag.encoders import Embedder, Reranker
+
+                handler.use_retrieval_models(
+                    Embedder.load(
+                        config.RAG_EMBEDDING_MODEL, config.LLM_DEVICE, config.LLM_CACHE_DIR
+                    ),
+                    Reranker.load(
+                        config.RAG_RERANKER_MODEL, config.LLM_DEVICE, config.LLM_CACHE_DIR
+                    ),
+                )
+                logger.info(
+                    "Retrieval models in use %.1fs after their load began",
+                    time.perf_counter() - started,
+                )
+        except Exception:
+            logger.warning("Could not load the retrieval models.", exc_info=True)
+        try:
+            if config.LLM_ENABLED and config.RAG_LLM_MODEL:
+                from atai_agent.llm import open_model
+
+                model = open_model(
+                    config.RAG_LLM_MODEL,
+                    config.LLM_DEVICE,
+                    config.LLM_DTYPE,
+                    config.LLM_TIMEOUT_SECONDS,
+                )
+                handler.use_language_model(model, own=True)
+                logger.info("RAG answers written by %s", config.RAG_LLM_MODEL)
+        except Exception:
+            logger.warning("Could not load the chat model of the RAG answers.", exc_info=True)
+
+    thread = threading.Thread(target=load, name="rag_loader", daemon=True)
+    thread.start()
+    return thread
