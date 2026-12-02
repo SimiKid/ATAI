@@ -72,7 +72,10 @@ _SYNONYMS = {
     "banned": ("prohibit",),
     "ban": ("prohibit",),
     "allowed": ("prohibit", "permit"),
-    "pope": ("i",),
+    # "From which date does the AI Act apply?": Article 113, "Entry into force and application".
+    "apply": ("application", "force"),
+    "applies": ("application", "force"),
+    "applicable": ("application", "force"),
 }
 
 
