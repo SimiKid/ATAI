@@ -132,9 +132,11 @@ class RagAnswerer:
         self.retriever = retriever
         self.model = model
 
-    def answer(self, question: str) -> RagAnswer:
+    def answer(self, question: str, each: dict[Source, list[Found]] | None = None) -> RagAnswer:
+        """The answer to a question; ``each`` are its passages when already searched."""
         started = time.perf_counter()
-        each = self.retriever.search_each(question, PASSAGES_FOUND)
+        if each is None:
+            each = self.retriever.search_each(question, PASSAGES_FOUND)
         searched = time.perf_counter() - started
         each = {source: for_prompt(found) for source, found in each.items()}
         answer = None
