@@ -90,7 +90,9 @@ def main() -> None:
         logger.info("%s %.1fs after the start", outcome, elapsed(started))
         attached = attach_when_loaded(router, load_language_model_in_background(), started)
         if router.rag is not None:
-            load_rag_models(router.rag, after=attached)
+            load_rag_models(
+                router.rag, after=attached, share_chat_model=router.use_small_talk_model
+            )
 
     Bot(router, on_first_login=load_model).run()
 

@@ -3,20 +3,27 @@
 import logging
 import threading
 import time
+from collections.abc import Callable
+from typing import Any
 
 from atai_agent import config
 
 logger = logging.getLogger(__name__)
 
 
-def load_rag_models(handler, after: threading.Event | None = None) -> threading.Thread:
+def load_rag_models(
+    handler,
+    after: threading.Event | None = None,
+    share_chat_model: Callable[[Any], None] | None = None,
+) -> threading.Thread:
     """
     Give ``handler`` (handlers/rag.py) its models from a background thread.
 
     Until they have loaded, the passages are found by their words alone and quoted. The
     thread first waits for ``after``, the loading of the chat model: two loads at once
-    are slower than one after the other. Every failure is logged and leaves the handler
-    as it is; the bot keeps answering.
+    are slower than one after the other. The chat model of the RAG answers is also
+    handed to ``share_chat_model``, for the small talk. Every failure is logged and
+    leaves the handler as it is; the bot keeps answering.
     """
 
     def load() -> None:
@@ -54,6 +61,8 @@ def load_rag_models(handler, after: threading.Event | None = None) -> threading.
                 )
                 handler.use_language_model(model, own=True)
                 logger.info("RAG answers written by %s", config.RAG_LLM_MODEL)
+                if share_chat_model is not None:
+                    share_chat_model(model)
         except Exception:
             logger.warning("Could not load the chat model of the RAG answers.", exc_info=True)
 
