@@ -22,8 +22,9 @@ from dataclasses import dataclass
 
 from atai_agent import config
 from atai_agent.llm import LanguageModel
-from atai_agent.rag.answerer import RagAnswerer
+from atai_agent.rag.answerer import QUOTED_RELEVANCE, RagAnswer, RagAnswerer
 from atai_agent.rag.documents import Source, load_passages
+from atai_agent.rag.followup import Asked, looks_like_follow_up, neighbours, standalone
 from atai_agent.rag.retriever import Found, Retriever
 
 logger = logging.getLogger(__name__)
@@ -58,11 +59,14 @@ class Routed:
     """A message taken for the documents, with the passages already found for it."""
 
     each: dict[Source, list[Found]]
-    # "words" or "relevance", for the log.
+    # "words", "relevance" or "follow-up", for the log.
     sign: str
     # True when the best passage is relevant enough by itself: the documents talk
     # about what the message asks.
     in_the_documents: bool = False
+    # The question the passages were found for: the message, or the follow-up rewritten
+    # to stand alone.
+    question: str = ""
 
 
 class RagHandler:
@@ -95,8 +99,13 @@ class RagHandler:
         self.answerer = answerer
         self.has_own_model = own
 
-    def route(self, message: str) -> Routed | None:
-        """The passages for a message that is a question for the documents, else None."""
+    def route(self, message: str, continues: bool = False) -> Routed | None:
+        """
+        The passages for a message that is a question for the documents, else None.
+
+        A question that ``continues`` one the documents were asked needs neither sign:
+        it is for the documents unless it is about films.
+        """
         if len(_WORD.findall(message)) < MIN_WORDS:
             return None
         about_films = _ABOUT_FILMS.search(message) is not None
@@ -105,13 +114,42 @@ class RagHandler:
         best = max((found[0].relevance for found in each.values() if found), default=0.0)
         # Without the reranker the relevance is only a share of words: the words decide.
         by_content = self.retriever.reranker is not None and best >= ROUTE_RELEVANCE
-        if not named and not (by_content and not about_films):
+        if about_films or not (named or by_content or continues):
             return None
-        sign = "words" if named else "relevance"
+        sign = "words" if named else "relevance" if by_content else "follow-up"
         logger.info("Question for the documents by its %s (best passage %.2f)", sign, best)
-        return Routed(each, sign, by_content)
+        return Routed(each, sign, by_content, message)
+
+    def route_follow_up(self, message: str, asked: Asked) -> Routed | None:
+        """
+        The passages for a message that continues the question asked before ("And for
+        SMEs?"), found for the question it becomes when it stands alone; None for a
+        message that asks afresh or about films.
+        """
+        if not looks_like_follow_up(message) or _ABOUT_FILMS.search(message) is not None:
+            return None
+        question = standalone(asked.question, message, self.answerer.model)
+        routed = self.route(question, continues=True)
+        if routed is None:
+            return None
+        logger.info("Follow-up read as %r", question)
+        near = neighbours(self.retriever.passages, asked, message)
+        if near:
+            # Read first, and relevant enough to be quoted if the model finds no answer:
+            # a paragraph of the article just cited that names what the follow-up adds
+            # is the likeliest place of the answer.
+            found = routed.each[near[0].source]
+            top = max(found[0].relevance if found else 0.0, QUOTED_RELEVANCE)
+            kept = [item for item in found if item.passage not in near]
+            routed.each[near[0].source] = [Found(passage, top) for passage in near] + kept
+        return routed
+
+    def reply(self, message: str, routed: Routed | None = None) -> RagAnswer:
+        """The answer to a message, or to the question it was routed as, with its passage."""
+        if routed is None:
+            return self.answerer.answer(message)
+        return self.answerer.answer(routed.question or message, routed.each)
 
     def answer(self, message: str, routed: Routed | None = None) -> str:
         """The answer with its source on a second line."""
-        each = routed.each if routed is not None else None
-        return self.answerer.answer(message, each).reply
+        return self.reply(message, routed).reply
