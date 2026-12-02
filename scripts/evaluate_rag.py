@@ -118,6 +118,8 @@ def main() -> None:
     print("\nRelevance of the best passage of each document, by the document that answers:")
     for source in Source:
         rows = [relevance for question, relevance in best if question["source"] == source.value]
+        if not rows:
+            continue
         for other in Source:
             values = sorted(row[other.value] for row in rows)
             print(
