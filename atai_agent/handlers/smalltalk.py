@@ -19,7 +19,7 @@ from atai_agent.handlers.phrasing import choose, example_question
 
 _GREETING = r"(?:hi|hello|hey|hiya|howdy|greetings|yo|good (?:morning|afternoon|evening|day))"
 _WELLBEING = (
-    r"(?:how are you(?: doing)?(?: today)?|how is it going|how s it going|what s up"
+    r"(?:how are (?:you|u|ya)(?: doing)?(?: today)?|how is it going|how s it going|what s up"
     r"|(?:and|what about|how about) you)"
 )
 # The user offering help to the bot: "What can I do for you?", "Can I help you?"
