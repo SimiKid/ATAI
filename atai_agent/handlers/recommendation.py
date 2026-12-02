@@ -59,12 +59,21 @@ class RecommendationHandler:
     def _starts_over(self, message: str, state) -> bool:
         """
         Whether a request in a dialogue in progress asks for something new: it names
-        films, or it names a genre or a person after recommendations were given ("now
-        can you recommend me a horror movie?"). "Can you recommend some from the 80s?"
-        goes on with the dialogue.
+        films, a genre or a person ("now can you recommend me a horror movie?"). What the
+        dialogue had settled before is then forgotten. "Can you recommend some from the
+        80s?" goes on with the dialogue.
         """
         preferences = self.dialogue.reader.read(message)
-        return bool(preferences.liked or (preferences.wanted and state.recommended))
+        return bool(preferences.liked or preferences.wanted)
+
+    def takes(self, message: str, conversation: Conversation | None) -> bool:
+        """
+        Whether a message that also reads as small talk ("yes", "ok", "no thanks") answers
+        the dialogue in progress, and is therefore not small talk (Router).
+        """
+        if self.dialogue is None or conversation is None or conversation.recommendation is None:
+            return False
+        return self.dialogue.takes(message, conversation.recommendation)
 
     def reply(self, message: str, conversation: Conversation | None) -> str | None:
         if self.dialogue is None:

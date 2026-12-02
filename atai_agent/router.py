@@ -238,6 +238,9 @@ class Router:
             return f"{SAFE_TAGS} {self.sparql.answer(message)}"
         message = one_line(message)
         small_talk = small_talk_reply(message)
+        if small_talk is not None and self.recommender.takes(message, conversation):
+            # "yes" to the question of a recommendation dialogue is an answer.
+            small_talk = None
         if small_talk is not None:
             # The rules only accept a message that is nothing but small talk ("Hi!",
             # "Thanks a lot"), so it needs no guardrail: it is answered at once.

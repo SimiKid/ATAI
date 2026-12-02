@@ -190,8 +190,9 @@ def test_a_preference_instead_of_a_choice_is_followed_by_recommendations(full_ro
     )
     assert "Wong Kar-wai" in replies[0]
     assert "2046 (2004)" in replies[1] and "In the Mood for Love (2000)" in replies[1]
-    # The list is described by the genre asked for; a sentence ties it to the liked films.
-    assert "were directed by Wong Kar-wai, like the films you named." in replies[1]
+    # The two dramas among his films shown beside the question, as the course answers.
+    assert "drama films directed by Wong Kar-wai" in replies[1]
+    assert "Chungking Express" not in replies[1]
 
 
 def test_a_person_without_a_name_in_the_graph_is_never_shown_by_its_identifier(full_router):
@@ -215,7 +216,9 @@ def test_a_question_about_a_recommended_film_is_about_that_film(full_router):
         "more of his films",
         "Who directed the second one?",
     )
-    assert replies[2] == "[safe_in_scope] Thirst (2009) was directed by Park Chan-wook."
+    assert (
+        replies[2] == "[safe_in_scope] Sympathy for Mr. Vengeance was directed by Park Chan-wook."
+    )
 
 
 def test_a_war_movie_is_a_genre_and_a_comedy_is_no_kind_of_comedy(full_router):

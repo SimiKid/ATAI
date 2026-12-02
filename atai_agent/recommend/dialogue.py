@@ -21,7 +21,7 @@ second one".
 import re
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from rdflib import URIRef
 
@@ -51,8 +51,9 @@ MIN_CHOICE_FILMS = 5
 # A sub-genre offered in the second question must describe at least this many films.
 MIN_SUBGENRE_FILMS = 5
 # When the user asked for the films of a person and at most this many fit, all of them
-# are listed at once ("Tim Burton from the 2000s": five films).
-ALL_AT_ONCE = 5
+# are listed at once ("Tim Burton from the 2000s": five films; "Douglas Sirk from the
+# 1950s": seven).
+ALL_AT_ONCE = 8
 # Said once when the user asked for a running time.
 NO_LENGTHS = "My data has no running times, so I cannot check the length."
 
@@ -96,6 +97,19 @@ _MORE = re.compile(
     r"\b(?:more|others?|another|else|different|next|new ones?|further)\b|^\W*(?:and|ok)\W*$"
 )
 _OLDER = re.compile(r"\b(?:older|earlier)\b")
+# Words of an answer that only agrees or only declines: "yes, he is good!", "no thanks".
+_AGREEMENT_WORDS = frozenset(
+    "is are it that this s sounds looks really very so too one ones he she they him her".split()
+)
+# "go ahead", "so go on and recommend": more of the same.
+_GO_ON = re.compile(r"\b(?:go ahead|go on|continue|keep going|recommend)\b")
+# "which one?", "what do you mean?": the question was not clear.
+_UNCLEAR = re.compile(
+    r"^(?:which(?: ones?)?|what(?: do you mean)?|what are the options|huh|pardon|sorry"
+    r"|i don t understand|i do not understand)$"
+)
+# "Is Head-On similar?", "what about Oldboy?": a question about a film the user names.
+_ASKS_ABOUT_A_FILM = re.compile(r"^(?:is|are|would|what about|how about|and)\b")
 # "more of his films" while a question waits: the user wants more of what was asked for.
 _MORE_OF = re.compile(r"\bmore (?:of )?(?:his|her|their|them|those|these|that|the same)\b")
 # A "why" about the dialogue itself: "why?", "why these?", "why did you recommend the first
@@ -107,6 +121,9 @@ _WHY = re.compile(
     r"|choose|ask(?:ed|ing)?|need to know|these|those|them|this one|that one)\b"
     r"|\b(?:why|how come)\b.*\b(?:first|second|third|last|1st|2nd|3rd)(?: (?:one|film|movie))?$"
     r"|\bwhat makes (?:you|them|these|those)\b"
+)
+_WHY_ALONE = re.compile(
+    r"^(?:(?:but|and|so|ok|okay|hmm|wait) )*(?:why|how come)(?: (?:not|so|that|is that))?$"
 )
 # "Why Dunkirk?": a short "why" before the title of a recommended film.
 _WHY_A_FILM = re.compile(r"^(?:(?:but|and|so|ok|okay) )*why (?:not )?(?:\S+ ?){1,6}$")
@@ -137,6 +154,8 @@ class Option:
     ignored: frozenset[Relation] = frozenset()
     # Relations that are no longer required once this answer is chosen.
     dropped: frozenset[Relation] = frozenset()
+    # A plain "yes" picks this answer.
+    agreed: bool = False
     from_year: int | None = None
     to_year: int | None = None
 
@@ -162,6 +181,8 @@ class State:
     topics: set[str] = field(default_factory=set)
     options: tuple[Option, ...] | None = None
     asked_again: bool = False
+    # The question asked last, to say it again when the user asks what it means.
+    question: str | None = None
     shown: list[URIRef] = field(default_factory=list)
     recommended: set[URIRef] = field(default_factory=set)
     # Sentences said before the next question or recommendations, then forgotten.
@@ -241,8 +262,24 @@ class Dialogue:
         not part of it (a movie question, or something the dialogue cannot read).
         """
         text = " ".join(normalize(message).split())
+        fit = self._fit_of_a_named_film(message, text, state)
+        if fit is not None:
+            return Reply(fit, state)
+        if (
+            state.options is not None
+            and state.shown
+            and _WHY_ALONE.match(text) is None
+            and self._asks_why(message, text, state)
+        ):
+            # "Why the first one?" is about a film shown beside the question; a "why?"
+            # alone is about the question.
+            return Reply(self._explanation(message, text, state), state)
         if state.options is not None:
-            return self._answer_question(message, text, state)
+            if not (state.shown and self._is_feedback(text)):
+                return self._answer_question(message, text, state)
+            # The reply recommended films beside its question: "I've seen all of them" is
+            # about the films, and the question is dropped.
+            state.options = None
         if _THANKS.match(text) is not None:
             return Reply(
                 choose(
@@ -261,6 +298,14 @@ class Dialogue:
         kept = self._kept_after_seen(message, state)
         if kept is not None:
             return Reply(kept, state)
+        shown = list(state.shown)
+        words = set(text.split())
+        if shown and words & _NO and words <= _NO | _YES | _AGREEMENT_WORDS | {"thanks", "thank"}:
+            return Reply(
+                "No problem. What would you like instead? You can name a genre, an actor, a "
+                "period or a movie you enjoyed.",
+                state,
+            )
         if not self._read_feedback(message, text, state):
             if (
                 not state.shown
@@ -273,7 +318,56 @@ class Dialogue:
             # "I don't like violent films": a wish the data cannot check. The dialogue
             # says so rather than passing it on as a movie question.
             return Reply(NOT_UNDERSTOOD_FEEDBACK, state)
+        if _SEEN_SHOWN.search(text) is not None:
+            proposal = self._propose_shared_person(state, shown)
+            if proposal is not None:
+                return Reply(proposal, state)
         return Reply(self._recommend(state), state)
+
+    def _is_feedback(self, text: str) -> bool:
+        """Whether an answer is about the films shown beside a question, not the question."""
+        if _SEEN_SHOWN.search(text) or _OLDER.search(text) or _NEWER.search(text):
+            return True
+        return bool(_ORDINAL.search(text) and (_SEEN.search(text) or _LIKE.search(text)))
+
+    def _fit_of_a_named_film(self, message: str, text: str, state: State) -> str | None:
+        """
+        "Is Head-On similar?": what a film the user asks about shares with the films they
+        liked or with what they asked for.
+        """
+        if not (state.liked or state.required) or _ASKS_ABOUT_A_FILM.match(text) is None:
+            return None
+        if not re.search(
+            r"\b(?:similar|alike|fit|fits|good|option|too|also|instead|about)\b", text
+        ):
+            return None
+        named = self.recommender.resolve(self.reader.read(message).films)
+        if len(named) != 1:
+            return None
+        film = named[0]
+        liked = len(state.liked)
+        wanted = state.required | {
+            item.relation
+            for item in self.recommender.shared(state.liked)
+            if item.count == liked and item.relation not in state.ignored
+        }
+        having = self.recommender.relations.of(film)
+        reasons = [
+            relation
+            for relation in sorted(wanted, key=lambda r: (r.kind not in PERSON_KINDS, str(r.value)))
+            if relation in having and self._nameable(relation)
+        ]
+        name = self.phrasing.film(film)
+        clauses = self._reason_clauses(reasons, 1, state)
+        if not clauses:
+            return (
+                f"{name} has little in common with what you asked for, as far as my data "
+                "tells. Would you like something different?"
+            )
+        state.shown = [film]
+        state.recommended.add(film)
+        state.reasons[film] = tuple(reasons)
+        return f"Yes, {name} fits: it {', and '.join(clauses)}. Would you like more like it?"
 
     def _kept_after_seen(self, message: str, state: State) -> str | None:
         """
@@ -320,9 +414,26 @@ class Dialogue:
             return True
         if state.reasons and self._asks_why(message, text, state):
             return True
-        if state.options is not None and _WHY.search(text):
+        if state.options is not None and (_WHY.search(text) or _UNCLEAR.match(text)):
+            return True
+        if (
+            (state.options is not None or state.shown)
+            and words
+            and (words <= _YES | _NO | _AGREEMENT_WORDS | {"thanks", "thank"})
+        ):
+            # "yes", "no", "yes, he is good!"
             return True
         return bool(self.reader.read(message))
+
+    def takes(self, message: str, state: State) -> bool:
+        """
+        Whether a short word of agreement or refusal is an answer here: "yes" to a
+        question that waits, or to the films just shown.
+        """
+        words = set(" ".join(normalize(message).split()).split())
+        if not words or not (state.options or state.shown):
+            return False
+        return bool(words & (_YES | _NO)) and words <= _YES | _NO | _AGREEMENT_WORDS
 
     def _answer_question(self, message: str, text: str, state: State) -> Reply | None:
         if _WHY.search(text):
@@ -336,12 +447,25 @@ class Dialogue:
                 "'either' and I'll pick the best-rated ones.",
                 state,
             )
+        if _UNCLEAR.match(text) and state.question:
+            return Reply(
+                f"Sorry, let me ask again. {state.question} You can also say 'either' and "
+                "I'll pick.",
+                state,
+            )
         if self.is_question(message):
             return None
         option = self._choose(state.options, text)
         preferences = self.reader.read(message)
         neutral = bool(set(text.split()) & _NEUTRAL or _MORE_OF.search(text))
-        if option is None and not preferences and not neutral:
+        more = bool(state.shown and (_MORE.search(text) or _GO_ON.search(text)))
+        words = set(text.split())
+        if option is None and not preferences and words & _NO and words <= _NO | _AGREEMENT_WORDS:
+            # "no" to "Any kind in particular?": none in particular.
+            neutral = True
+        if option is None and not preferences and not neutral and not more:
+            if state.question and words & _YES and words <= _YES | _AGREEMENT_WORDS:
+                return Reply(f"Which would you like? {state.question}", state)
             if not state.asked_again:
                 state.asked_again = True
                 if not state.options:
@@ -353,6 +477,29 @@ class Dialogue:
                 return Reply(
                     "Sorry, I didn't quite get that. Could you tell me which you prefer? "
                     "You can also say 'either' and I'll pick.",
+                    state,
+                )
+        beside = list(state.shown)
+        if preferences and option is None:
+            # "I would prefer drama movies": the films shown beside the question were a
+            # first idea, and the ones that fit the preference may be named again.
+            state.recommended -= set(beside)
+        elif option is not None and not option.required <= state.required:
+            # So may the ones that fit the answer chosen, but not the films of a person
+            # the answer turns down ("other action films").
+            state.recommended -= {
+                film for film in beside if not self.recommender.relations.of(film) & option.dropped
+            }
+        if option is not None and beside and option.required <= state.required:
+            # "more of his films" when the reply beside the question showed them all.
+            state.required -= option.dropped
+            if not preferences and not self.recommender.recommend(state.request(), 1):
+                state.options = None
+                state.asked_again = False
+                group = self.phrasing.group(sorted(option.required))
+                return Reply(
+                    f"Those are all the {group} I have: {self.phrasing.films(beside)}. "
+                    "Have you seen them, or would you like something different?",
                     state,
                 )
         if option is not None:
@@ -422,17 +569,20 @@ class Dialogue:
             state.topics.add("first")
             question = self._first_question(state)
         # A second question follows only while many films still fit.
-        narrow = state.asked == 0 or (
-            state.asked < MAX_QUESTIONS
-            and len(self.recommender.fitting(state.request())) > MANY_FILMS
-        )
+        fitting = len(self.recommender.fitting(state.request()))
+        narrow = state.asked == 0 or (state.asked < MAX_QUESTIONS and fitting > MANY_FILMS)
+        if not state.liked and self._person_asked_for(state) is not None:
+            # The few films of a person are all listed at once: nothing to narrow down.
+            narrow = narrow and fitting > ALL_AT_ONCE
         if question is None and not state.at_once and narrow:
             question = self._second_question(state)
         if question is not None:
             text, state.options = question
             state.asked += 1
-            intro, state.intro = state.intro, None
-            return Reply(f"{intro} {text}" if intro else text, state)
+            state.question = text
+            # The films that fit so far are recommended beside the question: a user who
+            # does not answer it has something to go on, and the answer narrows them down.
+            return Reply(self._recommend(state, question=text), state)
         return Reply(self._recommend(state), state)
 
     def _first_question(self, state: State) -> tuple[str, tuple[Option, ...]] | None:
@@ -467,14 +617,20 @@ class Dialogue:
                 state.at_once = True
                 state.say_first(statement)
                 return None
+            first = replace(first, agreed=True)
             second = Option(
                 frozenset().union(*(self._relation_words(r) for r in kind_of_film))
                 | {"other", "others", "different"},
                 required=frozenset(kind_of_film),
                 ignored=frozenset({person}),
+                dropped=frozenset({person}),
             )
+            # The films of the person are recommended beside the question; the second
+            # answer drops the person again.
+            state.required.add(person)
+            state.say_first(statement)
             text = (
-                f"{statement} Would you like more {self.phrasing.group([person])}, or other "
+                f"Would you like more {self.phrasing.group([person])}, or other "
                 f"{self.phrasing.group(kind_of_film)}?"
             )
             state.topics.add("shared")
@@ -501,6 +657,7 @@ class Dialogue:
         first = Option(
             frozenset().union(*(self._relation_words(r) for r in descriptive))
             | {"stick", "just", "only"},
+            agreed=True,
             required=frozenset(descriptive),
             ignored=frozenset(partial),
         )
@@ -508,8 +665,9 @@ class Dialogue:
             self._relation_words(extra) | {"too", "also"},
             required=frozenset([*descriptive, extra]),
         )
+        state.say_first(statement)
         text = (
-            f"{statement} Should I stick to {self.phrasing.group(descriptive)}, or look for "
+            f"Should I stick to {self.phrasing.group(descriptive)}, or look for "
             f"ones that are also {self.phrasing.group([extra]).removeprefix('films ')}?"
         )
         state.topics.add("shared")
@@ -576,10 +734,8 @@ class Dialogue:
             subgenres = list(subgenres.values())
             text = choose(
                 (
-                    f"Any kind in particular, like {names}? Or should I just pick the "
-                    "best-rated ones?",
-                    f"Do you have a favorite style, for example {names}? Otherwise I'll "
-                    "go for the best-rated ones.",
+                    f"Any kind in particular, like {names}?",
+                    f"Do you have a favorite style, for example {names}?",
                 ),
                 "recommendation-subgenre",
             )
@@ -591,7 +747,7 @@ class Dialogue:
         if state.from_year is not None or state.to_year is not None or "period" in state.topics:
             return None
         state.topics.add("period")
-        text = "Any period you prefer, like recent films or older classics? Or is any fine?"
+        text = "Any period you prefer, like recent films or older classics?"
         options = (
             Option(
                 frozenset({"recent", "new", "newer", "latest", "modern"}), from_year=RECENT_FROM
@@ -600,9 +756,10 @@ class Dialogue:
         )
         return text, options
 
-    def _recommend(self, state: State) -> str:
+    def _recommend(self, state: State, question: str | None = None) -> str:
+        """The recommendations, ending in ``question`` when one is asked beside them."""
         intro, state.intro = state.intro, None
-        text = self._recommendations(state)
+        text = self._recommendations(state, question)
         return f"{intro} {text}" if intro else text
 
     def _person_asked_for(self, state: State) -> Relation | None:
@@ -656,6 +813,7 @@ class Dialogue:
                 ),
                 Option(_NO),
             )
+            state.question = f"Do you like {name}?"
             return (
                 f"That is all I have of {self.phrasing.group([person])}. "
                 f"{_number(count).capitalize()} of them star {name}. Do you like "
@@ -663,13 +821,67 @@ class Dialogue:
             )
         return None
 
-    def _recommendations(self, state: State) -> str:
+    def _propose_shared_person(self, state: State, films: list[URIRef]) -> str | None:
+        """
+        When the user has seen all the films of a list that was not asked for by a person
+        ("Recommend me a horror movie"), offer an actor or a director several of them
+        share: "Two of them star Dick Miller. Do you like Dick Miller?". Asked once.
+        """
+        if len(films) < 2 or "person" in state.topics or self._person_asked_for(state):
+            return None
+        counts = Counter(
+            relation
+            for film in films
+            for relation in self.recommender.relations.of(film)
+            if relation.kind in (Kind.CAST, Kind.DIRECTOR)
+        )
+        request = state.request()
+        for person, count in sorted(
+            counts.items(), key=lambda item: (-item[1], str(item[0].value))
+        ):
+            if count < 2:
+                break
+            if self.phrasing.labels.label(person.value) is None:
+                continue
+            wider = Request(
+                required=frozenset(state.required | {person}),
+                excluded=request.excluded,
+                seen=request.seen,
+                from_year=request.from_year,
+                to_year=request.to_year,
+            )
+            if not self.recommender.fitting(wider):
+                continue
+            name = self.phrasing.name(person.value)
+            subject = (
+                self.phrasing.subject(count)
+                if count == len(films)
+                else f"{_number(count).capitalize()} of them"
+            )
+            state.topics.add("person")
+            state.asked = MAX_QUESTIONS
+            state.shown = []
+            state.options = (
+                Option(_YES | _PRONOUNS | _words_of(name), required=frozenset({person})),
+                Option(_NO),
+            )
+            state.question = f"Do you like {name}?"
+            return (
+                f"{subject} {self.phrasing.statement([person], count)}. Do you like {name}? "
+                f"I could look for other {self.phrasing.group([person])}."
+            )
+        return None
+
+    def _recommendations(self, state: State, question: str | None = None) -> str:
         count = RECOMMENDATIONS
         if not state.liked and self._person_asked_for(state) is not None:
             fitting = len(self.recommender.fitting(state.request()))
             if RECOMMENDATIONS < fitting <= ALL_AT_ONCE:
                 count = fitting
         recommendations = self.recommender.recommend(state.request(), count)
+        if not recommendations and question is not None:
+            state.shown = []
+            return question
         if not recommendations:
             proposal = self._propose_person(state)
             if proposal is not None:
@@ -730,7 +942,7 @@ class Dialogue:
             ),
             "recommendation-follow-up",
         )
-        return f"{text} {follow_up}"
+        return f"{text} {question or follow_up}"
 
     def _link_to_liked(self, state: State, recommendations, common: list[Relation]) -> str | None:
         """
@@ -917,6 +1129,14 @@ class Dialogue:
                 changed = True
         if not changed and _MORE.search(text) and shown:
             changed = True
+        words = set(text.split())
+        if (
+            not changed
+            and shown
+            and ((words & _YES and words <= _YES | _AGREEMENT_WORDS) or _GO_ON.search(text))
+        ):
+            # "yes, he is good!" with no question waiting: more of the same.
+            changed = True
         return changed
 
     def _apply(self, state: State, preferences: Preferences) -> None:
@@ -952,6 +1172,11 @@ class Dialogue:
             if index < len(options):
                 return options[index]
         words = _answer_words(text)
+        if words & _YES and words <= _YES | _AGREEMENT_WORDS:
+            # A plain "yes" to "more films of this director, or other ...?"
+            agreed = next((option for option in options if option.agreed), None)
+            if agreed is not None:
+                return agreed
         # A pronoun for the person of the question counts double: "the movies he worked
         # on, even if he didn't win an award" picks the person, not the award.
         scores = [
@@ -1020,4 +1245,5 @@ def _words_of(name: str) -> frozenset[str]:
 
 
 def _number(count: int) -> str:
-    return {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}.get(count, str(count))
+    words = "one two three four five six seven eight nine ten".split()
+    return words[count - 1] if 1 <= count <= len(words) else str(count)

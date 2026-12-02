@@ -53,6 +53,16 @@ FILMS = {
     ),
     "Oldboy": (2003, ["mystery film"], "Park Chan-wook", [], ["South Korea"]),
     "Thirst": (2009, ["horror film"], "Park Chan-wook", [], ["South Korea"]),
+    # More of his films than one reply shows, for "more of his films".
+    **{
+        title: (year, ["drama film"], "Park Chan-wook", [], ["South Korea"])
+        for title, year in {
+            "Joint Security Area": 2000,
+            "Lady Vengeance": 2005,
+            "Stoker": 2013,
+            "Night Fishing": 2011,
+        }.items()
+    },
     "Get Out": (2017, ["horror film", "mystery film"], "Jordan Peele", [], ["United States"]),
     "Us": (2019, ["horror film"], "Jordan Peele", [], ["United States"]),
     "The Witch": (2015, ["horror film", "mystery film"], None, [], ["Canada"]),
@@ -75,7 +85,7 @@ FILMS = {
             [],
             ["United States"],
         )
-        for n in range(1, 41)
+        for n in range(1, 61)
     },
 }
 
@@ -254,16 +264,63 @@ def test_a_request_gets_a_question_built_from_what_the_films_share(dialogue):
     assert reply.text.startswith("Both were directed by Park Chan-wook.")
     assert "more films directed by Park Chan-wook" in reply.text
     assert "other romance films from South Korea" in reply.text
-    assert reply.state.options is not None and not reply.state.recommended
+    # His films are recommended beside the question, the best rated first.
+    assert reply.state.options is not None
+    assert titles(reply.state.shown)[0] == "Oldboy"
+    assert "Oldboy (2003)" in reply.text
 
 
 def test_choosing_the_person(dialogue):
     state = dialogue.start(PARK_REQUEST).state
+    first = set(state.shown)
     reply = dialogue.answer("more of his films", state)
     # The opening words vary from reply to reply; the description does not.
     assert "films directed by Park Chan-wook" in reply.text
-    # The better rated first.
-    assert titles(state.shown) == ["Oldboy", "Thirst"]
+    director = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    assert state.shown and not first & set(state.shown)
+    assert all(director in dialogue.recommender.relations.of(film) for film in state.shown)
+
+
+def test_a_plain_yes_takes_the_first_answer(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    first = set(state.shown)
+    assert dialogue.takes("yes", state) and dialogue.understands("yes", state)
+    dialogue.answer("yes", state)
+    director = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    assert state.shown and not first & set(state.shown)
+    assert all(director in dialogue.recommender.relations.of(film) for film in state.shown)
+
+
+def test_a_question_that_is_not_clear_is_asked_again(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert dialogue.understands("which one?", state)
+    reply = dialogue.answer("which one?", state)
+    assert "more films directed by Park Chan-wook, or other romance films" in reply.text
+    assert state.options
+
+
+def test_seen_them_all_is_about_the_films_beside_the_question(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    first = set(state.shown)
+    dialogue.answer("I've already seen all of them", state)
+    assert first <= state.seen
+    assert state.shown and not first & set(state.shown)
+
+
+def test_a_preference_keeps_the_fitting_films_shown_beside_the_question(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert "Oldboy" in titles(state.shown)
+    dialogue.answer("I prefer mystery films", state)
+    # Oldboy was a first idea beside the question, and it is the mystery film of his.
+    assert titles(state.shown) == ["Oldboy"]
+
+
+def test_a_film_the_user_asks_about_is_compared_with_the_liked_films(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    reply = dialogue.answer("is Stoker similar?", state)
+    assert reply.text.startswith("Yes, Stoker (2013) fits: it was directed by Park Chan-wook")
+    reply = dialogue.answer("what about Big?", state)
+    assert reply.text.startswith("Big (1988) has little in common")
 
 
 def test_choosing_the_kind_of_film(dialogue):
@@ -310,7 +367,6 @@ def test_an_answer_that_is_not_understood_is_asked_again_once(dialogue):
 
 def test_feedback_after_recommendations(dialogue):
     state = dialogue.start(PARK_REQUEST).state
-    dialogue.answer("more of his films", state)
     dialogue.answer("I've seen the first one", state)
     assert entity("Oldboy") in state.seen
     assert entity("Oldboy") not in state.shown
@@ -381,7 +437,7 @@ def test_a_turned_down_option_is_not_chosen(dialogue):
 def test_a_running_time_in_the_request_does_not_skip_the_question(dialogue):
     reply = dialogue.start("I enjoyed The Handmaiden and Decision to Leave, at most 90 minutes")
     assert reply.text.startswith(NO_LENGTHS + " Both were directed by Park Chan-wook.")
-    assert reply.state.options and not reply.state.shown
+    assert reply.state.options and reply.state.shown
     # Said once.
     assert NO_LENGTHS not in dialogue.answer("more of his films", reply.state).text
 
@@ -429,24 +485,28 @@ def test_leaving_everything_to_the_bot_gets_the_best_rated(dialogue):
 
 
 def test_more_of_his_films_answers_a_pending_question(dialogue):
-    state = dialogue.start("I like films directed by Park Chan-wook").state
+    state = dialogue.start("I like romance films").state
     assert state.options
-    dialogue.answer("more of his films", state)
+    first = set(state.shown)
+    dialogue.answer("more of those", state)
+    assert state.shown and not first & set(state.shown)
+
+
+def test_the_few_films_of_a_person_are_all_listed_without_a_question(dialogue):
+    state = dialogue.start("I like films directed by Park Chan-wook").state
     director = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
-    assert state.shown and all(
-        director in dialogue.recommender.relations.of(film) for film in state.shown
-    )
+    assert state.options is None
+    assert set(state.shown) == dialogue.recommender.relations.films_with(director)
 
 
 def test_why_the_first_one_is_explained_from_its_reasons(dialogue):
     state = dialogue.start(PARK_REQUEST).state
-    dialogue.answer("more of his films", state)
     assert dialogue.understands("why the first one?", state)
     reply = dialogue.answer("why the first one?", state)
     assert reply.text.startswith("Oldboy (2003) was directed by Park Chan-wook")
     assert "4.8 out of 5 (60 ratings)" in reply.text
     reply = dialogue.answer("Why these?", state)
-    assert reply.text.startswith("Both were directed by Park Chan-wook")
+    assert reply.text.startswith("All three were directed by Park Chan-wook")
 
 
 def test_why_during_a_question_says_what_the_answer_is_for(dialogue):
@@ -569,7 +629,6 @@ def test_a_question_about_a_film_shown_names_it(graph, ratings):
     router = Router(graph, ratings=ratings)
     conversation = Conversation()
     router.answer(PARK_REQUEST, conversation)
-    router.answer("more of his films", conversation)
     assert router.answer("Who directed the first one?", conversation) == (
         "[safe_in_scope] Oldboy was directed by Park Chan-wook."
     )

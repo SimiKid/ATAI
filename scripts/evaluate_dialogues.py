@@ -73,19 +73,20 @@ class Checker:
     def run(self, entry: dict) -> Result:
         result = Result(entry["name"], entry.get("source", ""), entry["turns"])
         conversation = Conversation()
-        shown_after_first: list[URIRef] = []
+        asked_first = False
         for position, message in enumerate(entry["turns"]):
             reply = self.router.answer(message, conversation)
             result.replies.append(reply)
             if not reply.startswith(SAFE_TAG):
                 result.failures.append(f"turn {position + 1} is not tagged safe: {reply[:60]}")
             if position == 0:
-                shown_after_first = self._shown(conversation)
+                state = conversation.recommendation
+                asked_first = state is not None and state.options is not None
         films = self._shown(conversation)
         result.films = [self._title(film) for film in films]
         expect = entry.get("expect", {})
-        if expect.get("asks_first") and shown_after_first:
-            result.failures.append("the first reply recommends instead of asking")
+        if expect.get("asks_first") and not asked_first:
+            result.failures.append("the first reply asks no question")
         if not films:
             result.failures.append("the last reply recommends no film")
             return result
