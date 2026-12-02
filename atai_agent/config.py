@@ -36,9 +36,11 @@ RAG_MODELS_ENABLED = os.environ.get("ATAI_RAG_MODELS", "1").strip().lower() not 
 )
 RAG_EMBEDDING_MODEL = os.environ.get("ATAI_RAG_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
 RAG_RERANKER_MODEL = os.environ.get("ATAI_RAG_RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
-# A chat model of its own for the RAG answers (a preset or a Hugging Face id); empty
-# to use the model of the guardrail.
-RAG_LLM_MODEL = os.environ.get("ATAI_RAG_LLM_MODEL", "")
+# The chat model of the RAG answers (a preset or a Hugging Face id). On the RAG
+# questions the 4B model cites the right place and keeps the figures more often than
+# the 1.5B model of the guardrail, which stays the faster of the two for labelling.
+# Set to an empty value to use the model of the guardrail for both.
+RAG_LLM_MODEL = os.environ.get("ATAI_RAG_LLM_MODEL", "qwen3-4b")
 # The tags a reply starts with: "final" for those of the final evaluation ([FACTUAL],
 # [REC.], [GUARDRAILS], [RAG]), "stage3" for the guardrail labels of evaluation 3,
 # "none" for no tags (evaluation 4).
