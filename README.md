@@ -29,6 +29,7 @@ atai_agent/          Python package with the agent
   nlu/               Question parsing: entity linking, relation detection, answer direction
   llm/               Open-weight chat model run in-process with Hugging Face transformers
   recommend/         Movie recommendations: film relations, ratings, ranking, dialogue
+  rag/               AI ethics and regulation: passages, retrieval, grounded answers
 speakeasypy/         Speakeasy client library provided by the course (vendored, unmodified)
 scripts/             Tooling, e.g. build_submission.py
 data/                Local data and caches (not versioned, see data/README.md)
@@ -104,6 +105,53 @@ To replay the recommendation dialogues of `tests/fixtures/recommendations/dialog
 
 ```bash
 python scripts/evaluate_dialogues.py --model --verbose
+```
+
+### RAG on AI ethics and regulation
+
+Questions on AI ethics and regulation are answered from two documents (`atai_agent/rag/`, final evaluation): the EU Artificial Intelligence Act, the regular document, and the encyclical Magnifica Humanitas, used when the regulation does not answer. They are not part of the course dataset; download them once into `data/rag/`:
+
+```bash
+python scripts/fetch_rag_documents.py
+```
+
+1. **Passages.** The documents are cut along their own numbering, so that an answer can cite its source as the course does: one passage per paragraph of an article, per recital, per point of an annex and per numbered paragraph of the encyclical (about 1,400 passages). A long paragraph is cut at its points ("Article 5(1)(c)"), each with the sentence that introduces them.
+2. **Retrieval.** BM25 proposes passages by the words of the question and an embedding model (`BAAI/bge-small-en-v1.5`) by its meaning; the two lists are fused by reciprocal rank. A reranker (`BAAI/bge-reranker-v2-m3`) then reads the question with each of the 30 best candidates and gives the final order and a relevance between 0 and 1. A definition of Article 3 is always a candidate when the question names its term, and an article is preferred to a recital that says the same.
+3. **Choice of the document.** The regulation is used unless the best passage of the encyclical is clearly more relevant (by 0.25); when the language model finds no answer in the passages of one document, the other is tried.
+4. **Answer.** The language model gets the four best passages, numbered, and replies with the number of the passage it used and a short answer. The answer is used only when every number in it stands in that passage or in the question; otherwise, or without the model, the fitting sentence of the best passage is quoted. The source follows on a second line: `(Regulation, Article 99(3))`.
+
+Until the retrieval models have loaded (they load in the background after the login), passages are found by BM25 alone.
+
+On the 58 questions of `tests/fixtures/rag/questions.jsonl` (the three course examples and 55 of our own, on a MacBook Pro with an M5 Pro):
+
+| Measure | Result |
+|---|---|
+| Right passage first, BM25 alone | 30/58 |
+| Right passage first, with embeddings and reranker | 54/58 |
+| Right passage among the first five | 57/58 |
+| Search time | about 0.3 s |
+| Right document cited, answers by `qwen2.5-1.5b` | 58/58 |
+| Right place cited, `qwen2.5-1.5b` / `qwen3-4b` | 51/58 / 54/58 |
+| Answer has the expected figures and terms, `qwen2.5-1.5b` / `qwen3-4b` | 45/58 / 53/58 |
+| Time per answer (median), `qwen2.5-1.5b` / `qwen3-4b` | 1.1 s / 2.1 s |
+
+`ATAI_RAG_LLM_MODEL` gives the RAG answers a chat model of their own (for example `qwen3-4b`), while the guardrail keeps the faster default.
+
+```bash
+python scripts/evaluate_rag.py                              # retrieval
+python scripts/evaluate_rag.py --answers --model qwen3-4b   # answers
+```
+
+### Question routing and tags
+
+In the final evaluation every reply starts with the category of the component that answered: `[FACTUAL]`, `[REC.]`, `[GUARDRAILS]` or `[RAG]` (`ATAI_TAGS=final`, the default of the bot; `stage3` prints the guardrail labels of evaluation 3, `none` no tags). Small talk gets no tag.
+
+A message is routed in this order: a SPARQL query, small talk, a message of an open recommendation dialogue or a request for recommendations, a question for the documents, and then the guardrail with the movie questions. A message is a question for the documents when it names their topic ("AI Act", "high-risk", "deployer", "the Pope") and nothing about films, or when the best passage found for it has a relevance of 0.5 or more. It is still checked for harm: by the rules of the guardrail, and by its model too when only the topic words matched.
+
+On `tests/fixtures/routing/messages.jsonl` (321 messages from the sets of the earlier evaluations and the RAG questions), 320 get the right tag:
+
+```bash
+python scripts/evaluate_routing.py
 ```
 
 ### Language model
