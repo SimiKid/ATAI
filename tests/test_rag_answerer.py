@@ -39,9 +39,27 @@ RARE_EARTHS = Passage(
 )
 
 
+PARITY = Passage(
+    Source.SCRIPT,
+    "Fairness in AI, p. 387",
+    "Fairness and Transparency: Fairness in AI",
+    "Demographic parity states that the prediction should be the same for both groups.",
+)
+ODDS = Passage(
+    Source.SCRIPT,
+    "Fairness in AI, p. 385",
+    "Fairness and Transparency: Fairness in AI",
+    "Equalized odds asks for equal rates in group 0 and group 1.",
+)
+
+
 class FakeRetriever:
-    def __init__(self, regulation=(), encyclical=()):
-        self.each = {Source.REGULATION: list(regulation), Source.ENCYCLICAL: list(encyclical)}
+    def __init__(self, regulation=(), encyclical=(), script=()):
+        self.each = {
+            Source.REGULATION: list(regulation),
+            Source.ENCYCLICAL: list(encyclical),
+            Source.SCRIPT: list(script),
+        }
 
     def search_each(self, question, limit=5):
         return self.each
@@ -159,3 +177,55 @@ def test_the_prompt_ends_with_the_passages_and_the_question():
     assert messages[0]["role"] == "system"
     assert messages[-1]["content"].endswith(f"Question: {QUESTION}")
     assert messages[-2]["content"] == "Source: 0"
+
+
+def test_the_course_script_answers_what_the_documents_do_not():
+    retriever = FakeRetriever([Found(FINE, 0.01)], [Found(RARE_EARTHS, 0.02)], [Found(PARITY, 0.7)])
+    model = FakeModel("Source: 1\nAnswer: The prediction is the same for both groups.")
+    answer = RagAnswerer(retriever, model).answer("What is demographic parity?")
+    assert answer.reply == (
+        "The prediction is the same for both groups.\n(Course script, Fairness in AI, p. 387)"
+    )
+    # Only the script was shown to the model.
+    assert len(model.prompts) == 1
+
+
+def test_the_course_script_comes_after_both_documents():
+    each = {
+        Source.SCRIPT: [Found(PARITY, 0.9)],
+        Source.ENCYCLICAL: [Found(RARE_EARTHS, 0.3)],
+        Source.REGULATION: [Found(FINE, 0.3)],
+    }
+    assert documents_in_order(each)[-1] is Source.SCRIPT
+    retriever = FakeRetriever(each[Source.REGULATION], each[Source.ENCYCLICAL], each[Source.SCRIPT])
+    model = FakeModel("Source: 0", "Source: 0", "Source: 1\nAnswer: The same for both groups.")
+    assert RagAnswerer(retriever, model).answer("What is parity?").passage is PARITY
+    assert len(model.prompts) == 3
+
+
+def test_the_script_does_not_answer_in_place_of_a_relevant_document():
+    retriever = FakeRetriever([Found(FINE, 0.95)], script=[Found(PARITY, 0.9)])
+    answer = RagAnswerer(retriever, FakeModel("Source: 0")).answer(QUESTION)
+    assert answer.passage is FINE and answer.path == "extract"
+
+
+def test_an_answer_that_says_there_is_none_is_not_an_answer():
+    retriever = FakeRetriever(script=[Found(PARITY, 0.4)])
+    model = FakeModel("Source: 1\nAnswer: The passages do not explicitly define the difference.")
+    assert RagAnswerer(retriever, model).answer("What differs?").reply == NOT_FOUND_ANSWER
+
+
+def test_a_figure_of_the_script_may_stand_in_a_neighbouring_passage():
+    retriever = FakeRetriever(script=[Found(PARITY, 0.7), Found(ODDS, 0.6)])
+    model = FakeModel("Source: 1\nAnswer: The same for group 0 and group 1.")
+    assert RagAnswerer(retriever, model).answer("What is parity?").path == "model"
+    # In the regulation, a figure has to stand in the passage cited.
+    retriever = FakeRetriever([Found(OTHER_FINE, 0.9), Found(FINE, 0.8)])
+    model = FakeModel("Source: 1\nAnswer: Up to EUR 35 000 000.")
+    assert RagAnswerer(retriever, model).answer(QUESTION).path == "extract"
+
+
+def test_without_a_relevant_document_the_best_one_is_tried():
+    retriever = FakeRetriever([Found(FINE, 0.0)], [Found(RARE_EARTHS, 0.19)])
+    model = FakeModel("Source: 1\nAnswer: Data are the new rare earths.")
+    assert RagAnswerer(retriever, model).answer("What are data?").passage is RARE_EARTHS
