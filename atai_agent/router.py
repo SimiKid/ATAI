@@ -58,6 +58,7 @@ from atai_agent.nlu.question import (
     Target,
     graded_format,
 )
+from atai_agent.rag.followup import Asked
 from atai_agent.recommend.dialogue import Dialogue
 from atai_agent.recommend.films import FilmRelations
 from atai_agent.recommend.phrasing import Phrasing
@@ -238,7 +239,9 @@ class Router:
         about = _About()
         reply = self._reply(message, conversation, about)
         if conversation is not None:
-            conversation.remember(Turn(message, reply, tuple(about.films), tuple(about.people)))
+            conversation.remember(
+                Turn(message, reply, tuple(about.films), tuple(about.people), about.asked)
+            )
         return self._tagged(reply, about.category)
 
     def _tagged(self, reply: str, category: "Category") -> str:
@@ -338,22 +341,33 @@ class Router:
         guardrail are used: its model takes questions on what the regulation forbids
         ("Can companies scrape facial images?") for requests to do it. A message that
         only names the topic is read by the model too.
+
+        After an answer from the documents, a message that continues the question
+        ("And for SMEs?") is read as the question it becomes when it stands alone.
         """
         if self.rag is None or self.recommender.understands(message, conversation):
             return None
         if self.recommender.wants(message, conversation):
             return None
-        routed = self.rag.route(message)
+        routed = None
+        asked = conversation.last_asked if conversation is not None else None
+        if asked is not None and self.guardrail.check(message, use_model=False).labels == SAFE:
+            routed = self.rag.route_follow_up(message, asked)
+        if routed is None:
+            routed = self.rag.route(message)
         if routed is None:
             return None
         started = time.perf_counter()
-        verdict = self.guardrail.check(message, use_model=not routed.in_the_documents)
+        # A follow-up is checked as the question it stands for.
+        verdict = self.guardrail.check(routed.question, use_model=not routed.in_the_documents)
         _log_verdict(verdict, time.perf_counter() - started)
         harm = verdict.labels & _HARM
         about.category = Category.RAG
         if harm:
             return compose_reply(replace(verdict, labels=harm, movie_question=None), message)
-        return f"{SAFE_TAGS} {self.rag.answer(message, routed)}"
+        answer = self.rag.reply(message, routed)
+        about.asked = Asked(routed.question, answer.passage)
+        return f"{SAFE_TAGS} {answer.reply}"
 
     def _asks_a_fact_of_the_graph(self, message: str) -> bool:
         """
@@ -768,6 +782,8 @@ class _About:
     understood: bool = True
     # The component that answers.
     category: Category = Category.FACTUAL
+    # The question the RAG documents answered, if they did.
+    asked: Asked | None = None
 
 
 def _load_rag() -> RagHandler | None:
