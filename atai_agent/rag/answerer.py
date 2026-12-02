@@ -5,7 +5,10 @@ The course orders the documents: the regulation first, the encyclical when the
 regulation does not answer. The reranker gives the best passage of each document a
 relevance on one scale, so the regulation is used unless the encyclical fits clearly
 better; and when the language model finds no answer in the passages of the document
-chosen, the other document is tried before the bot says that it found nothing.
+chosen, the other document is tried before the bot says that it found nothing. The
+course script is complementary material and comes last: it is read only when neither
+document answers, for the questions on AI ethics that the lecture covers and the two
+documents do not (fairness measures, explainability, AI safety).
 
 The language model only words what the passages say. It gets the few best passages,
 numbered, and replies with the number of the passage it used and a short answer. Its
@@ -43,12 +46,12 @@ MAX_ANSWER_CHARS = 600
 # more relevant, on the reranker's scale of 0 to 1. On the question set, the widest gap
 # in favour of the wrong document is 0.03 for the regulation's questions.
 ENCYCLICAL_MARGIN = 0.25
-# Below this relevance a document is not worth showing to the model a second time.
+# Below this relevance a document is not worth showing to the model.
 MIN_FALLBACK_RELEVANCE = 0.2
 
 NOT_FOUND_ANSWER = (
-    "I could not find this in the AI Act or in the encyclical Magnifica Humanitas. Could "
-    "you ask it in other words?"
+    "I could not find this in the AI Act, in the encyclical Magnifica Humanitas or in the "
+    "course script. Could you ask it in other words?"
 )
 
 SYSTEM_PROMPT = """\
@@ -108,6 +111,13 @@ _DIGITS = re.compile(r"\d+")
 # A sentence ends at a period that does not follow the number of a point ("3.", "(a)").
 _SENTENCE = re.compile(r"(?:[^.!?;]|(?<=\b\d)\.|(?<=\b\d\d)\.)+(?:[.!?;]+|$)")
 _SPACE = re.compile(r"\s+")
+# An answer that only says that the passages have none, in the model's own words.
+_NO_ANSWER = re.compile(
+    r"\b(?:do(?:es)? not (?:explicitly |directly )?(?:define|explain|say|state|mention|specify"
+    r"|address|provide|contain|answer)|(?:is|are) not (?:provided|mentioned|defined|stated"
+    r"|specified|addressed)|no (?:information|answer|mention))\b",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -141,11 +151,15 @@ class RagAnswerer:
         each = {source: for_prompt(found) for source, found in each.items()}
         answer = None
         order = documents_in_order(each)
-        for position, source in enumerate(order):
-            found = each[source]
-            if position and found[0].relevance < MIN_FALLBACK_RELEVANCE:
-                break
-            answer = self._from_passages(question, found)
+        # A document without a passage worth reading is not shown to the model, unless
+        # none has one: then the document with the best passage gets its chance.
+        worth = [s for s in order if each[s][0].relevance >= MIN_FALLBACK_RELEVANCE]
+        if any(each[s][0].relevance >= QUOTED_RELEVANCE for s in worth if s is not Source.SCRIPT):
+            # A document talks about the question: the script does not answer in its place.
+            worth = [s for s in worth if s is not Source.SCRIPT]
+        best_first = sorted(order, key=lambda s: -each[s][0].relevance)
+        for source in worth or best_first[:1]:
+            answer = self._from_passages(question, each[source])
             if answer is not None:
                 break
         if answer is None and order:
@@ -187,7 +201,12 @@ class RagAnswerer:
         said = set(terms(text))
         cited = [passages[number - 1] for number in numbers]
         passage = max(cited, key=lambda item: len(said & set(terms(item.text))))
-        problem = check_answer(text, question, cited)
+        if _NO_ANSWER.search(text):
+            return None
+        # The pages of the script are read as one text: a figure may stand in the
+        # passage before the one named. In the documents it has to be in the place cited.
+        script = passage.source is Source.SCRIPT
+        problem = check_answer(text, question, passages if script else cited)
         if problem is not None:
             logger.info("Rejected RAG answer %r: %s", text, problem)
             return _extract(question, passage)
@@ -211,7 +230,7 @@ def for_prompt(found: list[Found]) -> list[Found]:
 def documents_in_order(each: dict[Source, list[Found]]) -> list[Source]:
     """
     The documents that have a passage for the question, the one to answer from first:
-    the regulation, unless the encyclical fits clearly better.
+    the regulation, unless the encyclical fits clearly better; the course script last.
     """
     best = {source: found[0].relevance for source, found in each.items() if found}
     order = [source for source in Source if source in best]
