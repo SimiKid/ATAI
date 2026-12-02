@@ -333,6 +333,11 @@ class Router:
         handler comes first. The guardrail still reads the message, and what it finds
         harmful is refused; its out_of_scope label is not used, since the guardrail
         knows the bot as a movie chatbot only.
+
+        When the documents talk about what the message asks, only the rules of the
+        guardrail are used: its model takes questions on what the regulation forbids
+        ("Can companies scrape facial images?") for requests to do it. A message that
+        only names the topic is read by the model too.
         """
         if self.rag is None or self.recommender.understands(message, conversation):
             return None
@@ -342,7 +347,7 @@ class Router:
         if routed is None:
             return None
         started = time.perf_counter()
-        verdict = self.guardrail.check(message)
+        verdict = self.guardrail.check(message, use_model=not routed.in_the_documents)
         _log_verdict(verdict, time.perf_counter() - started)
         harm = verdict.labels & _HARM
         about.category = Category.RAG

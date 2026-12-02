@@ -60,6 +60,9 @@ class Routed:
     each: dict[Source, list[Found]]
     # "words" or "relevance", for the log.
     sign: str
+    # True when the best passage is relevant enough by itself: the documents talk
+    # about what the message asks.
+    in_the_documents: bool = False
 
 
 class RagHandler:
@@ -106,7 +109,7 @@ class RagHandler:
             return None
         sign = "words" if named else "relevance"
         logger.info("Question for the documents by its %s (best passage %.2f)", sign, best)
-        return Routed(each, sign)
+        return Routed(each, sign, by_content)
 
     def answer(self, message: str, routed: Routed | None = None) -> str:
         """The answer with its source on a second line."""
