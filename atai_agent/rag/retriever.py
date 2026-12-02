@@ -35,6 +35,8 @@ RERANKED = 20
 CANDIDATES_BY_SOURCE = {Source.REGULATION: 20, Source.ENCYCLICAL: 10, Source.SCRIPT: 6}
 # The constant of reciprocal rank fusion (Cormack et al., 2009).
 FUSION_CONSTANT = 60
+# Below this relevance the reranker says no more than "not this one".
+UNRECOGNISED = 0.05
 # Taken off the relevance of a recital, on the scale of 0 to 1.
 RECITAL_PENALTY = 0.15
 # Definitions of Article 3 that are always candidates when the question names their term.
@@ -169,7 +171,9 @@ class Retriever:
             Found(self.passages[position], _with_penalty(self.passages[position], score))
             for position, score in zip(candidates, scores, strict=True)
         ]
-        found.sort(key=lambda item: -item.relevance)
+        # Passages the reranker does not recognise stay in the order of the two
+        # searches: among relevances near zero, the differences are noise.
+        found.sort(key=lambda item: -item.relevance if item.relevance >= UNRECOGNISED else 0.0)
         return found
 
     def _by_meaning(self, question: str, source: Source | None, embedder, vectors) -> list[int]:
