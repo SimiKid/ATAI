@@ -12,9 +12,14 @@ with the sentence that introduces them, and what is still long is cut into overl
 windows that keep the citation.
 
 Both documents are read from the HTML files that scripts/fetch_rag_documents.py saves.
+
+The course script is complementary material: its chapters on AI ethics and law, as
+scripts/extract_course_script.py saves them, are cut into windows of the same size and
+cited by section and page.
 """
 
 import html
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -25,6 +30,7 @@ logger = logging.getLogger(__name__)
 
 AI_ACT_FILE = "ai_act.html"
 ENCYCLICAL_FILE = "magnifica_humanitas.html"
+COURSE_SCRIPT_FILE = "course_script.jsonl"
 
 # A passage longer than this is cut at its points, and then into windows.
 MAX_WORDS = 220
@@ -37,6 +43,7 @@ class Source(StrEnum):
 
     REGULATION = "Regulation"
     ENCYCLICAL = "Magnifica Humanitas"
+    SCRIPT = "Course script"
 
 
 @dataclass(frozen=True)
@@ -58,10 +65,17 @@ class Passage:
 def load_passages(directory: Path) -> list[Passage]:
     """The passages of the documents found in ``directory``; a missing one is logged."""
     passages: list[Passage] = []
-    for name, parse in ((AI_ACT_FILE, parse_ai_act), (ENCYCLICAL_FILE, parse_encyclical)):
+    documents = (
+        (AI_ACT_FILE, parse_ai_act, "fetch_rag_documents.py"),
+        (ENCYCLICAL_FILE, parse_encyclical, "fetch_rag_documents.py"),
+        (COURSE_SCRIPT_FILE, parse_course_script, "extract_course_script.py"),
+    )
+    for name, parse, script in documents:
         path = directory / name
         if not path.is_file():
-            logger.error("RAG document %s is missing (scripts/fetch_rag_documents.py)", path)
+            # The course script is optional: the two documents answer without it.
+            log = logger.info if name == COURSE_SCRIPT_FILE else logger.error
+            log("RAG document %s is missing (scripts/%s)", path, script)
             continue
         found = parse(path.read_text(encoding="utf-8", errors="replace"))
         logger.info("Read %d passages from %s", len(found), name)
@@ -305,4 +319,34 @@ def parse_encyclical(markup: str) -> list[Passage]:
         elif number:
             text.append(plain)
     close()
+    return passages
+
+
+_PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
+
+
+def parse_course_script(lines: str) -> list[Passage]:
+    """
+    The extracted pages of the course script as windows of words, section by section.
+
+    A window may run over a page break, as the text does; it is cited by the page it
+    starts on: "Course script, Ethics in AI, p. 354".
+    """
+    sections: dict[tuple[str, str], list[tuple[int, str]]] = {}
+    for line in lines.splitlines():
+        if not line.strip():
+            continue
+        page = json.loads(line)
+        words = _SPACE.sub(" ", page["text"]).split()
+        key = (page.get("chapter", ""), page.get("section", ""))
+        sections.setdefault(key, []).extend((page["page"], word) for word in words)
+    passages = []
+    step = WINDOW_WORDS - WINDOW_OVERLAP
+    for (chapter, section), words in sections.items():
+        heading = section if section == chapter or not chapter else f"{chapter}: {section}"
+        for start in range(0, max(len(words) - WINDOW_OVERLAP, 1), step):
+            window = words[start : start + WINDOW_WORDS]
+            place = f"{section or chapter}, p. {window[0][0]}"
+            text = " ".join(word for _, word in window)
+            passages.append(Passage(Source.SCRIPT, place, heading, text))
     return passages
