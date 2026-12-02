@@ -36,6 +36,13 @@ RAG_MODELS_ENABLED = os.environ.get("ATAI_RAG_MODELS", "1").strip().lower() not 
 )
 RAG_EMBEDDING_MODEL = os.environ.get("ATAI_RAG_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
 RAG_RERANKER_MODEL = os.environ.get("ATAI_RAG_RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
+# A chat model of its own for the RAG answers (a preset or a Hugging Face id); empty
+# to use the model of the guardrail.
+RAG_LLM_MODEL = os.environ.get("ATAI_RAG_LLM_MODEL", "")
+# The tags a reply starts with: "final" for those of the final evaluation ([FACTUAL],
+# [REC.], [GUARDRAILS], [RAG]), "stage3" for the guardrail labels of evaluation 3,
+# "none" for no tags (evaluation 4).
+TAG_STYLE = os.environ.get("ATAI_TAGS", "final").strip().lower()
 LOG_DIR = Path(os.environ.get("ATAI_LOG_DIR") or PROJECT_ROOT / "logs")
 
 SPEAKEASY_URL = os.environ.get("SPEAKEASY_URL", "https://speakeasy.ifi.uzh.ch")
