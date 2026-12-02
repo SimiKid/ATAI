@@ -4,6 +4,8 @@ Measure the retrieval of the RAG stage on labelled questions.
     python scripts/evaluate_rag.py
     python scripts/evaluate_rag.py --no-models    # BM25 alone
     python scripts/evaluate_rag.py --verbose      # every question that misses
+    python scripts/evaluate_rag.py --answers      # the answers too, with the chat model
+    python scripts/evaluate_rag.py --answers --model qwen3-4b
 
 Each line of tests/fixtures/rag/questions.jsonl holds a question, the document that
 answers it and the places that count as the right passage ("Article 99(3)"; a place
@@ -11,6 +13,10 @@ also stands for its points, "Article 5(1)" for "Article 5(1)(c)"). Reported: how
 the right passage is the first, among the first three and among the first five when
 the right document is searched, and the relevance of the best passage of each document,
 which decides between the regulation and the encyclical.
+
+With --answers, the whole answer is checked: whether it cites the right document and
+the right place, and whether it contains the words of ``answer_has`` (the figures and
+terms a right answer cannot do without).
 """
 
 import argparse
@@ -62,10 +68,15 @@ def main() -> None:
     parser.add_argument("--set", type=Path, default=DEFAULT_SET)
     parser.add_argument("--no-models", action="store_true", help="BM25 alone")
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--answers", action="store_true", help="check the answers too")
+    parser.add_argument("--model", default=config.LLM_MODEL, help="chat model for --answers")
     arguments = parser.parse_args()
     questions = load_questions(arguments.set)
     retriever = build_retriever(not arguments.no_models)
     retriever.search("warm up", limit=1)
+    if arguments.answers:
+        evaluate_answers(retriever, questions, arguments)
+        return
 
     found_at = {depth: 0 for depth in DEPTHS}
     by_source = {source.value: {depth: 0 for depth in DEPTHS} for source in Source}
@@ -117,6 +128,54 @@ def main() -> None:
         for question, relevance in best:
             row = "  ".join(f"{name[:3]} {value:.2f}" for name, value in relevance.items())
             print(f"  {question['source'][:3]} | {row} | {question['question'][:70]}")
+
+
+def squeezed(text: str) -> str:
+    """Without case and spaces: "7 %" and "7%" are the same figure."""
+    return "".join(text.casefold().split())
+
+
+def evaluate_answers(retriever: Retriever, questions: list[dict], arguments) -> None:
+    from atai_agent.llm import open_model
+    from atai_agent.rag.answerer import RagAnswerer
+
+    model = open_model(
+        arguments.model, config.LLM_DEVICE, config.LLM_DTYPE, config.LLM_TIMEOUT_SECONDS
+    )
+    answerer = RagAnswerer(retriever, model)
+    answerer.warm_up()
+    document = place = content = 0
+    paths: dict[str, int] = {}
+    seconds = []
+    for question in questions:
+        started = time.perf_counter()
+        answer = answerer.answer(question["question"])
+        seconds.append(time.perf_counter() - started)
+        paths[answer.path] = paths.get(answer.path, 0) + 1
+        passage = answer.passage
+        right_document = passage is not None and passage.source.value == question["source"]
+        right_place = passage is not None and is_right(passage, question)
+        has = all(squeezed(word) in squeezed(answer.text) for word in question["answer_has"])
+        document += right_document
+        place += right_place
+        content += has
+        if arguments.verbose or not (right_place and has):
+            mark = "ok  " if right_place and has else "MISS"
+            print(f"{mark}  {question['question']}")
+            print(f"      {answer.reply.replace(chr(10), ' ')}")
+            if not (right_place and has):
+                print(f"      wanted {question['places']} with {question['answer_has']}")
+    total = len(questions)
+    print(f"\nAnswers with {arguments.model}:")
+    print(f"  right document cited: {document}/{total}")
+    print(f"  right place cited: {place}/{total}")
+    print(f"  answer has the expected words: {content}/{total}")
+    print(f"  written by: {paths}")
+    ordered = sorted(seconds)
+    print(
+        f"  time per answer: median {statistics.median(seconds):.2f}s, "
+        f"p95 {ordered[int(len(ordered) * 0.95) - 1]:.2f}s, max {ordered[-1]:.2f}s"
+    )
 
 
 if __name__ == "__main__":
