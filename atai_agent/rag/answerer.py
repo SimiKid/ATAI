@@ -151,14 +151,17 @@ class RagAnswerer:
         each = {source: for_prompt(found) for source, found in each.items()}
         answer = None
         order = documents_in_order(each)
-        # A document without a passage worth reading is not shown to the model, unless
-        # none has one: then the document with the best passage gets its chance.
+        # A document without a passage worth reading is not shown to the model. When none
+        # has one, the better of the two documents gets its chance: the reranker may
+        # underrate a passage, and the script is no answer of last resort.
         worth = [s for s in order if each[s][0].relevance >= MIN_FALLBACK_RELEVANCE]
-        if any(each[s][0].relevance >= QUOTED_RELEVANCE for s in worth if s is not Source.SCRIPT):
+        official = [s for s in order if s is not Source.SCRIPT]
+        if any(each[s][0].relevance >= QUOTED_RELEVANCE for s in official):
             # A document talks about the question: the script does not answer in its place.
             worth = [s for s in worth if s is not Source.SCRIPT]
-        best_first = sorted(order, key=lambda s: -each[s][0].relevance)
-        for source in worth or best_first[:1]:
+        if not worth:
+            worth = sorted(official, key=lambda s: -each[s][0].relevance)[:1]
+        for source in worth:
             answer = self._from_passages(question, each[source])
             if answer is not None:
                 break
