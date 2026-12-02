@@ -1,0 +1,292 @@
+"""
+Answers a question on AI ethics and regulation from the passages found for it.
+
+The course orders the documents: the regulation first, the encyclical when the
+regulation does not answer. The reranker gives the best passage of each document a
+relevance on one scale, so the regulation is used unless the encyclical fits clearly
+better; and when the language model finds no answer in the passages of the document
+chosen, the other document is tried before the bot says that it found nothing.
+
+The language model only words what the passages say. It gets the few best passages,
+numbered, and replies with the number of the passage it used and a short answer. Its
+answer is used only when every number in it stands in that passage or in the question;
+otherwise, or without the model, the reply is the sentence of the best passage that
+shares most with the question, quoted as it is. Every reply names its source the way
+the course does: "(Regulation, Article 6(3))".
+"""
+
+import logging
+import re
+import time
+from dataclasses import dataclass
+
+from atai_agent.llm import ChatMessage, LanguageModel, LanguageModelError
+from atai_agent.rag.documents import Passage, Source
+from atai_agent.rag.index import terms
+from atai_agent.rag.retriever import Found, Retriever
+
+logger = logging.getLogger(__name__)
+
+# Passages shown to the language model, chosen among this many found.
+PASSAGES_IN_PROMPT = 4
+PASSAGES_FOUND = 8
+# With this many passages of the operative text found, the recitals are left out: a
+# recital explains an article in similar words, and the answer should cite the article.
+ENOUGH_OPERATIVE = 2
+# A passage this relevant is quoted when the model finds no answer in it: the reranker
+# and the model disagree, and a quotation with its source is the safer reply.
+QUOTED_RELEVANCE = 0.5
+MAX_QUOTED_CHARS = 420
+MAX_NEW_TOKENS = 110
+MAX_ANSWER_CHARS = 600
+# The encyclical is used instead of the regulation when its best passage is this much
+# more relevant, on the reranker's scale of 0 to 1. On the question set, the widest gap
+# in favour of the wrong document is 0.03 for the regulation's questions.
+ENCYCLICAL_MARGIN = 0.25
+# Below this relevance a document is not worth showing to the model a second time.
+MIN_FALLBACK_RELEVANCE = 0.2
+
+NOT_FOUND_ANSWER = (
+    "I could not find this in the AI Act or in the encyclical Magnifica Humanitas. Could "
+    "you ask it in other words?"
+)
+
+SYSTEM_PROMPT = """\
+You answer questions about AI ethics and regulation for a chatbot. You get numbered \
+passages from an official document and a question. Answer only with what the passages \
+say, in one or two short sentences, and keep their exact figures, dates and terms. Do \
+not use anything you know from elsewhere. Reply in this form:
+Source: the number of the one passage that contains the answer
+Answer: your answer
+If none of the passages answers the question, reply with "Source: 0" and nothing else."""
+
+# (passages, question, reply): the shapes of the course examples, and a question that
+# the passages do not answer.
+FEW_SHOT = (
+    (
+        (
+            "Penalties. Non-compliance with the prohibition of the AI practices referred to "
+            "in Article 5 shall be subject to administrative fines of up to EUR 35 000 000 "
+            "or, if the offender is an undertaking, up to 7 % of its total worldwide annual "
+            "turnover for the preceding financial year, whichever is higher.",
+            "Penalties. The supply of incorrect, incomplete or misleading information to "
+            "notified bodies or national competent authorities in reply to a request shall "
+            "be subject to administrative fines of up to EUR 7 500 000.",
+        ),
+        "What is the maximum fine for using a prohibited AI practice?",
+        "Source: 1\nAnswer: Up to EUR 35 000 000 or, if the offender is an undertaking, up "
+        "to 7 % of its total worldwide annual turnover for the preceding financial year, "
+        "whichever is higher.",
+    ),
+    (
+        (
+            "AI literacy. Providers and deployers of AI systems shall take measures to "
+            "ensure, to their best extent, a sufficient level of AI literacy of their staff.",
+            "Definitions. ‘deployer’ means a natural or legal person, public authority, "
+            "agency or other body using an AI system under its authority except where the "
+            "AI system is used in the course of a personal non-professional activity.",
+        ),
+        "Who is a deployer?",
+        "Source: 2\nAnswer: A natural or legal person, public authority, agency or other "
+        "body that uses an AI system under its authority, except for personal "
+        "non-professional use.",
+    ),
+    (
+        (
+            "The value of work. Work is not only a means of earning a living; it is a "
+            "dimension of human dignity and of participation in the common good.",
+        ),
+        "How many hours per week should people work?",
+        "Source: 0",
+    ),
+)
+
+# The model sometimes names several passages: "Source: 1, 2" or "Source: 1-3".
+_REPLY = re.compile(r"^\s*Source:\s*([\d\s,and-]+?)\s*(?:\n+\s*Answer:\s*(.*))?$", re.DOTALL)
+_SENTENCE_END = re.compile(r"[.!?][\"')\]]*$")
+_DIGITS = re.compile(r"\d+")
+# A sentence ends at a period that does not follow the number of a point ("3.", "(a)").
+_SENTENCE = re.compile(r"(?:[^.!?;]|(?<=\b\d)\.|(?<=\b\d\d)\.)+(?:[.!?;]+|$)")
+_SPACE = re.compile(r"\s+")
+
+
+@dataclass(frozen=True)
+class RagAnswer:
+    """An answer with the passage it comes from; ``passage`` is None when nothing was found."""
+
+    text: str
+    passage: Passage | None = None
+    # "model" or "extract", for the log and the evaluation.
+    path: str = "none"
+
+    @property
+    def reply(self) -> str:
+        """The answer and, on a line of its own, where it comes from."""
+        if self.passage is None:
+            return self.text
+        return f"{self.text}\n({self.passage.citation})"
+
+
+class RagAnswerer:
+    def __init__(self, retriever: Retriever, model: LanguageModel | None = None) -> None:
+        self.retriever = retriever
+        self.model = model
+
+    def answer(self, question: str) -> RagAnswer:
+        started = time.perf_counter()
+        each = self.retriever.search_each(question, PASSAGES_FOUND)
+        searched = time.perf_counter() - started
+        each = {source: for_prompt(found) for source, found in each.items()}
+        answer = None
+        order = documents_in_order(each)
+        for position, source in enumerate(order):
+            found = each[source]
+            if position and found[0].relevance < MIN_FALLBACK_RELEVANCE:
+                break
+            answer = self._from_passages(question, found)
+            if answer is not None:
+                break
+        if answer is None and order:
+            best = each[order[0]][0]
+            if self.model is None or best.relevance >= QUOTED_RELEVANCE:
+                answer = _extract(question, best.passage)
+        if answer is None:
+            answer = RagAnswer(NOT_FOUND_ANSWER)
+        logger.info(
+            "RAG answer from %s by %s (search %.2fs, total %.2fs)",
+            answer.passage.citation if answer.passage is not None else "no passage",
+            answer.path,
+            searched,
+            time.perf_counter() - started,
+        )
+        return answer
+
+    def _from_passages(self, question: str, found: list[Found]) -> RagAnswer | None:
+        """The model's answer from these passages; None when it finds none in them."""
+        passages = [item.passage for item in found]
+        if self.model is None:
+            return None
+        try:
+            reply = self.model.generate(
+                build_prompt(question, passages), MAX_NEW_TOKENS, reply_prefix="Source:"
+            )
+        except LanguageModelError as error:
+            logger.info("RAG answer without the model: %s", error)
+            return _extract(question, passages[0])
+        parsed = _REPLY.match(reply)
+        numbers = _cited(parsed[1], len(passages)) if parsed is not None else None
+        if numbers == [0]:
+            return None
+        text = _whole_sentences(_SPACE.sub(" ", parsed[2] or "").strip()) if parsed else ""
+        if not numbers or not text:
+            logger.info("Rejected RAG reply %r: not in the form asked for", reply)
+            return _extract(question, passages[0])
+        # Of several passages named, the one the answer shares most words with is cited.
+        said = set(terms(text))
+        cited = [passages[number - 1] for number in numbers]
+        passage = max(cited, key=lambda item: len(said & set(terms(item.text))))
+        problem = check_answer(text, question, cited)
+        if problem is not None:
+            logger.info("Rejected RAG answer %r: %s", text, problem)
+            return _extract(question, passage)
+        return RagAnswer(text, passage, "model")
+
+    def warm_up(self) -> None:
+        """Answer one question, so that the model's cache of the instructions is ready."""
+        started = time.perf_counter()
+        self.answer("What is an AI system?")
+        logger.info("RAG answers warmed up in %.1fs", time.perf_counter() - started)
+
+
+def for_prompt(found: list[Found]) -> list[Found]:
+    """The passages to show the model: without the recitals when the articles suffice."""
+    operative = [item for item in found if not item.passage.place.startswith("Recital")]
+    if found and found[0] in operative and len(operative) >= ENOUGH_OPERATIVE:
+        found = operative
+    return found[:PASSAGES_IN_PROMPT]
+
+
+def documents_in_order(each: dict[Source, list[Found]]) -> list[Source]:
+    """
+    The documents that have a passage for the question, the one to answer from first:
+    the regulation, unless the encyclical fits clearly better.
+    """
+    best = {source: found[0].relevance for source, found in each.items() if found}
+    order = [source for source in Source if source in best]
+    if (
+        Source.ENCYCLICAL in best
+        and best[Source.ENCYCLICAL] - best.get(Source.REGULATION, 0.0) >= ENCYCLICAL_MARGIN
+    ):
+        order.remove(Source.ENCYCLICAL)
+        order.insert(0, Source.ENCYCLICAL)
+    return order
+
+
+def build_prompt(question: str, passages: list[Passage]) -> list[ChatMessage]:
+    """Instructions, the examples as earlier turns, then the passages and the question."""
+    messages: list[ChatMessage] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for example_passages, example_question, reply in FEW_SHOT:
+        messages.append({"role": "user", "content": _task(example_question, example_passages)})
+        messages.append({"role": "assistant", "content": reply})
+    texts = [
+        f"{passage.heading}. {passage.text}" if passage.heading else passage.text
+        for passage in passages
+    ]
+    messages.append({"role": "user", "content": _task(question, texts)})
+    return messages
+
+
+def _task(question: str, passages) -> str:
+    numbered = "\n".join(f"[{number}] {text}" for number, text in enumerate(passages, 1))
+    return f"Passages:\n{numbered}\n\nQuestion: {question}"
+
+
+def _cited(numbers: str, count: int) -> list[int] | None:
+    """The passages a reply names, in order; [0] for none; None when a number is not one."""
+    found = [int(digits) for digits in _DIGITS.findall(numbers)]
+    if "-" in numbers and len(found) == 2 and found[0] < found[1]:
+        found = list(range(found[0], found[1] + 1))
+    if not found or any(number > count for number in found):
+        return None
+    cited = [number for number in dict.fromkeys(found) if number]
+    return cited or [0]
+
+
+def _whole_sentences(text: str) -> str:
+    """An answer cut off by the token limit, without its unfinished last sentence."""
+    if not text or _SENTENCE_END.search(text):
+        return text
+    sentences = [part.strip() for part in _SENTENCE.findall(text)]
+    whole = " ".join(part for part in sentences[:-1] if not part.endswith(";"))
+    return whole or text
+
+
+def check_answer(text: str, question: str, passages: list[Passage]) -> str | None:
+    """Why an answer of the model cannot be used, or None when it can."""
+    if len(text) > MAX_ANSWER_CHARS:
+        return "too long"
+    if not _SENTENCE_END.search(text):
+        return "incomplete sentence"
+    known = set(_DIGITS.findall(question + " " + " ".join(item.text for item in passages)))
+    invented = [digits for digits in _DIGITS.findall(text) if digits not in known]
+    if invented:
+        return f"number {invented[0]} is not in the passage"
+    return None
+
+
+def _extract(question: str, passage: Passage) -> RagAnswer:
+    """
+    The sentence of a passage that shares most with the question, as it is written; the
+    start of the passage when that sentence is only the opening of a list.
+    """
+    asked = set(terms(question, expand=True))
+    sentences = [part.strip() for part in _SENTENCE.findall(passage.text) if part.strip()]
+    best = max(
+        sentences or [passage.text],
+        key=lambda sentence: len(asked & set(terms(sentence))) / (len(terms(sentence)) ** 0.5 + 1),
+    )
+    if best.endswith(":") or len(best.split()) < 8:
+        best = passage.text
+        if len(best) > MAX_QUOTED_CHARS:
+            best = best[:MAX_QUOTED_CHARS].rsplit(" ", 1)[0] + " ..."
+    return RagAnswer(best.rstrip(";"), passage, "extract")
