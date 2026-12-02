@@ -23,13 +23,13 @@ atai_agent/          Python package with the agent
   router.py          Classifies each message and dispatches it to a handler
   conversation.py    Recent turns of each chatroom, for follow-ups and multi-turn dialogues
   config.py          Paths and settings read from environment variables
-  handlers/          One module per capability (SPARQL, factual, recommender, RAG)
+  handlers/          One module per capability (SPARQL, factual, recommender, RAG, small talk)
     guardrails/      Input guardrail: rules and language model labels, conversation stoppers
   kg/                Knowledge graph loading, caching and entity lookup
   nlu/               Question parsing: entity linking, relation detection, answer direction
   llm/               Open-weight chat model run in-process with Hugging Face transformers
   recommend/         Movie recommendations: film relations, ratings, ranking, dialogue
-  rag/               AI ethics and regulation: passages, retrieval, grounded answers
+  rag/               AI ethics and regulation: passages, retrieval, grounded answers, follow-ups
 speakeasypy/         Speakeasy client library provided by the course (vendored, unmodified)
 scripts/             Tooling, e.g. build_submission.py
 data/                Local data and caches (not versioned, see data/README.md)
@@ -109,38 +109,47 @@ python scripts/evaluate_dialogues.py --model --verbose
 
 ### RAG on AI ethics and regulation
 
-Questions on AI ethics and regulation are answered from two documents (`atai_agent/rag/`, final evaluation): the EU Artificial Intelligence Act, the regular document, and the encyclical Magnifica Humanitas, used when the regulation does not answer. They are not part of the course dataset; download them once into `data/rag/`:
+Questions on AI ethics and regulation are answered from two documents (`atai_agent/rag/`, final evaluation): the EU Artificial Intelligence Act, the regular document, and the encyclical Magnifica Humanitas, used when the regulation does not answer. The course script is complementary material: its chapters on the topic are read last. None of them is part of the course dataset; download the two documents and extract the script once into `data/rag/`:
 
 ```bash
 python scripts/fetch_rag_documents.py
+python scripts/extract_course_script.py path/to/script-2026.pdf
 ```
 
-1. **Passages.** The documents are cut along their own numbering, so that an answer can cite its source as the course does: one passage per paragraph of an article, per recital, per point of an annex and per numbered paragraph of the encyclical (about 1,400 passages). A long paragraph is cut at its points ("Article 5(1)(c)"), each with the sentence that introduces them.
-2. **Retrieval.** BM25 proposes passages by the words of the question and an embedding model (`BAAI/bge-small-en-v1.5`) by its meaning; the two lists are fused by reciprocal rank. A reranker (`BAAI/bge-reranker-v2-m3`) then reads the question with each of the 30 best candidates and gives the final order and a relevance between 0 and 1. A definition of Article 3 is always a candidate when the question names its term, and an article is preferred to a recital that says the same.
-3. **Choice of the document.** The regulation is used unless the best passage of the encyclical is clearly more relevant (by 0.25); when the language model finds no answer in the passages of one document, the other is tried.
+The extraction needs `pypdf` (a development requirement) and keeps 62 pages of the script: the part "AI and Society" (ethics and law, fairness and explainability, AI safety) and the section "Ethics and Legal Guidelines". With the whole book, a question on any lecture topic would count as a question for the documents. Without the extracted file, the bot answers from the two documents alone.
+
+1. **Passages.** The documents are cut along their own numbering, so that an answer can cite its source as the course does: one passage per paragraph of an article, per recital, per point of an annex and per numbered paragraph of the encyclical (about 1,400 passages). A long paragraph is cut at its points ("Article 5(1)(c)"), each with the sentence that introduces them. The script is cut into windows of 180 words within a section and cited by section and page: `(Course script, Fairness in AI, p. 385)`.
+2. **Retrieval.** BM25 proposes passages by the words of the question and an embedding model (`BAAI/bge-small-en-v1.5`) by its meaning; the two lists are fused by reciprocal rank. A reranker (`BAAI/bge-reranker-v2-m3`) then reads the question with each of the 36 best candidates (20 of the regulation, 10 of the encyclical, 6 of the script) and gives the final order and a relevance between 0 and 1. A definition of Article 3 is always a candidate when the question names its term, and an article is preferred to a recital that says the same.
+3. **Choice of the document.** The regulation is used unless the best passage of the encyclical is clearly more relevant (by 0.25); when the language model finds no answer in the passages of one document, the other is tried. The script comes last, and only when neither document has a passage that is relevant by itself (0.5): it answers what the lecture covers and the documents do not, such as fairness measures or the alignment problem.
 4. **Answer.** The language model gets the four best passages, numbered, and replies with the number of the passage it used and a short answer. The answer is used only when every number in it stands in that passage or in the question; otherwise, or without the model, the fitting sentence of the best passage is quoted. The source follows on a second line: `(Regulation, Article 99(3))`.
 
 Until the retrieval models have loaded (they load in the background after the login), passages are found by BM25 alone.
 
-On the 58 questions of `tests/fixtures/rag/questions.jsonl` (the three course examples and 55 of our own, on a MacBook Pro with an M5 Pro):
+**Follow-up questions.** After an answer from the documents, a message that continues the question ("And for SMEs?", "Who sets them up?", "Are there exceptions?") is rewritten by the language model into a question that stands alone, from the two questions only; a rewrite that drops a word of the follow-up or brings in a number is replaced by the two questions joined. The paragraphs of the article cited before that name what the follow-up adds are read first: Article 99(6), on the fines for SMEs, only refers to "paragraphs 3, 4 and 5" and would not be found for the rewritten question. A follow-up about films stays a movie question. The rewrite adds about 0.4 s.
+
+On the 66 questions of `tests/fixtures/rag/questions.jsonl` (the three course examples and 63 of our own, 8 of them on the script; on a MacBook Pro with an M5 Pro):
 
 | Measure | Result |
 |---|---|
-| Right passage first, BM25 alone | 30/58 |
-| Right passage first, with embeddings and reranker | 54/58 |
-| Right passage among the first five | 57/58 |
-| Search time | about 0.3 s |
-| Right document cited, answers by `qwen2.5-1.5b` | 58/58 |
-| Right place cited, `qwen2.5-1.5b` / `qwen3-4b` | 51/58 / 54/58 |
-| Answer has the expected figures and terms, `qwen2.5-1.5b` / `qwen3-4b` | 45/58 / 53/58 |
-| Time per answer (median), `qwen2.5-1.5b` / `qwen3-4b` | 1.1 s / 2.1 s |
+| Right passage first, BM25 alone | 38/66 |
+| Right passage first, with embeddings and reranker | 61/66 |
+| Right passage among the first five | 65/66 |
+| Search time | about 0.4 s |
+| Right document cited, `qwen2.5-1.5b` / `qwen3-4b` | 66/66 / 66/66 |
+| Right place cited, `qwen2.5-1.5b` / `qwen3-4b` | 58/66 / 63/66 |
+| Answer has the expected figures and terms, `qwen2.5-1.5b` / `qwen3-4b` | 50/66 / 61/66 |
+| Time per answer (median), `qwen2.5-1.5b` / `qwen3-4b` | 1.2 s / 2.4 s |
 
-The RAG answers are written by `qwen3-4b` (`ATAI_RAG_LLM_MODEL`), which loads after the retrieval models; the guardrail keeps the faster `qwen2.5-1.5b`, which also writes the RAG answers until the larger model is ready. An empty `ATAI_RAG_LLM_MODEL` uses one model for both.
+The RAG answers, the rewritten follow-ups and the small talk are written by `qwen3-4b` (`ATAI_RAG_LLM_MODEL`), which loads after the retrieval models; the guardrail keeps the faster `qwen2.5-1.5b`, which also writes the RAG answers until the larger model is ready. An empty `ATAI_RAG_LLM_MODEL` uses one model for both.
 
 ```bash
 python scripts/evaluate_rag.py                              # retrieval
 python scripts/evaluate_rag.py --answers --model qwen3-4b   # answers
 ```
+
+### Small talk
+
+Greetings, thanks and questions about the bot are recognised by rules (`handlers/smalltalk.py`) that only accept a message that is nothing but small talk, so "Hi, who directed Jaws?" stays a movie question. The reply is written by the language model (`handlers/chitchat.py`) to the user's own words, in a tone that changes from reply to reply, and it knows whether the turn before was about movies or about AI regulation. Small talk has no source in the datasets, so the model is told what the bot can do and to name no film, person, year or number, and its reply is checked for that; an introduction ends with an example question from a fixed list about the graph. A reply that fails the check, or a model that is missing or busy, leaves the fixed reply of the rules in place. A reply takes about 0.7 s with `qwen3-4b`.
 
 ### Question routing and tags
 
