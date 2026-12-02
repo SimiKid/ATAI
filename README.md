@@ -135,7 +135,7 @@ On the 58 questions of `tests/fixtures/rag/questions.jsonl` (the three course ex
 | Answer has the expected figures and terms, `qwen2.5-1.5b` / `qwen3-4b` | 45/58 / 53/58 |
 | Time per answer (median), `qwen2.5-1.5b` / `qwen3-4b` | 1.1 s / 2.1 s |
 
-`ATAI_RAG_LLM_MODEL` gives the RAG answers a chat model of their own (for example `qwen3-4b`), while the guardrail keeps the faster default.
+The RAG answers are written by `qwen3-4b` (`ATAI_RAG_LLM_MODEL`), which loads after the retrieval models; the guardrail keeps the faster `qwen2.5-1.5b`, which also writes the RAG answers until the larger model is ready. An empty `ATAI_RAG_LLM_MODEL` uses one model for both.
 
 ```bash
 python scripts/evaluate_rag.py                              # retrieval

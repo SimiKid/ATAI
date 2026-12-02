@@ -15,6 +15,7 @@ Every external library and pre-trained model used by the agent is listed below w
 | torch (PyTorch) | Tensor library that runs the language model on the CPU, an NVIDIA GPU (CUDA) or Apple silicon (MPS) | 3 |
 | transformers (with its dependencies huggingface_hub, tokenizers and safetensors) | Downloading and loading the chat model, applying its chat template and generating replies | 3 |
 | Qwen/Qwen2.5-1.5B-Instruct (Qwen team, Alibaba Cloud; Apache-2.0 licence) | Open-weight instruction-tuned chat model (1.5 billion parameters) for the guardrail labels and for wording answers | 3 |
+| Qwen/Qwen3-4B-Instruct-2507 (Qwen team, Alibaba Cloud; Apache-2.0 licence) | Open-weight instruction-tuned chat model (4 billion parameters) that writes the RAG answers from the retrieved passages | 5 |
 | BAAI/bge-small-en-v1.5 (Beijing Academy of Artificial Intelligence; MIT licence) | Embedding model (33 million parameters) that finds passages of the RAG documents by the meaning of a question | 5 |
 | BAAI/bge-reranker-v2-m3 (Beijing Academy of Artificial Intelligence; Apache-2.0 licence) | Reranker (568 million parameters) that scores how well each candidate passage answers a question | 5 |
 
