@@ -26,6 +26,16 @@ USER_RATINGS_PATH = DATA_DIR / "user_ratings.csv"
 # the course dataset, so they sit in the project's own data directory.
 RAG_DIR = Path(os.environ.get("ATAI_RAG_DIR") or PROJECT_ROOT / "data" / "rag")
 CACHE_DIR = Path(os.environ.get("ATAI_CACHE_DIR") or PROJECT_ROOT / "data" / "processed")
+# The models that find the passages for a question (atai_agent/rag/encoders.py): Hugging
+# Face ids. Without them the passages are found by their words alone.
+RAG_MODELS_ENABLED = os.environ.get("ATAI_RAG_MODELS", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
+RAG_EMBEDDING_MODEL = os.environ.get("ATAI_RAG_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
+RAG_RERANKER_MODEL = os.environ.get("ATAI_RAG_RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
 LOG_DIR = Path(os.environ.get("ATAI_LOG_DIR") or PROJECT_ROOT / "logs")
 
 SPEAKEASY_URL = os.environ.get("SPEAKEASY_URL", "https://speakeasy.ifi.uzh.ch")
