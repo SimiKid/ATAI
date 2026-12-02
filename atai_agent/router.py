@@ -23,6 +23,7 @@ from rdflib import Literal, URIRef
 
 from atai_agent import config
 from atai_agent.conversation import Conversation, Turn
+from atai_agent.handlers.chitchat import SmallTalkWriter
 from atai_agent.handlers.factual import NOT_IN_DATA_TEMPLATE, FactualHandler
 from atai_agent.handlers.guardrails import (
     Guardrail,
@@ -36,7 +37,7 @@ from atai_agent.handlers.guardrails.rules import only_refers_back, referred_noun
 from atai_agent.handlers.phrasing import example_question
 from atai_agent.handlers.rag import RagHandler
 from atai_agent.handlers.recommendation import SHORT_ANSWER_WORDS, RecommendationHandler
-from atai_agent.handlers.smalltalk import asks_to_repeat, other_language_reply, small_talk_reply
+from atai_agent.handlers.smalltalk import asks_to_repeat, other_language_reply, small_talk
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
@@ -167,6 +168,10 @@ class Router:
         self.factual = FactualHandler(graph, labels, writer=writer, for_people=True)
         self.guardrail = Guardrail(language_model, find_titles=self.find_titles)
         self.recommender = RecommendationHandler(self._dialogue(graph, labels, ratings))
+        self.small_talk = SmallTalkWriter(language_model)
+        # True once small talk has a model of its own: the model of the guardrail then
+        # no longer replaces it.
+        self._small_talk_has_own_model = False
 
     def _dialogue(
         self, graph: KnowledgeGraph, labels: LabelIndex, ratings: Ratings
@@ -220,8 +225,21 @@ class Router:
         writer.warm_up()
         self.guardrail = guardrail
         self.factual.writer = writer
+        if not self._small_talk_has_own_model:
+            self.use_small_talk_model(model, own=False)
         if self.rag is not None:
             self.rag.use_language_model(model)
+
+    def use_small_talk_model(self, model: LanguageModel, own: bool = True) -> None:
+        """
+        Write small talk with ``model``. The larger model of the RAG answers is given
+        as small talk's ``own`` once it has loaded: it keeps to the tone and to what the
+        bot can do noticeably better than the small model of the guardrail.
+        """
+        writer = SmallTalkWriter(model)
+        writer.warm_up()
+        self.small_talk = writer
+        self._small_talk_has_own_model = own
 
     def answer(self, message: str, conversation: Conversation | None = None) -> str:
         """
@@ -289,16 +307,18 @@ class Router:
             # A query keeps its line breaks: a "#" comment ends at one.
             return f"{SAFE_TAGS} {self.sparql.answer(message)}"
         message = one_line(message)
-        small_talk = small_talk_reply(message)
-        if small_talk is not None and self.recommender.takes(message, conversation):
+        chat = small_talk(message)
+        if chat is not None and self.recommender.takes(message, conversation):
             # "yes" to the question of a recommendation dialogue is an answer.
-            small_talk = None
-        if small_talk is not None:
+            chat = None
+        if chat is not None:
             # The rules only accept a message that is nothing but small talk ("Hi!",
-            # "Thanks a lot"), so it needs no guardrail: it is answered at once.
+            # "Thanks a lot"), so it needs no guardrail. The language model words the
+            # reply; the fixed reply of the rules stands in when it cannot.
             logger.info("Answered small talk without the guardrail")
             about.category = Category.SMALL_TALK
-            return f"{SAFE_TAGS} {small_talk}"
+            reply = self.small_talk.write(message, chat.kind, chat.reply, _topic(conversation))
+            return f"{SAFE_TAGS} {reply}"
         message = self._with_the_film_shown(message, conversation)
         started = time.perf_counter()
         from_documents = self._from_documents(message, conversation, about)
@@ -793,6 +813,16 @@ def _load_rag() -> RagHandler | None:
     except Exception:
         logger.exception("Answers from the RAG documents are not available")
         return None
+
+
+def _topic(conversation: Conversation | None) -> str:
+    """What the turn before was about, for a small-talk reply that fits it."""
+    if conversation is None or not conversation.turns:
+        return ""
+    last = conversation.turns[-1]
+    if last.asked is not None:
+        return "AI ethics and regulation"
+    return "movies" if last.films or last.people else ""
 
 
 def _without_tags(reply: str) -> str:
