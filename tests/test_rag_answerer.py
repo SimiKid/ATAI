@@ -229,3 +229,7 @@ def test_without_a_relevant_document_the_best_one_is_tried():
     retriever = FakeRetriever([Found(FINE, 0.0)], [Found(RARE_EARTHS, 0.19)])
     model = FakeModel("Source: 1\nAnswer: Data are the new rare earths.")
     assert RagAnswerer(retriever, model).answer("What are data?").passage is RARE_EARTHS
+    # The script is not tried on so little.
+    retriever = FakeRetriever([Found(FINE, 0.1)], script=[Found(PARITY, 0.19)])
+    model = FakeModel("Source: 1\nAnswer: Up to EUR 35 000 000.")
+    assert RagAnswerer(retriever, model).answer(QUESTION).passage is FINE
