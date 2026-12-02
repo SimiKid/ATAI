@@ -15,6 +15,8 @@ Every external library and pre-trained model used by the agent is listed below w
 | torch (PyTorch) | Tensor library that runs the language model on the CPU, an NVIDIA GPU (CUDA) or Apple silicon (MPS) | 3 |
 | transformers (with its dependencies huggingface_hub, tokenizers and safetensors) | Downloading and loading the chat model, applying its chat template and generating replies | 3 |
 | Qwen/Qwen2.5-1.5B-Instruct (Qwen team, Alibaba Cloud; Apache-2.0 licence) | Open-weight instruction-tuned chat model (1.5 billion parameters) for the guardrail labels and for wording answers | 3 |
+| BAAI/bge-small-en-v1.5 (Beijing Academy of Artificial Intelligence; MIT licence) | Embedding model (33 million parameters) that finds passages of the RAG documents by the meaning of a question | 5 |
+| BAAI/bge-reranker-v2-m3 (Beijing Academy of Artificial Intelligence; Apache-2.0 licence) | Reranker (568 million parameters) that scores how well each candidate passage answers a question | 5 |
 
 The other model presets of `atai_agent/llm/presets.py` are only loaded when `ATAI_LLM_MODEL` selects one; whichever model is used at an evaluation replaces the Qwen2.5-1.5B row above in the report.
 
