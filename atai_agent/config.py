@@ -22,6 +22,9 @@ GRAPH_PATH = Path(os.environ.get("ATAI_GRAPH_PATH") or DATA_DIR / "graph.nt")
 # Film ratings of the course dataset (atai_agent/recommend/ratings.py).
 ITEM_RATINGS_PATH = DATA_DIR / "item_ratings.csv"
 USER_RATINGS_PATH = DATA_DIR / "user_ratings.csv"
+# The documents of the RAG stage (scripts/fetch_rag_documents.py). They are not part of
+# the course dataset, so they sit in the project's own data directory.
+RAG_DIR = Path(os.environ.get("ATAI_RAG_DIR") or PROJECT_ROOT / "data" / "rag")
 CACHE_DIR = Path(os.environ.get("ATAI_CACHE_DIR") or PROJECT_ROOT / "data" / "processed")
 LOG_DIR = Path(os.environ.get("ATAI_LOG_DIR") or PROJECT_ROOT / "logs")
 
