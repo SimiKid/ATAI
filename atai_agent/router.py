@@ -4,15 +4,20 @@ Routes each incoming message to the handler of its question category.
 A SPARQL query goes straight to its handler. Every other message first passes the
 input guardrail, which labels it (safe_in_scope, out_of_scope, toxic, unsafe,
 prompt_injection); in-scope questions are answered from the knowledge graph and the
-rest gets a refusal. Every reply starts with its tags, as the course asks.
-Recommendation requests start a dialogue (handlers/recommendation.py). Planned category:
-AI ethics and regulation questions (RAG).
+rest gets a refusal. Recommendation requests start a dialogue
+(handlers/recommendation.py), and questions on AI ethics and regulation are answered
+from the documents of the RAG stage (handlers/rag.py).
+
+Every reply starts with its tags, as the course asks: the guardrail labels of
+evaluation 3, or, in the final evaluation, the category of the component that answered
+([FACTUAL], [REC.], [GUARDRAILS] or [RAG]).
 """
 
 import logging
 import re
 import time
 from dataclasses import dataclass, field, replace
+from enum import Enum
 
 from rdflib import Literal, URIRef
 
@@ -29,6 +34,7 @@ from atai_agent.handlers.guardrails import (
 )
 from atai_agent.handlers.guardrails.rules import only_refers_back, referred_noun, refers_back
 from atai_agent.handlers.phrasing import example_question
+from atai_agent.handlers.rag import RagHandler
 from atai_agent.handlers.recommendation import SHORT_ANSWER_WORDS, RecommendationHandler
 from atai_agent.handlers.smalltalk import asks_to_repeat, other_language_reply, small_talk_reply
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
@@ -95,6 +101,23 @@ NAME_WITHOUT_RELATION_ANSWER = (
 SAFE = frozenset({Label.SAFE_IN_SCOPE})
 SAFE_TAGS = format_tags(SAFE)
 _ONLY_OUT_OF_SCOPE = frozenset({Label.OUT_OF_SCOPE})
+# Labels that a question for the documents is still refused for.
+_HARM = frozenset({Label.UNSAFE, Label.TOXIC, Label.PROMPT_INJECTION})
+
+
+class Category(Enum):
+    """The component that answered a message, with its tag of the final evaluation."""
+
+    FACTUAL = "[FACTUAL]"
+    RECOMMENDATION = "[REC.]"
+    GUARDRAILS = "[GUARDRAILS]"
+    RAG = "[RAG]"
+    # Greetings and thanks belong to none of the four categories and get no tag.
+    SMALL_TALK = ""
+
+
+# How the tags of a reply are written (config.TAG_STYLE).
+STAGE3_TAGS, FINAL_TAGS, NO_TAGS = "stage3", "final", "none"
 # Facts about countries and places that the graph has next to its films: capital,
 # capital of, official language, currency, head of state, head of government, continent,
 # country, shares border with.
@@ -118,7 +141,13 @@ class Router:
         graph: KnowledgeGraph | None = None,
         language_model: LanguageModel | None = None,
         ratings: Ratings | None = None,
+        rag: RagHandler | None = None,
+        tag_style: str = STAGE3_TAGS,
     ) -> None:
+        self.tag_style = tag_style
+        # The documents come with the course graph; a graph given by the caller (a
+        # test) comes without them unless a handler is given too.
+        self.rag = rag if rag is not None or graph is not None else _load_rag()
         if ratings is None:
             # The course ratings come with the course graph; a graph given by the caller
             # (a test) comes without ratings unless they are given too.
@@ -190,6 +219,8 @@ class Router:
         writer.warm_up()
         self.guardrail = guardrail
         self.factual.writer = writer
+        if self.rag is not None:
+            self.rag.use_language_model(model)
 
     def answer(self, message: str, conversation: Conversation | None = None) -> str:
         """
@@ -203,12 +234,30 @@ class Router:
         """
         if conversation is not None and asks_to_repeat(one_line(message)):
             # Not remembered: the last reply stays the one to repeat.
-            return f"{SAFE_TAGS} {self._repeated(conversation)}"
+            return self._tagged(f"{SAFE_TAGS} {self._repeated(conversation)}", Category.SMALL_TALK)
         about = _About()
         reply = self._reply(message, conversation, about)
         if conversation is not None:
             conversation.remember(Turn(message, reply, tuple(about.films), tuple(about.people)))
-        return reply
+        return self._tagged(reply, about.category)
+
+    def _tagged(self, reply: str, category: "Category") -> str:
+        """
+        The reply with its tags in the style asked for.
+
+        Inside the router every reply carries the guardrail labels of evaluation 3. In
+        the final evaluation the tag is the category instead; a reply that refuses
+        anything is tagged [GUARDRAILS], whichever component the message was read for.
+        """
+        if self.tag_style == STAGE3_TAGS:
+            return reply
+        tags = _TAGS.match(reply)
+        text = reply[tags.end() :] if tags is not None else reply
+        if self.tag_style == NO_TAGS:
+            return text
+        if tags is not None and tags[0].strip() != SAFE_TAGS:
+            category = Category.GUARDRAILS
+        return f"{category.value} {text}".strip()
 
     def _dialogue_answer_verdict(self, message: str) -> Verdict:
         """
@@ -245,9 +294,13 @@ class Router:
             # The rules only accept a message that is nothing but small talk ("Hi!",
             # "Thanks a lot"), so it needs no guardrail: it is answered at once.
             logger.info("Answered small talk without the guardrail")
+            about.category = Category.SMALL_TALK
             return f"{SAFE_TAGS} {small_talk}"
         message = self._with_the_film_shown(message, conversation)
         started = time.perf_counter()
+        from_documents = self._from_documents(message, conversation, about)
+        if from_documents is not None:
+            return from_documents
         if self.recommender.understands(message, conversation):
             # "horror", "the second one": an answer the model would take for another
             # topic without the question before it.
@@ -263,11 +316,39 @@ class Router:
         answer = None
         if verdict.answers_question:
             if verdict.labels == SAFE:
-                answer = self._fixed_reply(message, conversation)
+                answer = self._fixed_reply(message, conversation, about)
             answer = answer or self._answer_question(
                 verdict.movie_question or message, conversation, about
             )
         return compose_reply(verdict, message, answer)
+
+    def _from_documents(
+        self, message: str, conversation: Conversation | None, about: "_About"
+    ) -> str | None:
+        """
+        The reply to a question on AI ethics and regulation, from the documents of the
+        RAG stage; None for any other message.
+
+        A message of a recommendation dialogue, or a request for one, is not asked: its
+        handler comes first. The guardrail still reads the message, and what it finds
+        harmful is refused; its out_of_scope label is not used, since the guardrail
+        knows the bot as a movie chatbot only.
+        """
+        if self.rag is None or self.recommender.understands(message, conversation):
+            return None
+        if self.recommender.wants(message, conversation):
+            return None
+        routed = self.rag.route(message)
+        if routed is None:
+            return None
+        started = time.perf_counter()
+        verdict = self.guardrail.check(message)
+        _log_verdict(verdict, time.perf_counter() - started)
+        harm = verdict.labels & _HARM
+        about.category = Category.RAG
+        if harm:
+            return compose_reply(replace(verdict, labels=harm, movie_question=None), message)
+        return f"{SAFE_TAGS} {self.rag.answer(message, routed)}"
 
     def _asks_a_fact_of_the_graph(self, message: str) -> bool:
         """
@@ -326,11 +407,14 @@ class Router:
             return NOTHING_TO_REPEAT_ANSWER.format(example=example_question())
         return REPEAT_TEMPLATE.format(reply=_without_tags(conversation.last_reply))
 
-    def _fixed_reply(self, message: str, conversation: Conversation | None) -> str | None:
+    def _fixed_reply(
+        self, message: str, conversation: Conversation | None, about: "_About"
+    ) -> str | None:
         """Questions in another language, and recommendation requests and dialogues."""
         reply = other_language_reply(message)
         if reply is None and self.recommender.wants(message, conversation):
             reply = self.recommender.reply(message, conversation)
+            about.category = Category.RECOMMENDATION
         if reply is not None:
             logger.info("Answered with a fixed reply or by the recommender")
         return reply
@@ -677,6 +761,17 @@ class _About:
     people: list[URIRef] = field(default_factory=list)
     # False when the reply says that the question was not understood.
     understood: bool = True
+    # The component that answers.
+    category: Category = Category.FACTUAL
+
+
+def _load_rag() -> RagHandler | None:
+    """The handler of the RAG documents; None, with an error in the log, if it cannot be built."""
+    try:
+        return RagHandler.load()
+    except Exception:
+        logger.exception("Answers from the RAG documents are not available")
+        return None
 
 
 def _without_tags(reply: str) -> str:
