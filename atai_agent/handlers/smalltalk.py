@@ -14,6 +14,7 @@ the parser. A test checks that neither rule fires on the questions of the evalua
 """
 
 import re
+from dataclasses import dataclass
 
 from atai_agent.handlers.phrasing import choose, example_question
 
@@ -62,6 +63,21 @@ _TASTE = (
     r"|director)|do you (?:like|love|enjoy|watch) (?:\w+ ){0,2}(?:movies|films)"
     r"|have you seen (?:any )?(?:good )?(?:movies|films))"
 )
+# What the user tells about themselves, and questions about the bot's "life".
+_MOOD = (
+    r"(?:(?:i m|i am|i feel|feeling) (?:(?:so|very|really|a bit|quite|pretty) )?(?:sad|tired"
+    r"|happy|excited|stressed|sleepy|exhausted|lonely|fine|good|great|okay|ok|well)"
+    r"(?: today| tonight| right now)?"
+    r"|i (?:had|have had) (?:a|such a) (?:long|bad|rough|tough|hard|good|great|nice) day)"
+)
+_MEETING = r"(?:(?:nice|pleased|good|great|glad) to meet you(?: too)?)"
+_NAME = r"(?:(?:my name is|my name s|call me|i m called|i am called) [a-z]+(?: [a-z]+)?)"
+_PERSONAL = (
+    r"(?:how old are you|where are you from|where do you live|when were you (?:born|made|built)"
+    r"|do you have (?:a |any )?(?:name|family|friends|feelings|hobbies|body|pets?)"
+    r"|do you (?:ever )?(?:sleep|eat|dream|get tired|get bored)"
+    r"|are you (?:happy|sad|alive|tired|ok|okay|bored))"
+)
 _BORED = r"(?:i m (?:so |very )?bored|i am (?:so |very )?bored|so bored)"
 _JOKE = r"(?:tell me a joke|(?:say|tell me) something funny|make me laugh)"
 _THANKS = (
@@ -97,7 +113,8 @@ _SMALL_TALK = re.compile(
     rf"(?:(?P<wellbeing>{_WELLBEING})|(?P<identity>{_IDENTITY})|(?P<capabilities>{_CAPABILITIES})"
     rf"|(?P<offer>{_OFFER})|(?P<nature>{_NATURE})|(?P<maker>{_MAKER})|(?P<taste>{_TASTE})"
     rf"|(?P<bored>{_BORED})|(?P<joke>{_JOKE})|(?P<praise>{_PRAISE})|(?P<apology>{_APOLOGY})"
-    rf"|(?P<language>{_LANGUAGE})"
+    rf"|(?P<language>{_LANGUAGE})|(?P<mood>{_MOOD})|(?P<meeting>{_MEETING})|(?P<name>{_NAME})"
+    rf"|(?P<personal>{_PERSONAL})"
     rf"|(?P<thanks>{_THANKS})|(?P<goodbye>{_GOODBYE})|(?P<repeat>{_REPEAT})"
     rf"|(?P<acknowledgement>{_ACKNOWLEDGEMENT}))?"
 )
@@ -137,12 +154,12 @@ _RECOMMENDATION = re.compile(
 
 _INTRODUCTIONS = (
     "Hi! I am a movie chatbot. I can tell you who directed or starred in a movie, when it "
-    "came out or its genre, and recommend movies from the ones you liked. For example, ask "
-    "me: {example}",
-    "Hello! I answer questions about movies and the people who make them, and I recommend "
-    "movies: just tell me a few you enjoyed. You could also try: {example}",
-    "Hi there! Ask me about any movie, for example who directed it or when it was released, "
-    "or ask me to recommend one. Something like: {example}",
+    "came out or its genre, recommend movies from the ones you liked, and answer questions "
+    "on AI ethics and regulation. For example, ask me: {example}",
+    "Hello! I answer questions about movies and the people who make them, I recommend "
+    "movies, and I know the EU AI Act. You could try: {example}",
+    "Hi there! Ask me about any movie, ask me to recommend one, or ask me about AI ethics "
+    "and regulation. Something like: {example}",
 )
 _WELLBEING_REPLIES = (
     "I'm doing great, thanks for asking! Do you have a movie question? For example: {example}",
@@ -152,16 +169,17 @@ _WELLBEING_REPLIES = (
 )
 _IDENTITY_REPLIES = (
     "I am a movie chatbot: I answer questions about films and the people who make them, "
-    "from a movie knowledge graph. Try: {example}",
+    "from a movie knowledge graph, and questions on AI ethics and regulation. Try: {example}",
     "I'm a chatbot for movie questions. I know directors, cast, release dates, genres, "
     "awards and ratings. For example, ask me: {example}",
 )
 _CAPABILITY_REPLIES = (
     "I can tell you who directed or starred in a movie, when it came out, its genre, its "
-    "awards or its rating, and recommend movies like the ones you enjoyed. Ask me for "
-    "example: {example}",
-    "I answer questions about movies and the people who make them. I can also count and "
-    "compare, as in 'How many movies did Christopher Nolan direct?'. Try: {example}",
+    "awards or its rating, recommend movies like the ones you enjoyed, and answer questions "
+    "on AI ethics and regulation from the EU AI Act. Ask me for example: {example}",
+    "I answer questions about movies and the people who make them, and about AI ethics and "
+    "regulation. I can also count and compare, as in 'How many movies did Christopher Nolan "
+    "direct?'. Try: {example}",
 )
 _OFFER_REPLIES = (
     "That's kind of you! I'm the one here to help, though: ask me anything about movies, "
@@ -189,6 +207,25 @@ _BORED_REPLIES = (
     "How about a movie, then? Tell me one you enjoyed and I'll recommend similar ones. "
     "Or ask me, for example: {example}",
     "Let's find something interesting about a movie! You could ask: {example}",
+)
+_MOOD_REPLIES = (
+    "Thanks for telling me! If a movie would suit the mood, name a few you enjoyed and I "
+    "will recommend similar ones.",
+    "I hear you. A good movie might be just the thing: tell me a few you liked and I'll "
+    "suggest some.",
+)
+_MEETING_REPLIES = (
+    "Nice to meet you too! Ask me about movies or about AI regulation whenever you like.",
+    "Likewise! What would you like to know? For example: {example}",
+)
+_NAME_REPLIES = (
+    "Nice to meet you! What would you like to know? For example: {example}",
+    "Welcome! Ask me about movies or about AI regulation, for example: {example}",
+)
+_PERSONAL_REPLIES = (
+    "I'm a chatbot, so there is not much of a life to tell about. I'd rather talk about "
+    "movies, for example: {example}",
+    "As a chatbot I have none of that, I'm afraid. What I have is movie knowledge: {example}",
 )
 _JOKE_REPLIES = (
     "I'm better at movie facts than at jokes, I'm afraid. Ask me, for example: {example}",
@@ -268,26 +305,45 @@ _REPLIES = {
     "apology": _APOLOGY_REPLIES,
     "acknowledgement": _ACKNOWLEDGEMENT_REPLIES,
     "language": _LANGUAGE_REPLIES,
+    "mood": _MOOD_REPLIES,
+    "meeting": _MEETING_REPLIES,
+    "name": _NAME_REPLIES,
+    "personal": _PERSONAL_REPLIES,
     "thanks": _THANKS_REPLIES,
     "goodbye": _GOODBYES,
     "repeat": _REPEAT_REPLIES,
 }
 
 
-def small_talk_reply(message: str) -> str | None:
-    """The fixed reply to a greeting, thanks or a question about the bot, or None."""
+@dataclass(frozen=True)
+class SmallTalk:
+    """A small-talk message: what kind it is, and the fixed reply to it."""
+
+    kind: str
+    reply: str
+
+
+def small_talk(message: str) -> SmallTalk | None:
+    """The kind of a greeting, thanks or question about the bot with its fixed reply, or None."""
     if not message.strip():
         return None
     text = _normalize(message)
     if not text:
         # Only emojis or punctuation ("👋", ":)"): taken as a greeting.
-        return choose(_INTRODUCTIONS, "greeting").format(example=example_question())
+        reply = choose(_INTRODUCTIONS, "greeting").format(example=example_question())
+        return SmallTalk("greeting", reply)
     found = _SMALL_TALK.fullmatch(text)
     if found is None or not any(found.groupdict().values()):
         return None
     kind = next((kind for kind in _REPLIES if found[kind]), "greeting")
     replies = _REPLIES.get(kind, _INTRODUCTIONS)
-    return choose(replies, kind).format(example=example_question())
+    return SmallTalk(kind, choose(replies, kind).format(example=example_question()))
+
+
+def small_talk_reply(message: str) -> str | None:
+    """The fixed reply to a greeting, thanks or a question about the bot, or None."""
+    found = small_talk(message)
+    return found.reply if found is not None else None
 
 
 def other_language_reply(message: str) -> str | None:
