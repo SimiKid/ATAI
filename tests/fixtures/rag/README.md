@@ -8,7 +8,7 @@ One JSON object per line:
 |---|---|
 | `question` | the question as a user would ask it |
 | `origin` | `course` for the examples of the final evaluation description, `team` for our own |
-| `source` | the document that answers: `Regulation` or `Magnifica Humanitas` |
+| `source` | the document that answers: `Regulation`, `Magnifica Humanitas` or `Course script` |
 | `places` | the places that count as the right passage; a place also stands for its points ("Article 5(1)" for "Article 5(1)(c)") |
 | `answer_has` | figures and terms a right answer cannot do without, compared without case and spaces |
 
