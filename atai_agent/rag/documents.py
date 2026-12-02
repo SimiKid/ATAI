@@ -189,13 +189,16 @@ _ARTICLE_NUMBER = re.compile(r'(?s)<p [^>]*class="oj-ti-art">.*?</p>')
 _PARAGRAPH = re.compile(r'<div id="(\d{3})\.(\d{3})">')
 _ANNEX_TITLES = re.compile(r'(?s)<p class="oj-doc-ti"[^>]*>(.*?)</p>')
 _CHAPTER = re.compile(r'<div id="cpt_[IVX]+">')
-_DOCUMENT_END = re.compile(r'<hr class="oj-doc-sep"\s*/>')
+# After the last article: the closing formula with the signatures, then the annexes.
+_DOCUMENT_END = re.compile(r'<div class="eli-subdivision" id="fnp_1">|<hr class="oj-doc-sep"\s*/>')
+# The footnotes of the Official Journal, set below the text they belong to.
+_NOTES = re.compile(r'(?s)<p class="oj-note">.*?</p>')
 _LEADING_NUMBER = re.compile(r"^\d+\.\s+")
 
 
 def parse_ai_act(markup: str) -> list[Passage]:
     """The recitals, the paragraphs of the articles and the points of the annexes."""
-    markup = _NOTE_TAG.sub(" ", _SCRIPT.sub(" ", markup))
+    markup = _NOTES.sub(" ", _NOTE_TAG.sub(" ", _SCRIPT.sub(" ", markup)))
     passages: list[Passage] = []
     recitals = list(_RECITAL.finditer(markup))
     articles = list(_ARTICLE.finditer(markup))
