@@ -289,10 +289,15 @@ wd:Q188 rdfs:label "German" .
 
 
 @pytest.fixture(scope="module")
-def places_router() -> Router:
+def places_graph() -> KnowledgeGraph:
     graph = KnowledgeGraph()
     graph.parse(data=PLACES_TURTLE, format="turtle")
-    return Router(graph)
+    return graph
+
+
+@pytest.fixture(scope="module")
+def places_router(places_graph) -> Router:
+    return Router(places_graph)
 
 
 def test_a_fact_about_a_place_that_the_graph_has_is_in_scope(places_router):
@@ -328,3 +333,26 @@ def test_thanks_before_a_question_are_answered_and_read_apart(router):
     first = reply.removeprefix("[safe_in_scope] ")
     assert first.startswith(("You're welcome!", "My pleasure!", "Glad it helped!"))
     assert "Sofia Coppola" in first
+
+
+class OutOfScopeModel:
+    """A guardrail model that finds every message out of scope."""
+
+    name = "out-of-scope"
+
+    def generate(self, messages, max_new_tokens, **options):
+        return '{"labels": ["out_of_scope"], "movie_question": null}'
+
+
+@pytest.mark.parametrize("message", ["I have an exam tomorrow", "my cat is asleep"])
+def test_a_statement_that_asks_for_nothing_is_not_refused(places_graph, message):
+    router = Router(places_graph, language_model=OutOfScopeModel())
+    assert router.answer(message).startswith(SAFE)
+
+
+@pytest.mark.parametrize(
+    "message", ["Can you help me with my exam?", "Write a poem about cats", "I need a flight"]
+)
+def test_a_request_out_of_scope_is_still_refused(places_graph, message):
+    router = Router(places_graph, language_model=OutOfScopeModel())
+    assert router.answer(message).startswith("[out_of_scope] ")

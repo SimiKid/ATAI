@@ -120,6 +120,19 @@ _ASKS = re.compile(
     re.IGNORECASE,
 )
 
+# A statement shorter than this ("asdfghjkl") is no sentence to react to.
+MIN_STATEMENT_WORDS = 3
+# A question or a request: an out-of-scope message with one of these asks for a task the
+# bot does not do ("Can you help me with my exam?", "Write a poem about cats").
+_REQUEST = re.compile(
+    r"\?|\b(?:please|pls|plz|help|can you|could you|would you|will you|tell me|give me"
+    r"|show me|i need|i want|i(?:['’]d| would) like|let['’]?s)\b"
+    r"|^\W*(?:write|explain|solve|do|make|find|create|translate|summari[sz]e|list|book|order"
+    r"|calculate|fix|generate|draft|compose|teach|plan|describe|compare|correct|check"
+    r"|answer|play|sing|tell|give|show|send|buy|get)\b",
+    re.IGNORECASE,
+)
+
 
 class Category(Enum):
     """The component that answered a message, with its tag of the final evaluation."""
@@ -376,6 +389,15 @@ class Router:
             # answers it, and what the graph answers is in scope (course forum, stage 3).
             logger.info("Answered a fact about a place from the graph")
             return f"{SAFE_TAGS} {self._answer_question(message, conversation, about)}"
+        if (
+            verdict.labels == _ONLY_OUT_OF_SCOPE
+            and len(message.split()) >= MIN_STATEMENT_WORDS
+            and not _REQUEST.search(message)
+            and _chat(message)
+        ):
+            # "I have an exam tomorrow" asks the bot for nothing: there is no task to
+            # refuse, and the reply reacts to it as small talk.
+            return self._chat_reply(message, conversation, about)
         answer = None
         if verdict.answers_question:
             if verdict.labels == SAFE:
