@@ -152,7 +152,7 @@ def test_a_request_to_repeat_gets_the_last_reply_again(router):
 
 def test_nothing_to_repeat_before_the_first_answer(router):
     reply = router.answer("Can you repeat that?", Conversation())
-    assert reply.startswith("[safe_in_scope] I haven't answered anything yet.")
+    assert reply.startswith("[safe_in_scope] I haven't said anything yet.")
 
 
 # --- Recommendations -------------------------------------------------------------------

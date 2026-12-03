@@ -35,7 +35,6 @@ from atai_agent.handlers.guardrails import (
 )
 from atai_agent.handlers.guardrails.labels import Topic
 from atai_agent.handlers.guardrails.rules import only_refers_back, referred_noun, refers_back
-from atai_agent.handlers.phrasing import example_question
 from atai_agent.handlers.rag import RagHandler, asks_for_writing, names_document
 from atai_agent.handlers.recommendation import SHORT_ANSWER_WORDS, RecommendationHandler
 from atai_agent.handlers.smalltalk import (
@@ -97,9 +96,7 @@ UNKNOWN_REFERENCE_ANSWER = (
     "or the name in quotes? For example: Who starred in 'Inception'?"
 )
 REPEAT_TEMPLATE = "Sure, here it is again: {reply}"
-NOTHING_TO_REPEAT_ANSWER = (
-    "I haven't answered anything yet. You could ask me, for example: {example}"
-)
+NOTHING_TO_REPEAT_ANSWER = "I haven't said anything yet. What would you like to know?"
 # The same, naming what was recognized, so the user sees whether it was the right one.
 FILM_WITHOUT_RELATION_ANSWER = (
     "I found the movie {name}, but I'm not sure what you would like to know about it. You "
@@ -507,7 +504,7 @@ class Router:
 
     def _repeated(self, conversation: Conversation) -> str:
         if conversation.last_reply is None:
-            return NOTHING_TO_REPEAT_ANSWER.format(example=example_question())
+            return NOTHING_TO_REPEAT_ANSWER
         return REPEAT_TEMPLATE.format(reply=_without_tags(conversation.last_reply))
 
     def _fixed_reply(
