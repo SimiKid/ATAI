@@ -891,3 +891,20 @@ def test_a_room_keeps_its_taste_after_the_dialogue_ends(final_router):
     final_router.answer("thanks", conversation)
     assert final_router.answer(HORROR, conversation).startswith("[REC.] ")
     assert not first & set(conversation.recommendation.shown)
+
+
+def test_small_talk_in_a_dialogue_is_small_talk(final_router):
+    conversation = Conversation()
+    final_router.answer("Recommend me a comedy movie", conversation)
+    shown = list(conversation.recommendation.shown)
+    assert not final_router.answer("you're so funny", conversation).startswith("[REC.]")
+    assert not final_router.answer("sorry, my bad", conversation).startswith("[REC.]")
+    assert conversation.recommendation.shown == shown
+
+
+def test_thanks_before_a_movie_question_in_a_dialogue(final_router):
+    conversation = Conversation()
+    final_router.answer(HORROR, conversation)
+    reply = final_router.answer("perfect thanks! who directed Oldboy?", conversation)
+    assert reply.startswith("[FACTUAL] ")
+    assert reply.endswith("Oldboy was directed by Park Chan-wook.")

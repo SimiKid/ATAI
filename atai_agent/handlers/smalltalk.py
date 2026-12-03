@@ -10,7 +10,9 @@ available yet.
 The rules are deliberately narrow: small talk must make up the whole message ("Hi!",
 "Thanks a lot", "What can you do?"), so that "Hi, who directed Jaws?" still reaches
 the parser. A test checks that neither rule fires on the questions of the evaluation
-2 benchmark.
+2 benchmark. Small talk before a question ("Perfect, thanks! Who directed Alien?") is
+split from it (lead_in), so that the question is read without words that may be
+titles ("Perfect").
 """
 
 import re
@@ -21,7 +23,8 @@ from atai_agent.handlers.phrasing import choose, example_question
 _GREETING = r"(?:hi|hello|hey|hiya|howdy|greetings|yo|good (?:morning|afternoon|evening|day))"
 _WELLBEING = (
     r"(?:how are (?:you|u|ya)(?: doing)?(?: today)?|how is it going|how s it going|what s up"
-    r"|(?:and|what about|how about) you)"
+    r"|(?:and|what about|how about) you|how (?:is|s|was) your day(?: going| been)?(?: so far)?"
+    r"|how have you been|how do you do|how are things|what s new|you good)"
 )
 # The user offering help to the bot: "What can I do for you?", "Can I help you?"
 _OFFER = (
@@ -88,24 +91,35 @@ _THANKS = (
 )
 # Praise for the bot, and words that only acknowledge the last reply.
 _PRAISE = (
-    r"(?:you re|you are) (?:(?:so|very|really|the) )?(?:awesome|great|amazing|cool|nice|helpful"
-    r"|smart|best|the best)|good (?:bot|job)|nice (?:bot|job|one)|well done|great job"
+    r"(?:you re|you are|ur) (?:(?:so|very|really|pretty|quite|the) )?(?:awesome|great|amazing"
+    r"|cool|nice|helpful|smart|clever|funny|fun|kind|sweet|brilliant|best|the best)"
+    r"|good (?:bot|job)|nice (?:bot|job|one)|well done|great job"
 )
-_ACKNOWLEDGEMENT = (
-    r"(?:ok|okay|k|cool|nice|great|good|lol|haha|hahaha|hmm+|wow|alright|all right|got it"
-    r"|i see|interesting|awesome|perfect|sure|yes|no|yeah|nope|oh|ah)"
+_ACKNOWLEDGEMENT_WORD = (
+    r"(?:ok|okay|k|cool|nice|great|good|lol|haha|hahaha|hehe|lmao|hmm+|wow|alright|all right"
+    r"|got it|i see|interesting|awesome|perfect|sure|yes|no|yeah|nope|oh|ah|true|noted"
+    r"|that s (?:(?:so|very|really|pretty) )?(?:cool|great|nice|interesting|good|awesome|funny"
+    r"|amazing|fine|ok|okay|helpful|fair)|sounds (?:good|great|cool|interesting|fine|nice)"
+    r"|makes sense|fair enough|good to know)"
 )
-_APOLOGY = r"(?:sorry|my bad|oops|i m sorry|i am sorry)"
+# Up to three in a row: "ok cool", "haha nice", "oh i see".
+_ACKNOWLEDGEMENT = rf"(?:{_ACKNOWLEDGEMENT_WORD}(?: {_ACKNOWLEDGEMENT_WORD}){{0,2}})"
+_APOLOGY_WORD = r"(?:sorry|my bad|oops|my mistake|i m sorry|i am sorry)"
+# "sorry, my bad", "oops sorry about that"
+_APOLOGY = rf"(?:{_APOLOGY_WORD}(?: {_APOLOGY_WORD})?(?: (?:about that|for that))?)"
 _FAREWELL = (
     r"(?:bye|goodbye|bye bye|see you(?: later)?|have a nice day|good night|goodnight"
     r"|see ya|take care)"
 )
 # A farewell may follow thanks or an acknowledgement: "thanks bye", "ok goodbye".
 _GOODBYE = rf"(?:(?:{_THANKS}|{_ACKNOWLEDGEMENT}) )?{_FAREWELL}"
+# What a request to repeat may name: "that", "your last answer".
+_LAST_REPLY = r"(?:that|it|this|what you said|(?:your|the) (?:last )?(?:answer|message|reply))"
 _REPEAT = (
-    r"(?:(?:can|could|would) you (?:please )?(?:repeat|say) (?:that|it|this)(?: again)?"
-    r"|repeat (?:that|it)|say (?:that|it) again|what did you (?:just )?say|come again"
-    r"|pardon(?: me)?)(?: please)?"
+    rf"(?:(?:please )?(?:can|could|would) you (?:please )?repeat(?: {_LAST_REPLY})?(?: again)?"
+    rf"|(?:can|could|would) you (?:please )?say {_LAST_REPLY} again"
+    rf"|(?:please )?repeat(?: {_LAST_REPLY})?|say (?:that|it) again|say again"
+    r"|what did you (?:just )?say|what was that|come again|pardon(?: me)?)(?: please)?"
 )
 
 _SMALL_TALK = re.compile(
@@ -264,6 +278,28 @@ _REPEAT_REPLIES = (
     "Please ask your question again and I will answer it.",
     "I don't remember my previous message, sorry. Could you ask your question again?",
 )
+# A message that names nothing the bot knows and asks nothing it can answer ("i like
+# pizza"), when the language model cannot write the reply.
+_OTHER_REPLIES = (
+    "I'm not sure what to say to that, but I'm happy to help with movies. You could ask: {example}",
+    "I don't have an answer to that one. Movies are what I know best, for example: {example}",
+)
+# What the reply to a question says first when small talk came before it.
+_LEAD_IN_REPLIES = {
+    "greeting": ("Hi!", "Hello!"),
+    "thanks": ("You're welcome!", "My pleasure!", "Glad it helped!"),
+    "apology": ("No problem!", "No worries!"),
+    "praise": ("Thank you!", "Thanks!"),
+    "meeting": ("Nice to meet you too!",),
+}
+# Small talk that may come before a question.
+_LEAD_IN_KINDS = frozenset({*_LEAD_IN_REPLIES, "acknowledgement"})
+# Where small talk before a question may end: "Thanks a lot, that was helpful. Who ...".
+_LEAD_IN_END = re.compile(r"[,.!?;:]+\s*|\s+-+\s+")
+# Words that answer a question of the bot, which must reach the dialogue with what
+# follows them: "no, I don't like her", "yes, he is good!".
+_ANSWER_WORDS = frozenset("yes yeah yep yup no nope nah sure not".split())
+
 _RECOMMENDATION_REPLIES = (
     "Sorry, I cannot give personal recommendations yet. I can tell you about a specific "
     "movie, though: who directed it, who starred in it, when it came out or what its genre "
@@ -338,6 +374,42 @@ def small_talk(message: str) -> SmallTalk | None:
     kind = next((kind for kind in _REPLIES if found[kind]), "greeting")
     replies = _REPLIES.get(kind, _INTRODUCTIONS)
     return SmallTalk(kind, choose(replies, kind).format(example=example_question()))
+
+
+def lead_in(message: str) -> tuple[SmallTalk | None, str]:
+    """
+    Small talk at the start of a message, and the rest of it: "Perfect, thanks! Who
+    directed Alien?" gives the thanks and "Who directed Alien?". The longest such start
+    is taken ("Thanks a lot, that was helpful. Who starred in it?"). (None, message)
+    when the message does not start with small talk, or is nothing else.
+    """
+    if small_talk(message) is not None:
+        return None, message
+    found: tuple[SmallTalk | None, str] = (None, message)
+    for end in _LEAD_IN_END.finditer(message):
+        head, rest = message[: end.start()], message[end.end() :].strip()
+        if not rest:
+            break
+        chat = small_talk(head)
+        if (
+            chat is None
+            or chat.kind not in _LEAD_IN_KINDS
+            or _ANSWER_WORDS & set(_normalize(head).split())
+        ):
+            continue
+        found = (chat, rest)
+    return found
+
+
+def lead_in_reply(kind: str) -> str:
+    """What a reply says first after small talk of ``kind``: "You're welcome!"; or ""."""
+    replies = _LEAD_IN_REPLIES.get(kind)
+    return choose(replies, f"lead-in {kind}") if replies else ""
+
+
+def other_reply() -> str:
+    """The fixed reply to a message that names nothing the bot knows and asks nothing."""
+    return choose(_OTHER_REPLIES, "other").format(example=example_question())
 
 
 def small_talk_reply(message: str) -> str | None:

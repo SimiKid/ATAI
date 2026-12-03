@@ -624,8 +624,9 @@ def test_small_talk_is_answered_without_the_guardrail(qa_graph, message):
 def test_small_talk_with_anything_else_goes_through_the_model(qa_graph):
     model = ScriptedModel()
     Router(qa_graph, language_model=model).answer("Hi, who directed Jaws?")
-    # The guardrail sees the message first; the wording of the answer comes after.
-    assert model.messages[0] == "Hi, who directed Jaws?"
+    # The guardrail sees the question first, without the greeting before it, which the
+    # rules found to be small talk; the wording of the answer comes after.
+    assert model.messages[0] == "who directed Jaws?"
 
 
 def test_router_keeps_answering_when_the_model_fails(qa_graph):

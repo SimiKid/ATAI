@@ -41,7 +41,10 @@ from atai_agent.handlers.recommendation import SHORT_ANSWER_WORDS, Recommendatio
 from atai_agent.handlers.smalltalk import (
     asks_for_recommendations,
     asks_to_repeat,
+    lead_in,
+    lead_in_reply,
     other_language_reply,
+    other_reply,
     small_talk,
 )
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
@@ -268,7 +271,16 @@ class Router:
             # Not remembered: the last reply stays the one to repeat.
             return self._tagged(f"{SAFE_TAGS} {self._repeated(conversation)}", Category.SMALL_TALK)
         about = _About()
-        reply = self._reply(message, conversation, about)
+        chat, question = None, message
+        if not looks_like_sparql(message):
+            chat, question = lead_in(one_line(message))
+        if chat is not None:
+            # "Perfect, thanks! Who directed Alien?": the question is read without the
+            # thanks, whose "Perfect" is also a film, and the reply thanks back.
+            logger.info("Read %r without the small talk before it", question)
+        reply = self._reply(question, conversation, about)
+        if chat is not None:
+            reply = _after(lead_in_reply(chat.kind), reply)
         if conversation is not None:
             conversation.remember(
                 Turn(
@@ -363,7 +375,21 @@ class Router:
             answer = answer or self._answer_question(
                 verdict.movie_question or message, conversation, about
             )
+            if about.names_nothing and verdict.labels == SAFE and _chat(message):
+                return self._chat_reply(message, conversation, about)
         return compose_reply(verdict, message, answer)
+
+    def _chat_reply(self, message: str, conversation: Conversation | None, about: "_About") -> str:
+        """
+        The reply to a message that names no film or person and asks nothing the bot can
+        answer ("you're funny", "i like pizza"): small talk, rather than asking for a
+        title in quotes. The language model writes it, checked as all small talk is.
+        """
+        logger.info("Answered as small talk: the message names nothing the graph has")
+        about.category = Category.SMALL_TALK
+        about.understood = True
+        reply = self.small_talk.write(message, "other", other_reply(), _topic(conversation))
+        return f"{SAFE_TAGS} {reply}"
 
     def _from_documents(
         self, message: str, conversation: Conversation | None, about: "_About"
@@ -541,10 +567,18 @@ class Router:
             not_in_data = _not_in_data(message)
             if not_in_data is None:
                 about.understood = False
+                about.names_nothing = True
             return not_in_data or ENTITY_NOT_FOUND_ANSWER
         except RelationNotFound as error:
             about.understood = False
-            return self._relation_not_found(error.mention, message)
+            answer = self._relation_not_found(error.mention, message)
+            # No name written as one, among other words: "do you dream of electric
+            # sheep?" found only the film "Electric Sheep". A lower-case title alone
+            # ("dunkirk") is still taken for a title.
+            about.names_nothing = answer == RELATION_NOT_FOUND_ANSWER and (
+                error.mention is None or len(error.mention.text.split()) < len(message.split())
+            )
+            return answer
         logger.info(
             "Parsed as %s %s, looking for the %s (%s approach)",
             question.entity,
@@ -792,6 +826,19 @@ def _not_in_data(message: str) -> str | None:
     return NOT_IN_DATA_TEMPLATE.format(name=title)
 
 
+# Chat that names nothing is short: a longer message is a question the bot did not read.
+MAX_CHAT_WORDS = 12
+# Words of a movie question: "when was Blorptastic released?" asks about a missing title.
+_MOVIE_WORD = re.compile(
+    r"\b(?:movies?|films?|actors?|actress(?:es)?|direct\w*|star(?:s|red|ring)?|cast|releas\w*"
+    r"|came out|come out|genres?|awards?|oscars?|nominat\w*|won|rat(?:ed|ing)|scor\w*|compos\w*"
+    r"|music|soundtrack|writ\w*|wrote|screenplay|produc\w*|sequels?|prequels?|series"
+    r"|characters?|role|play(?:s|ed)?|voiced?|plot|about|budget|box office|imdb|born|died?"
+    r"|age|old|long|runtime|language|country|countries)\b",
+    re.IGNORECASE,
+)
+# A word written as a name: "Atlantis", "Xyzzy", but not "I" or "I'm".
+_NAME_WORD = re.compile(r"[\"'“‘(]*(?!I\b|I['’])[A-Z]")
 # Beyond this length, only the question of a message is read (see question_part).
 LONG_MESSAGE_CHARS = 300
 # The start of a question: a movie question in a recommendation dialogue begins so.
@@ -841,6 +888,8 @@ class _About:
     people: list[URIRef] = field(default_factory=list)
     # False when the reply says that the question was not understood.
     understood: bool = True
+    # True when the message names no film or person the graph has, as a name or in quotes.
+    names_nothing: bool = False
     # The component that answers.
     category: Category = Category.FACTUAL
     # The question the RAG documents answered, if they did.
@@ -864,6 +913,36 @@ def _topic(conversation: Conversation | None) -> str:
     if last.asked is not None:
         return "AI ethics and regulation"
     return "movies" if last.films or last.people else ""
+
+
+def _after(first: str, reply: str) -> str:
+    """The reply with ``first`` said before it, after its tags, unless it refuses."""
+    tags = _TAGS.match(reply)
+    if not first or tags is None or tags[0].strip() != SAFE_TAGS:
+        return reply
+    return f"{SAFE_TAGS} {first} {reply[tags.end() :]}"
+
+
+def _chat(message: str) -> bool:
+    """
+    Whether a message that named nothing reads as chat rather than as a movie question
+    about a title the graph lacks: short, with no word of a movie question ("released",
+    "directed") and no name written with a capital letter or in quotes.
+    """
+    words = len(message.split())
+    if not words or words > MAX_CHAT_WORDS or quoted_range(message) is not None:
+        return False
+    if _MOVIE_WORD.search(message):
+        return False
+    return not any(_NAME_WORD.match(word) for word in _sentence_words(message))
+
+
+def _sentence_words(message: str) -> list[str]:
+    """The words of a message, but the first of each sentence, which has a capital."""
+    words = []
+    for sentence in re.split(r"(?<=[.!?])\s+", message.strip()):
+        words.extend(sentence.split()[1:])
+    return words
 
 
 def _without_tags(reply: str) -> str:

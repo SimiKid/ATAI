@@ -2,7 +2,9 @@
 Small talk written by the language model instead of a fixed sentence.
 
 The rules of smalltalk.py still decide what small talk is and of which kind ("Hi!",
-"Thanks a lot", "Who made you?"): that keeps a movie question out of it. The model
+"Thanks a lot", "Who made you?"): that keeps a movie question out of it. A message
+that names nothing the bot knows and asks nothing it can answer ("i like pizza") is
+of the kind "other" (Router). The model
 then writes the reply to the user's own words, in a tone that changes from reply to
 reply, so that the bot does not sound like a list of prepared sentences.
 
@@ -62,10 +64,24 @@ GUIDANCE = {
     "meeting": "says it is nice to meet you; return it",
     "name": "tells you their name; greet them by it",
     "personal": "asks something personal about you; answer lightly that a chatbot has none",
+    "other": (
+        "wrote something you have no answer for; react to it in one short, kind sentence, "
+        "without asking anything and without offering help with it"
+    ),
 }
 # Kinds whose reply is followed by an example of what to ask.
 WITH_EXAMPLE = frozenset(
-    {"greeting", "wellbeing", "identity", "capabilities", "nature", "maker", "bored", "language"}
+    {
+        "greeting",
+        "wellbeing",
+        "identity",
+        "capabilities",
+        "nature",
+        "maker",
+        "bored",
+        "language",
+        "other",
+    }
 )
 EXAMPLE_LEADS = ("For example, ask me:", "You could ask:", "Try:")
 TONES = ("warm", "cheerful", "relaxed", "playful", "brief and friendly")
@@ -101,6 +117,13 @@ FEW_SHOT = (
         "Thank you, very helpful",
         "You're welcome! Happy to look up more of the AI Act whenever you need it.",
     ),
+    (
+        "other",
+        "relaxed",
+        "movies",
+        "my cat is asleep on my keyboard",
+        "Sounds like the cat found the coziest spot in the house.",
+    ),
 )
 
 # Words with a capital letter that a reply may contain inside a sentence.
@@ -114,6 +137,9 @@ _PRETENDS = re.compile(r"\bpretend", re.IGNORECASE)
 _SPACE = re.compile(r"\s+")
 _SENTENCE_END = re.compile(r"[.!?]$")
 _WORD = re.compile(r"[A-Za-z][\w']*")
+_SENTENCE = re.compile(r"[^.!?]+[.!?]+")
+# A reaction shorter than this ("Oops!") keeps the sentence after it.
+MIN_REACTION_WORDS = 3
 
 
 class SmallTalkWriter:
@@ -141,6 +167,10 @@ class SmallTalkWriter:
             logger.info("Rejected small talk reply %r: %s", text, problem)
             return fixed
         logger.info("Small talk (%s) written in %.2fs", kind, time.perf_counter() - started)
+        if kind == "other":
+            # The model tends to go on with offers it cannot keep ("If you need help with
+            # studying, feel free to ask"): its first words of reaction are kept.
+            text = _reaction(text)
         if kind in WITH_EXAMPLE:
             text = f"{text} {choose(EXAMPLE_LEADS, 'small talk example')} {example_question()}"
         return text
@@ -148,6 +178,20 @@ class SmallTalkWriter:
     def warm_up(self) -> None:
         """Write one reply, so that the model's cache of the instructions is ready."""
         self.write("Hello!", "greeting", "")
+
+
+def _reaction(text: str) -> str:
+    """
+    The first sentence of a reply, with the next one when the first is only a word or
+    two ("Oops!"), as long as it asks nothing.
+    """
+    sentences = _SENTENCE.findall(text)
+    if not sentences:
+        return text
+    kept = sentences[0].strip()
+    if len(kept.split()) < MIN_REACTION_WORDS and len(sentences) > 1 and "?" not in sentences[1]:
+        kept = f"{kept} {sentences[1].strip()}"
+    return kept
 
 
 def build_prompt(message: str, kind: str, tone: str, topic: str = "") -> list[ChatMessage]:

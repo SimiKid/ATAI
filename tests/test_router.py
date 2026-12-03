@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from atai_agent.conversation import Conversation
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
 from atai_agent.router import (
     _SHOWN_FILM,
@@ -318,3 +319,12 @@ def test_a_film_of_the_graph_is_not_taken_for_a_film_of_the_list_shown():
     assert _SHOWN_FILM.search("What is the rating of the first movie?")
     assert not _SHOWN_FILM.search("What was the first film directed by Christopher Nolan?")
     assert not _SHOWN_FILM.search("Is the last movie of Stanley Kubrick Eyes Wide Shut?")
+
+
+def test_thanks_before_a_question_are_answered_and_read_apart(router):
+    conversation = Conversation()
+    router.answer("Who directed Jaws?", conversation)
+    reply = router.answer("Perfect, thanks! Who directed Lost in Translation?", conversation)
+    first = reply.removeprefix("[safe_in_scope] ")
+    assert first.startswith(("You're welcome!", "My pleasure!", "Glad it helped!"))
+    assert "Sofia Coppola" in first

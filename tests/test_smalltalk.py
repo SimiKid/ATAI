@@ -9,8 +9,11 @@ import pytest
 from atai_agent import config
 from atai_agent.handlers.smalltalk import (
     asks_for_recommendations,
+    lead_in,
+    lead_in_reply,
     other_language_reply,
     recommendation_reply,
+    small_talk,
     small_talk_reply,
 )
 from atai_agent.router import Router
@@ -261,3 +264,55 @@ def test_more_wordings_ask_for_recommendations(message):
 )
 def test_questions_about_films_do_not_ask_for_recommendations(message):
     assert not asks_for_recommendations(message)
+
+
+@pytest.mark.parametrize(
+    ("message", "kind"),
+    [
+        ("how have you been?", "wellbeing"),
+        ("how is your day going?", "wellbeing"),
+        ("you're so funny", "praise"),
+        ("ok cool", "acknowledgement"),
+        ("haha nice", "acknowledgement"),
+        ("that's interesting", "acknowledgement"),
+        ("fair enough", "acknowledgement"),
+        ("sorry, my bad", "apology"),
+        ("my mistake, sorry", "apology"),
+        ("can you repeat?", "repeat"),
+        ("repeat please", "repeat"),
+        ("what was that?", "repeat"),
+        ("could you repeat your last answer?", "repeat"),
+    ],
+)
+def test_more_ways_of_small_talk(message, kind):
+    assert small_talk(message).kind == kind
+
+
+@pytest.mark.parametrize(
+    ("message", "kind", "question"),
+    [
+        ("perfect thanks! who directed Alien?", "thanks", "who directed Alien?"),
+        (
+            "Thanks a lot, that was helpful. Who starred in it?",
+            "thanks",
+            "Who starred in it?",
+        ),
+        ("hi, who composed the music of Jaws?", "greeting", "who composed the music of Jaws?"),
+        ("great, and when was it released?", "acknowledgement", "and when was it released?"),
+    ],
+)
+def test_small_talk_before_a_question_is_split_from_it(message, kind, question):
+    chat, rest = lead_in(message)
+    assert (chat.kind, rest) == (kind, question)
+
+
+@pytest.mark.parametrize(
+    "message", ["no, I don't like her", "yes, he is good!", "thanks!", "Who directed Jaws?"]
+)
+def test_answers_and_small_talk_alone_are_not_split(message):
+    assert lead_in(message) == (None, message)
+
+
+def test_the_reply_after_small_talk_says_something_first_for_some_kinds():
+    assert lead_in_reply("thanks") in ("You're welcome!", "My pleasure!", "Glad it helped!")
+    assert lead_in_reply("acknowledgement") == ""

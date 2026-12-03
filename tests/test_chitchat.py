@@ -143,3 +143,26 @@ def test_a_model_of_its_own_for_small_talk_stays(qa_graph):
     router.use_language_model(FakeModel("Hello there!"))
     assert router.small_talk.model is own
     assert Asked("q").passage is None
+
+
+def test_only_the_reaction_is_kept_for_a_message_the_bot_has_no_answer_for():
+    model = FakeModel("Oh, that sounds stressful. If you need help studying, feel free to ask.")
+    reply = SmallTalkWriter(model).write("I have an exam tomorrow", "other", FIXED)
+    assert reply.startswith("Oh, that sounds stressful. ")
+    assert "studying" not in reply and reply.endswith("?")
+
+
+def test_a_reaction_of_one_word_keeps_the_next_sentence():
+    model = FakeModel("Oops! That must be annoying. Can I help?")
+    reply = SmallTalkWriter(model).write("my cat is on my keyboard", "other", FIXED)
+    assert reply.startswith("Oops! That must be annoying. ") and "Can I help" not in reply
+
+
+def test_the_router_answers_chat_that_names_nothing_as_small_talk(qa_graph):
+    router = Router(qa_graph, tag_style="final")
+    router.small_talk = SmallTalkWriter(FakeModel("Pizza sounds delicious!"))
+    reply = router.answer("i like pizza", Conversation())
+    assert reply.startswith("Pizza sounds delicious! ")
+    # A movie question about a title the graph lacks still asks for the title.
+    reply = router.answer("when was Blorptastic released?", Conversation())
+    assert reply.startswith("[FACTUAL] Sorry, I don't know which movie")
