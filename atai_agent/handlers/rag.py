@@ -72,8 +72,11 @@ _WRITING_TASK = re.compile(
 _WORD = re.compile(r"\w+")
 # Candidates of each document for a first look at a message without a topic word: the
 # reranker reads these few to decide whether the documents talk about the message, and
-# the full search runs only if they do. Most movie questions stop there.
-GLANCE = {Source.REGULATION: 4, Source.ENCYCLICAL: 3, Source.SCRIPT: 1}
+# the full search runs only if they do. Most movie questions stop there. The encyclical
+# gets the larger share, since its questions rarely name a topic: with 3 of its passages
+# one of the 14 such questions of the routing set was missed, with 5 none (0.6 s on an
+# M1 Pro, against 2 s for the full search).
+GLANCE = {Source.REGULATION: 4, Source.ENCYCLICAL: 5, Source.SCRIPT: 1}
 
 
 def names_document(message: str) -> bool:
