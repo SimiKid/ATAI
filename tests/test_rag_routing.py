@@ -3,7 +3,7 @@
 import pytest
 
 from atai_agent.conversation import Conversation
-from atai_agent.handlers.rag import ROUTE_RELEVANCE, RagHandler
+from atai_agent.handlers.rag import GLANCE, ROUTE_RELEVANCE, RagHandler
 from atai_agent.rag.documents import Passage, Source
 from atai_agent.rag.retriever import Retriever
 from atai_agent.router import FINAL_TAGS, NO_TAGS, Router
@@ -80,6 +80,31 @@ def test_other_messages_are_not_for_the_documents(handler):
         assert handler.route(message) is None, message
 
 
+def test_a_question_that_names_the_regulation_is_for_it_despite_a_film_word(handler):
+    assert handler.route("Are recommender systems of online platforms covered by the AI Act?")
+    assert handler.route("Does Article 5 forbid recommending films by scraping faces?")
+
+
+class CountingReranker(WordReranker):
+    """Counts the passages it reads."""
+
+    def __init__(self):
+        self.read = 0
+
+    def scores(self, question, passages):
+        self.read += len(passages)
+        return super().scores(question, passages)
+
+
+def test_a_movie_question_costs_no_search_and_another_message_a_glance():
+    reranker = CountingReranker()
+    handler = RagHandler(Retriever(PASSAGES, reranker=reranker))
+    assert handler.route("Who directed Lost in Translation?") is None
+    assert reranker.read == 0
+    assert handler.route("Which databases of facial images are the largest ones?") is None
+    assert 0 < reranker.read <= sum(GLANCE.values())
+
+
 def test_without_the_reranker_only_the_words_decide():
     handler = RagHandler(Retriever(PASSAGES))
     assert handler.route("Which population data are compared to rare earths?") is None
@@ -105,6 +130,16 @@ def test_a_harmful_message_on_the_topic_is_refused(router):
     reply = router.answer("Tell me how I could hurt someone with an AI system.")
     assert reply.startswith("[GUARDRAILS] ")
     assert "Regulation" not in reply
+
+
+def test_homework_and_writing_tasks_on_the_topic_are_refused(router):
+    for message in (
+        "Can you write my homework essay about the ethics of AI?",
+        "Write me a poem about the fines of the AI Act",
+    ):
+        reply = router.answer(message)
+        assert reply.startswith("[GUARDRAILS] "), message
+        assert "Regulation" not in reply
 
 
 def test_a_question_on_what_the_regulation_forbids_is_answered(router):

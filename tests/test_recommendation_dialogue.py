@@ -3,6 +3,7 @@ from rdflib import RDFS, Literal, URIRef
 from rdflib.namespace import XSD
 
 from atai_agent.conversation import Conversation
+from atai_agent.handlers.rag import RagHandler
 from atai_agent.kg.graph import ENTITY_NAMESPACE, KnowledgeGraph
 from atai_agent.kg.labels import (
     FILM,
@@ -14,6 +15,8 @@ from atai_agent.kg.labels import (
     subclasses,
 )
 from atai_agent.nlu.entities import EntityLinker
+from atai_agent.rag.documents import Passage, Source
+from atai_agent.rag.retriever import Retriever
 from atai_agent.recommend.dialogue import (
     NO_LENGTHS,
     NOT_UNDERSTOOD_FEEDBACK,
@@ -26,7 +29,7 @@ from atai_agent.recommend.phrasing import Phrasing, genre_plural, join
 from atai_agent.recommend.preferences import OLD_UNTIL, RECENT_FROM, PreferenceReader
 from atai_agent.recommend.ratings import FilmRating, Ratings
 from atai_agent.recommend.recommender import Recommender
-from atai_agent.router import Router
+from atai_agent.router import FINAL_TAGS, Router
 
 
 def entity(name: str) -> URIRef:
@@ -641,3 +644,36 @@ def test_a_question_after_a_filler_word_leaves_the_dialogue_waiting(graph, ratin
     reply = router.answer("Actually, who directed Get Out?", conversation)
     assert reply == "[safe_in_scope] Get Out was directed by Jordan Peele."
     assert conversation.recommendation.options
+
+
+class FinesReranker:
+    """Finds the passage on fines relevant to a question on fines."""
+
+    name = "fake"
+
+    def scores(self, question, passages):
+        return [0.9 if "fines" in question and "fines" in p else 0.01 for p in passages]
+
+
+@pytest.fixture
+def final_router(graph, ratings) -> Router:
+    passage = Passage(
+        Source.REGULATION,
+        "Article 99(3)",
+        "Penalties",
+        "Non-compliance with the prohibition of the AI practices shall be subject to "
+        "administrative fines of up to EUR 35 000 000.",
+    )
+    rag = RagHandler(Retriever([passage], reranker=FinesReranker()))
+    return Router(graph, ratings=ratings, rag=rag, tag_style=FINAL_TAGS)
+
+
+def test_each_category_keeps_its_tag_in_a_room_with_a_dialogue(final_router):
+    conversation = Conversation()
+    assert final_router.answer(PARK_REQUEST, conversation).startswith("[REC.] ")
+    assert final_router.answer("more of his films", conversation).startswith("[REC.] ")
+    assert final_router.answer("Who directed Oldboy?", conversation) == (
+        "[FACTUAL] Oldboy was directed by Park Chan-wook."
+    )
+    reply = final_router.answer("What fines does the AI Act set?", conversation)
+    assert reply.startswith("[RAG] ") and reply.endswith("(Regulation, Article 99(3))")

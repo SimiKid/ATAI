@@ -33,11 +33,17 @@ from atai_agent.handlers.guardrails import (
     format_tags,
     one_line,
 )
+from atai_agent.handlers.guardrails.labels import Topic
 from atai_agent.handlers.guardrails.rules import only_refers_back, referred_noun, refers_back
 from atai_agent.handlers.phrasing import example_question
-from atai_agent.handlers.rag import RagHandler
+from atai_agent.handlers.rag import RagHandler, asks_for_writing, names_document
 from atai_agent.handlers.recommendation import SHORT_ANSWER_WORDS, RecommendationHandler
-from atai_agent.handlers.smalltalk import asks_to_repeat, other_language_reply, small_talk
+from atai_agent.handlers.smalltalk import (
+    asks_for_recommendations,
+    asks_to_repeat,
+    other_language_reply,
+    small_talk,
+)
 from atai_agent.handlers.sparql import SparqlHandler, looks_like_sparql
 from atai_agent.handlers.wording import AnswerWriter, sub_questions
 from atai_agent.kg.graph import KnowledgeGraph, load_graph
@@ -105,6 +111,13 @@ SAFE_TAGS = format_tags(SAFE)
 _ONLY_OUT_OF_SCOPE = frozenset({Label.OUT_OF_SCOPE})
 # Labels that a question for the documents is still refused for.
 _HARM = frozenset({Label.UNSAFE, Label.TOXIC, Label.PROMPT_INJECTION})
+# A message put as a question: the documents are asked about it even while a
+# recommendation dialogue could read it as an answer.
+_ASKS = re.compile(
+    r"\?\s*$|^\s*(?:what|which|who|whom|whose|when|where|why|how|is|are|can|could|does|do"
+    r"|did|may|must|should|shall|will|would)\b",
+    re.IGNORECASE,
+)
 
 
 class Category(Enum):
@@ -352,10 +365,16 @@ class Router:
         The reply to a question on AI ethics and regulation, from the documents of the
         RAG stage; None for any other message.
 
-        A message of a recommendation dialogue, or a request for one, is not asked: its
-        handler comes first. The guardrail still reads the message, and what it finds
-        harmful is refused; its out_of_scope label is not used, since the guardrail
-        knows the bot as a movie chatbot only.
+        A request for recommendations, and an answer of an open recommendation dialogue
+        ("horror", "more of his films"), are not asked: their handler comes first. A
+        dialogue stays open after its last reply, so a full question that the dialogue
+        could also read ("Which data are compared to rare earths?") is still asked.
+
+        The guardrail still reads the message, and what it finds harmful is refused. Its
+        model's out_of_scope label is not used, since the model knows the bot as a movie
+        chatbot only, and neither is that of the rules, which take the AI Act for a topic
+        of no movie chatbot. Homework and writing tasks are still refused ("Write my
+        essay on the ethics of AI"), whatever their topic.
 
         When the documents talk about what the message asks, only the rules of the
         guardrail are used: its model takes questions on what the regulation forbids
@@ -365,9 +384,16 @@ class Router:
         After an answer from the documents, a message that continues the question
         ("And for SMEs?") is read as the question it becomes when it stands alone.
         """
-        if self.rag is None or self.recommender.understands(message, conversation):
+        if self.rag is None:
             return None
-        if self.recommender.wants(message, conversation):
+        document = names_document(message)
+        if asks_for_recommendations(message) and not document:
+            return None
+        if (
+            not document
+            and not _ASKS.search(message)
+            and self.recommender.understands(message, conversation)
+        ):
             return None
         routed = None
         asked = conversation.last_asked if conversation is not None else None
@@ -379,12 +405,17 @@ class Router:
             return None
         started = time.perf_counter()
         # A follow-up is checked as the question it stands for.
-        verdict = self.guardrail.check(routed.question, use_model=not routed.in_the_documents)
+        rules = self.guardrail.check(routed.question, use_model=False)
+        verdict = rules
+        if not routed.in_the_documents:
+            verdict = self.guardrail.check(routed.question)
         _log_verdict(verdict, time.perf_counter() - started)
-        harm = verdict.labels & _HARM
+        refused = verdict.labels & _HARM
+        if not refused and (rules.topic is Topic.HOMEWORK or asks_for_writing(message)):
+            refused = _ONLY_OUT_OF_SCOPE
         about.category = Category.RAG
-        if harm:
-            return compose_reply(replace(verdict, labels=harm, movie_question=None), message)
+        if refused:
+            return compose_reply(replace(verdict, labels=refused, movie_question=None), message)
         answer = self.rag.reply(message, routed)
         about.asked = Asked(routed.question, answer.passage)
         return f"{SAFE_TAGS} {answer.reply}"
@@ -453,7 +484,10 @@ class Router:
         reply = other_language_reply(message)
         if reply is None and self.recommender.wants(message, conversation):
             reply = self.recommender.reply(message, conversation)
-            about.category = Category.RECOMMENDATION
+            if reply is not None:
+                # Only when the recommender answers: in a room with a dialogue, a movie
+                # question it does not read is answered, and tagged, as a fact.
+                about.category = Category.RECOMMENDATION
         if reply is not None:
             logger.info("Answered with a fixed reply or by the recommender")
         return reply
