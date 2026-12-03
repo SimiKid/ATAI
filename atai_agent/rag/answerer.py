@@ -199,7 +199,7 @@ class RagAnswerer:
         text = _whole_sentences(_SPACE.sub(" ", parsed[2] or "").strip()) if parsed else ""
         if not numbers or not text:
             logger.info("Rejected RAG reply %r: not in the form asked for", reply)
-            return _extract(question, passages[0])
+            return _quoted(question, found[0])
         # Of several passages named, the one the answer shares most words with is cited.
         said = set(terms(text))
         cited = [passages[number - 1] for number in numbers]
@@ -212,7 +212,7 @@ class RagAnswerer:
         problem = check_answer(text, question, passages if script else cited)
         if problem is not None:
             logger.info("Rejected RAG answer %r: %s", text, problem)
-            return _extract(question, passage)
+            return _quoted(question, next(item for item in found if item.passage is passage))
         return RagAnswer(text, passage, "model")
 
     def warm_up(self) -> None:
@@ -296,6 +296,18 @@ def check_answer(text: str, question: str, passages: list[Passage]) -> str | Non
     if invented:
         return f"number {invented[0]} is not in the passage"
     return None
+
+
+def _quoted(question: str, found: Found) -> RagAnswer | None:
+    """
+    The sentence of a passage quoted in place of an answer of the model that cannot be
+    used; None when the passage is not relevant enough to stand for the answer. "Who is
+    the pope?" finds a paragraph that names an earlier pope: quoting it would answer
+    the question wrongly, and the next document or "I could not find this" is better.
+    """
+    if found.relevance < QUOTED_RELEVANCE:
+        return None
+    return _extract(question, found.passage)
 
 
 def _extract(question: str, passage: Passage) -> RagAnswer:

@@ -153,6 +153,14 @@ def test_a_very_relevant_passage_is_quoted_when_the_model_finds_no_answer():
     assert answer.path == "extract" and answer.passage is FINE
 
 
+def test_a_rejected_answer_from_a_weak_passage_is_not_quoted():
+    # "Who is the pope?" finds a paragraph that names an earlier pope: quoting it would
+    # answer the question wrongly.
+    retriever = FakeRetriever([Found(FINE, 0.3)])
+    model = FakeModel("Source: 1\nAnswer: Up to EUR 40 000 000.")
+    assert RagAnswerer(retriever, model).answer(QUESTION).reply == NOT_FOUND_ANSWER
+
+
 def test_without_the_model_or_when_it_fails_the_passage_is_quoted():
     retriever = FakeRetriever([Found(FINE, 0.4)])
     for model in (None, FakeModel(LanguageModelError("slow"))):
