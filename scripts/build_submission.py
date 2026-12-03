@@ -4,9 +4,10 @@ Usage:
     python scripts/build_submission.py "Project Submission 2"
 
 Produces dist/<name>/ (and a zip of it) containing main.py, requirements.txt,
-report.pdf, presentation.pdf, SETUP.md and additional_files/ with the code and the
-list of libraries. "Project Submission N" takes the report and the presentation from
-reports/evalN/; --report and --presentation name other files. The bot credentials
+report.pdf, presentation.pdf, SETUP.md and additional_files/ with the code, the list
+of libraries and the documents of the RAG stage. "Project Submission N" takes the
+report and the presentation from reports/evalN/; --report and --presentation name
+other files. The bot credentials
 are read from .env and written into main.py, as the course requires for the online
 evaluation.
 
@@ -31,6 +32,10 @@ PACKAGES = ["atai_agent", "speakeasypy"]
 TOP_LEVEL_FILES = ["requirements.txt"]
 # Files placed in additional_files/, with the name they get there.
 EXTRA_FILES = {"docs/libraries.md": "libraries.md"}
+# The documents of the RAG stage (scripts/fetch_rag_documents.py), which the bot reads
+# from additional_files/data/rag/: they are not part of the course dataset, and the
+# bot must not download them while it runs.
+RAG_DOCUMENTS = "data/rag"
 CREDENTIALS = ["SPEAKEASY_URL", "SPEAKEASY_USERNAME", "SPEAKEASY_PASSWORD"]
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
 
@@ -170,6 +175,11 @@ def build(
         _copy_if_present(root / filename, target / filename)
     for source_name, filename in EXTRA_FILES.items():
         _copy_if_present(root / source_name, additional / filename)
+    documents = root / RAG_DOCUMENTS
+    if any(documents.glob("*")):
+        shutil.copytree(documents, additional / RAG_DOCUMENTS, ignore=IGNORE)
+    else:
+        print(f"Warning: no documents in {RAG_DOCUMENTS}, the bot will not answer RAG questions.")
     built_at = datetime.now().isoformat(timespec="seconds")
     (additional / "VERSION").write_text(f"{version}, built {built_at}\n", encoding="utf-8")
 

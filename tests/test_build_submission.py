@@ -66,6 +66,16 @@ def test_build_has_the_structure_required_by_the_course(repo, tmp_path):
         assert {f"Project Submission 1/{name}" for name in files} <= set(archive.namelist())
 
 
+def test_build_includes_the_documents_of_the_rag_stage(repo):
+    # data/ is ignored by git: the documents are copied from the working tree.
+    (repo / ".gitignore").write_text(".env\ndist/\ndata/\n", encoding="utf-8")
+    git(repo, "commit", "-q", "-am", "ignore data")
+    (repo / "data/rag").mkdir(parents=True)
+    (repo / "data/rag/ai_act.html").write_text("<html></html>", encoding="utf-8")
+    target = build_submission.build("Project Submission 5", None, None, root=repo)
+    assert (target / "additional_files/data/rag/ai_act.html").is_file()
+
+
 def test_build_includes_the_commands_to_run_the_bot(repo):
     target = build_submission.build("S", None, None, root=repo)
     setup = (target / "SETUP.md").read_text(encoding="utf-8")

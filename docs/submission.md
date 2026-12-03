@@ -28,6 +28,7 @@ Project Submission X/
 | `additional_files/speakeasypy/` | `speakeasypy/` (vendored course client) |
 | `requirements.txt` | `requirements.txt` |
 | `additional_files/libraries.md` | `docs/libraries.md`, the libraries and models the report declares |
+| `additional_files/data/rag/` | `data/rag/`, the documents of the RAG stage (`scripts/fetch_rag_documents.py`), copied from the working tree since `data/` is not versioned |
 | `additional_files/VERSION` | written by the script: tag and commit the build comes from |
 | `report.pdf`, `presentation.pdf` | `reports/evalN/report.pdf` and `reports/evalN/presentation.pdf` for "Project Submission N", or the files passed with `--report` and `--presentation` |
 
