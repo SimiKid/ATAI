@@ -643,9 +643,10 @@ def test_model_that_arrives_late_takes_over_after_its_warm_up(qa_graph):
     assert router.answer(insult).startswith("[safe_in_scope] ")
     model = ScriptedModel(replies={insult: reply("toxic")})
     router.use_language_model(model)
-    # The warm-ups of the guardrail, the answer wording and the small talk ran before
-    # the switch, so no user message shared the model with them.
-    assert len(model.messages) == 3
+    # The warm-ups of the guardrail, the answer wording, the small talk and the reading
+    # of dialogue answers ran before the switch, so no user message shared the model
+    # with them.
+    assert len(model.messages) == 4
     assert router.answer(insult).startswith("[toxic] ")
 
 

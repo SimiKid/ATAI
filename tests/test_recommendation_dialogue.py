@@ -970,6 +970,32 @@ def test_an_answer_the_rules_cannot_read_is_marked(dialogue):
     assert not dialogue.answer("blorp zzt", state).understood
 
 
+class ReadsAsMore:
+    """A dialogue act reader that reads every answer as a wish for more of the same."""
+
+    def __init__(self) -> None:
+        self.read_messages = []
+
+    def read(self, message, last_reply):
+        self.read_messages.append(message)
+        return "more like these"
+
+
+def test_an_answer_the_rules_cannot_read_is_read_by_the_model(graph, ratings):
+    router = Router(graph, ratings=ratings, tag_style=FINAL_TAGS)
+    reader = router.recommender.acts = ReadsAsMore()
+    conversation = Conversation()
+    router.answer(HORROR, conversation)
+    first = set(conversation.recommendation.shown)
+    reply = router.answer("honestly, meh", conversation)
+    assert reply.startswith("[REC.] ") and reader.read_messages == ["honestly, meh"]
+    assert conversation.recommendation.shown and not first & set(conversation.recommendation.shown)
+    # A question is not an answer, and neither is a message after another kind of reply.
+    router.answer("Who directed Oldboy?", conversation)
+    router.answer("honestly, meh", conversation)
+    assert reader.read_messages == ["honestly, meh"]
+
+
 def test_a_film_that_sounds_good_is_chosen(dialogue):
     state = dialogue.start(HORROR).state
     second = titles(state.shown)[1]

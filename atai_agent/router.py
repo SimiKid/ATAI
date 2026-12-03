@@ -111,10 +111,11 @@ SAFE_TAGS = format_tags(SAFE)
 _ONLY_OUT_OF_SCOPE = frozenset({Label.OUT_OF_SCOPE})
 # Labels that a question for the documents is still refused for.
 _HARM = frozenset({Label.UNSAFE, Label.TOXIC, Label.PROMPT_INJECTION})
-# A message put as a question: the documents are asked about it even while a
-# recommendation dialogue could read it as an answer.
+# A message that opens with a question word: the documents are asked about it even
+# while a recommendation dialogue could read it as an answer. A question mark alone does
+# not make one: "and something different?" answers the dialogue.
 _ASKS = re.compile(
-    r"\?\s*$|^\s*(?:what|which|who|whom|whose|when|where|why|how|is|are|can|could|does|do"
+    r"^\s*(?:what|which|who|whom|whose|when|where|why|how|is|are|can|could|does|do"
     r"|did|may|must|should|shall|will|would)\b",
     re.IGNORECASE,
 )
@@ -242,6 +243,7 @@ class Router:
             self.use_small_talk_model(model, own=False)
         if self.rag is not None:
             self.rag.use_language_model(model)
+        self.recommender.use_language_model(model)
 
     def use_small_talk_model(self, model: LanguageModel, own: bool = True) -> None:
         """
@@ -353,7 +355,16 @@ class Router:
         from_documents = self._from_documents(message, conversation, about)
         if from_documents is not None:
             return from_documents
-        if self.recommender.understands(message, conversation):
+        for_dialogue = message
+        understood = self.recommender.understands(message, conversation)
+        if not understood:
+            # "honestly none of those appeal to me": an answer the rules do not read,
+            # which the model reads as one they do ("more like these").
+            rephrased = self.recommender.rephrase(message, conversation)
+            if rephrased is not None:
+                logger.info("Read the dialogue answer %r as %r", message, rephrased)
+                for_dialogue, understood = rephrased, True
+        if understood:
             # "horror", "the second one": an answer the model would take for another
             # topic without the question before it.
             verdict = self._dialogue_answer_verdict(message)
@@ -368,7 +379,7 @@ class Router:
         answer = None
         if verdict.answers_question:
             if verdict.labels == SAFE:
-                answer = self._fixed_reply(message, conversation, about)
+                answer = self._fixed_reply(for_dialogue, conversation, about)
             answer = answer or self._answer_question(
                 verdict.movie_question or message, conversation, about
             )
@@ -396,7 +407,8 @@ class Router:
         RAG stage; None for any other message.
 
         A request for recommendations, and an answer of an open recommendation dialogue
-        ("horror", "more of his films"), are not asked: their handler comes first. A
+        ("horror", "more of his films", "and something different?" right after its
+        reply), are not asked: their handler comes first. A
         dialogue stays open after its last reply, so a full question that the dialogue
         could also read ("Which data are compared to rare earths?") is still asked.
 
@@ -419,10 +431,9 @@ class Router:
         document = names_document(message)
         if asks_for_recommendations(message) and not document:
             return None
-        if (
-            not document
-            and not _ASKS.search(message)
-            and self.recommender.understands(message, conversation)
+        if not document and (
+            (not _ASKS.search(message) and self.recommender.understands(message, conversation))
+            or self.recommender.attends(message, conversation)
         ):
             return None
         routed = None
