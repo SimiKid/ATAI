@@ -407,7 +407,7 @@ def test_feedback_after_recommendations(dialogue):
     assert entity("Oldboy") in state.seen
     assert entity("Oldboy") not in state.shown
     reply = dialogue.answer("thanks!", state)
-    assert reply.state is None
+    assert reply.state.closed
 
 
 def test_something_older(dialogue):
@@ -591,7 +591,7 @@ def test_feedback_the_dialogue_cannot_read_is_said_so(dialogue):
 def test_thanks_while_a_question_waits_ends_the_dialogue(dialogue):
     state = dialogue.start(PARK_REQUEST).state
     assert state.options
-    assert dialogue.answer("thanks, that's all", state).state is None
+    assert dialogue.answer("thanks, that's all", state).state.closed
     # "great" alone still answers the question.
     state = dialogue.start(PARK_REQUEST).state
     assert dialogue.answer("great", state).state is not None
@@ -635,6 +635,98 @@ def test_a_request_for_one_with_a_person_keeps_the_genre(dialogue):
     # No horror film has him: the request starts over.
     state = dialogue.start("Recommend me a horror movie").state
     assert not dialogue.narrows("Can you recommend one with Tom Hanks?", state)
+
+
+# --- The dialogue in a room -----------------------------------------------------------
+
+
+HORROR = "Recommend me a horror movie"
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["that's all", "perfect, I'm done", "bye", "no more, thanks", "I'm good", "all set"],
+)
+def test_closing_phrases_end_the_dialogue(dialogue, message):
+    state = dialogue.start(HORROR).state
+    reply = dialogue.answer(message, state)
+    assert reply.state is state and state.closed and state.options is None
+
+
+@pytest.mark.parametrize(
+    ("message", "film"),
+    [
+        ("I'll watch the second one", 1),
+        ("ok, I'd like to watch the first one", 0),
+        ("great, I'll go with the last one", -1),
+    ],
+)
+def test_choosing_a_film_shown_ends_the_dialogue(dialogue, message, film):
+    state = dialogue.start(HORROR).state
+    chosen = state.shown[film]
+    reply = dialogue.answer(message, state)
+    assert state.closed and chosen in state.seen
+    assert titles([chosen])[0] in reply.text
+
+
+def test_choosing_a_film_by_its_name(dialogue):
+    state = dialogue.start(HORROR).state
+    assert dialogue.understands("I'll go with Oldboy", state)
+    reply = dialogue.answer("I'll go with Oldboy", state)
+    assert state.closed and entity("Oldboy") in state.seen and "Oldboy" in reply.text
+
+
+def test_watching_it_after_several_films_ends_without_naming_one(dialogue):
+    state = dialogue.start(HORROR).state
+    assert len(state.shown) > 1
+    reply = dialogue.answer("ok I'll watch it", state)
+    assert state.closed and not state.seen
+    assert not any(title in reply.text for title in titles(state.shown))
+
+
+def test_watching_something_like_a_film_is_a_wish(dialogue):
+    state = dialogue.start(HORROR).state
+    dialogue.answer("I'll watch something like Oldboy", state)
+    assert not state.closed
+
+
+def test_a_new_request_keeps_the_films_of_the_room(dialogue):
+    state = dialogue.start(HORROR).state
+    first = set(state.shown)
+    dialogue.answer("I've seen Sinister", state)
+    dialogue.answer("thanks, that's all", state)
+    again = dialogue.start(HORROR, taste=state).state
+    assert again.shown and not first & set(again.shown)
+    assert entity("Sinister") in again.seen and entity("Sinister") not in again.shown
+
+
+def test_films_recommended_before_come_back_when_nothing_else_fits(dialogue):
+    state = dialogue.start("Something with Tom Hanks").state
+    first = set(state.shown)
+    again = dialogue.start("Something with Tom Hanks", taste=state).state
+    assert set(again.shown) == first
+
+
+def test_after_another_answer_only_a_clear_reference_goes_back_to_the_dialogue(dialogue):
+    state = dialogue.start(HORROR).state
+    assert not dialogue.takes("yes", state, attending=False)
+    assert not dialogue.understands("yes", state, attending=False)
+    assert dialogue.answer("thanks", state, attending=False) is None
+    assert dialogue.answer("Who directed Oldboy?", state, attending=False) is None
+    first = set(state.shown)
+    reply = dialogue.answer("more like those", state, attending=False)
+    assert reply is not None and not first & set(state.shown)
+
+
+def test_a_closed_dialogue_is_taken_up_by_a_clear_reference(dialogue):
+    state = dialogue.start(HORROR).state
+    dialogue.answer("that's all", state)
+    assert dialogue.takes_up("Can you recommend something else?")
+    assert dialogue.takes_up("something from the 90s")
+    assert not dialogue.takes_up("thanks")
+    assert not dialogue.takes_up("Who directed Oldboy?")
+    dialogue.answer("something else", state, attending=False)
+    assert not state.closed
 
 
 # --- Through the router -----------------------------------------------------------------
@@ -759,3 +851,24 @@ def test_each_category_keeps_its_tag_in_a_room_with_a_dialogue(final_router):
     )
     reply = final_router.answer("What fines does the AI Act set?", conversation)
     assert reply.startswith("[RAG] ") and reply.endswith("(Regulation, Article 99(3))")
+
+
+def test_a_yes_after_another_answer_is_not_taken_by_the_dialogue(final_router):
+    conversation = Conversation()
+    final_router.answer(HORROR, conversation)
+    assert final_router.answer("Who directed Oldboy?", conversation).startswith("[FACTUAL] ")
+    assert not final_router.answer("yes", conversation).startswith("[REC.] ")
+    shown = set(conversation.recommendation.shown)
+    assert final_router.answer("more like those", conversation).startswith("[REC.] ")
+    assert not shown & set(conversation.recommendation.shown)
+
+
+def test_a_room_keeps_its_taste_after_the_dialogue_ends(final_router):
+    conversation = Conversation()
+    final_router.answer(HORROR, conversation)
+    first = set(conversation.recommendation.shown)
+    assert final_router.answer("I'll watch the first one", conversation).startswith("[REC.] ")
+    assert conversation.recommendation.closed
+    final_router.answer("thanks", conversation)
+    assert final_router.answer(HORROR, conversation).startswith("[REC.] ")
+    assert not first & set(conversation.recommendation.shown)

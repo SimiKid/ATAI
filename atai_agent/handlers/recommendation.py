@@ -3,7 +3,8 @@ Movie recommendations, the topic of evaluation 4: where requests and their dialo
 
 A request ("I enjoyed The Handmaiden and Decision to Leave. What else do you
 recommend?") starts a dialogue (atai_agent/recommend/dialogue.py), whose state is kept
-in the conversation of the chatroom until it ends or another request starts a new one.
+in the conversation of the chatroom. Other questions may come in between: the dialogue
+then waits, and only a message that clearly takes it up again goes back to it.
 """
 
 import logging
@@ -54,7 +55,9 @@ class RecommendationHandler:
             return False
         if len(message.split()) > MAX_ANSWER_WORDS:
             return False
-        return self.dialogue.understands(message, conversation.recommendation)
+        return self.dialogue.understands(
+            message, conversation.recommendation, _attending(conversation)
+        )
 
     def _starts_over(self, message: str, state) -> bool:
         """
@@ -73,7 +76,7 @@ class RecommendationHandler:
         """
         if self.dialogue is None or conversation is None or conversation.recommendation is None:
             return False
-        return self.dialogue.takes(message, conversation.recommendation)
+        return self.dialogue.takes(message, conversation.recommendation, _attending(conversation))
 
     def reply(self, message: str, conversation: Conversation | None) -> str | None:
         if self.dialogue is None:
@@ -88,15 +91,30 @@ class RecommendationHandler:
             # "Can you recommend one with Brad Pitt?" while thrillers were asked for.
             result = self.dialogue.narrow(message, state)
             logger.info("Recommendation dialogue narrowed to a person")
-        elif asks and (state is None or self._starts_over(message, state)):
-            # A new request, or one that names other films, starts a new dialogue.
-            result = self.dialogue.start(message)
+        elif asks and (
+            state is None
+            or self._starts_over(message, state)
+            or (state.closed and not self.dialogue.takes_up(message))
+        ):
+            # A new request, or one that names other films, starts a new dialogue, which
+            # keeps the films the room has seen or been recommended. "Can you recommend
+            # something else?" takes up the dialogue the user had closed.
+            result = self.dialogue.start(message, taste=state)
             logger.info("Recommendation dialogue started")
         elif state is not None:
-            result = self.dialogue.answer(message, state)
+            result = self.dialogue.answer(message, state, _attending(conversation))
         else:
             return None
         if result is None:
             return None
         conversation.recommendation = result.state
         return result.text
+
+
+def _attending(conversation: Conversation) -> bool:
+    """
+    Whether the room is in the dialogue: its last reply came from it, and the user has
+    not closed it. Otherwise "yes", "either" or "thanks" are not taken as answers.
+    """
+    state = conversation.recommendation
+    return conversation.last_was_recommendation and not state.closed

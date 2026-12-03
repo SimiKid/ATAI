@@ -84,13 +84,32 @@ _CONTRAST = frozenset("but rather instead though prefer".split())
 _ORDINALS = {"first": 0, "1st": 0, "former": 0, "second": 1, "2nd": 1, "latter": 1}
 _ORDINAL = re.compile(r"\b(first|1st|second|2nd|third|3rd|last|latter|former)\b")
 _POSITIONS = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "last": -1}
+# Words that end a dialogue: "thanks, that's all", "perfect, I'm done".
+_CLOSING_WORDS = (
+    r"thanks?|thank you|that s all|that is all|that s enough|that is enough|that ll do"
+    r"|that will do|no more|nothing else|i m done|i am done|i m good|i m all set|all set"
+    r"|bye|goodbye|see you|have a (?:nice|good) (?:day|evening|night)|cheers"
+)
 _THANKS = re.compile(
-    r"^\W*(?:(?:ok(?:ay)?|great|perfect|awesome|cool|nice|sounds good|thanks?|thank you"
-    r"|that s all|that is all|no thanks?|nope|i m good|bye|goodbye)\W*)+$"
+    r"^\W*(?:(?:ok(?:ay)?|great|perfect|awesome|cool|nice|sounds good|alright|all right"
+    rf"|no thanks?|nope|{_CLOSING_WORDS})\W*)+$"
 )
 # The words of a thanks that closes the dialogue even while a question waits: "thanks,
 # that's all". "ok" or "great" alone may still answer the question.
-_CLOSING = re.compile(r"\b(?:thanks?|thank you|that s all|that is all|bye|goodbye|i m good)\b")
+_CLOSING = re.compile(rf"\b(?:{_CLOSING_WORDS})\b")
+# "I'll watch Seven", "ok, I'll go with the second one": the user has picked a film.
+_CHOSEN = re.compile(
+    r"^(?:(?:ok(?:ay)?|great|perfect|cool|nice|thanks?|thank you|sounds good|alright|then"
+    r"|so)\W+)*(?:i think )?(?:i ll|i will|i m going to|i am going to|i d like to|let s)"
+    r" (?:watch|go with|take|pick|choose|try|see)\b"
+)
+# What may follow "I'll watch" for a film shown: "it", "that one".
+_THAT_ONE = frozenset(("", "it", "that", "this", "that one", "this one", "one of them", "one"))
+# Words that take up a dialogue the room has moved away from: "more like those",
+# "another one with him", "something different", "is Head-On similar?".
+_TAKES_UP = re.compile(
+    r"\b(?:more|another|others?|else|different|similar|those|these|them|ones?|instead)\b"
+)
 _SEEN_SHOWN = re.compile(
     r"\b(?:seen|watched|saw|know)\s+(?:it|them|all|those|these|both|that one|this one)\b"
 )
@@ -210,6 +229,9 @@ class State:
     anything: bool = False
     # Why each film shown was recommended, for "why did you recommend the first one?".
     reasons: dict[URIRef, tuple[Relation, ...]] = field(default_factory=dict)
+    # The user ended the dialogue ("that's all"): only a message that takes it up again
+    # goes back to it.
+    closed: bool = False
 
     def say_first(self, sentence: str) -> None:
         """Say a sentence before the next question or recommendations."""
@@ -255,11 +277,46 @@ class Dialogue:
         self.phrasing = phrasing
         self.is_question = is_question
 
-    def start(self, message: str) -> Reply:
-        """The first reply to a request for recommendations."""
+    def start(self, message: str, taste: State | None = None) -> Reply:
+        """
+        The first reply to a request for recommendations.
+
+        ``taste`` is the dialogue the room had before: the films it has seen and been
+        recommended are not proposed again. What it asked for is not kept, since a new
+        request says what is wanted now.
+        """
+        preferences = self.reader.read(message)
+        reply = self._first(preferences, taste, keep_recommended=True)
+        if taste is not None and not reply.state.shown:
+            # The same request again, with every film that fits already recommended:
+            # the films are named a second time rather than none at all.
+            reply = self._first(preferences, taste, keep_recommended=False)
+        return reply
+
+    def _first(
+        self, preferences: Preferences, taste: State | None, keep_recommended: bool
+    ) -> Reply:
         state = State()
-        self._apply(state, self.reader.read(message))
+        if taste is not None:
+            state.seen = set(taste.seen)
+            if keep_recommended:
+                state.recommended = set(taste.recommended)
+        self._apply(state, preferences)
         return self._next(state)
+
+    def takes_up(self, message: str) -> bool:
+        """
+        Whether a message clearly goes back to the dialogue after the room moved on, or
+        after the user closed it: "more like those", "something different", "thriller".
+        A "yes", an "either" or a "thanks" does not: it answers whatever came last.
+        """
+        text = " ".join(normalize(message).split())
+        if self.is_question(message):
+            return False
+        if _TAKES_UP.search(text):
+            return True
+        asks = _QUESTION.match(text) is not None or message.rstrip().endswith("?")
+        return not asks and bool(self.reader.read(message))
 
     def narrows(self, message: str, state: State) -> bool:
         """
@@ -311,16 +368,27 @@ class Dialogue:
             return None
         return self._recommend(state)
 
-    def answer(self, message: str, state: State) -> Reply | None:
+    def answer(self, message: str, state: State, attending: bool = True) -> Reply | None:
         """
         The reply to a message of a dialogue in progress, or None when the message is
         not part of it (a movie question, or something the dialogue cannot read).
+
+        ``attending`` is False when the last reply of the room was not the dialogue's, or
+        the user closed it: only a message that takes it up again is then answered.
         """
         text = " ".join(normalize(message).split())
+        if not attending:
+            if not self.takes_up(message):
+                return None
+            state.closed = False
+        chosen = self._chosen(message, text, state)
+        if chosen is not None:
+            return self._close(state, chosen)
         if _THANKS.match(text) is not None and (
             state.options is None or _CLOSING.search(text) is not None
         ):
-            return Reply(
+            return self._close(
+                state,
                 choose(
                     (
                         "Enjoy the movie! Ask me anytime if you want more recommendations.",
@@ -328,7 +396,6 @@ class Dialogue:
                     ),
                     "recommendation-end",
                 ),
-                None,
             )
         if self._asks_a_fact(message, text):
             return None
@@ -388,6 +455,61 @@ class Dialogue:
         if _SEEN_SHOWN.search(text) or _OLDER.search(text) or _NEWER.search(text):
             return True
         return bool(_ORDINAL.search(text) and (_SEEN.search(text) or _LIKE.search(text)))
+
+    def _chosen(self, message: str, text: str, state: State) -> str | None:
+        """
+        "I'll watch Seven", "ok, I'll go with the second one": the film the user picked
+        among those shown, wished a good evening. None when no film can be told.
+        """
+        choice = _CHOSEN.match(text)
+        if not state.shown or choice is None:
+            return None
+        rest = text[choice.end() :].strip()
+        preferences = self.reader.read(message)
+        if preferences.wanted or _LIKE.search(rest):
+            # "I'll take something with Brad Pitt", "I'll watch something like Oldboy"
+            # are wishes.
+            return None
+        film = None
+        position = _ORDINAL.search(text)
+        if position is not None:
+            index = _POSITIONS.get(position[1], -1)
+            if -len(state.shown) <= index < len(state.shown):
+                film = state.shown[index]
+        named = self.recommender.resolve(preferences.films)
+        if film is None and len(named) == 1:
+            film = named[0]
+        if film is None and len(state.shown) == 1 and rest in _THAT_ONE:
+            film = state.shown[0]
+        if film is None:
+            if rest not in _THAT_ONE:
+                return None
+            # "I'll watch it" after three films: which one is left to the user.
+            return choose(
+                (
+                    "Enjoy the movie! Ask me anytime if you want more recommendations.",
+                    "Have a good time watching! I'm here if you want more ideas.",
+                ),
+                "recommendation-end",
+            )
+        state.seen.add(film)
+        name = self.phrasing.film(film)
+        return choose(
+            (
+                f"Good choice! Enjoy {name}. I'm here if you want more ideas later.",
+                f"{name} it is, enjoy the movie! Just ask if you want more recommendations.",
+            ),
+            "recommendation-chosen",
+        )
+
+    def _close(self, state: State, text: str) -> Reply:
+        """
+        End the dialogue with ``text``. The state stays for the room, so that a later
+        request does not propose the films seen or recommended again.
+        """
+        state.closed = True
+        state.options = None
+        return Reply(text, state)
 
     def _asks_a_fact(self, message: str, text: str) -> bool:
         """
@@ -466,13 +588,17 @@ class Dialogue:
             "something different?"
         )
 
-    def understands(self, message: str, state: State) -> bool:
+    def understands(self, message: str, state: State, attending: bool = True) -> bool:
         """
         Whether a message reads as an answer in this dialogue: a choice, a preference or
         feedback. The guardrail model may then be skipped (Router).
         """
+        if not attending:
+            return self.takes_up(message)
         text = " ".join(normalize(message).split())
         words = set(text.split())
+        if state.shown and _CHOSEN.match(text):
+            return True
         if state.options is not None and (
             self._choose(state.options, text) is not None
             or words & _NEUTRAL
@@ -494,13 +620,14 @@ class Dialogue:
             return True
         return bool(self.reader.read(message))
 
-    def takes(self, message: str, state: State) -> bool:
+    def takes(self, message: str, state: State, attending: bool = True) -> bool:
         """
         Whether a short word of agreement or refusal is an answer here: "yes" to a
-        question that waits, or to the films just shown.
+        question that waits, or to the films just shown. Only right after a reply of
+        the dialogue: after another answer, "yes" or "no thanks" is small talk.
         """
         words = set(" ".join(normalize(message).split()).split())
-        if not words or not (state.options or state.shown):
+        if not attending or not words or not (state.options or state.shown):
             return False
         return bool(words & (_YES | _NO)) and words <= _YES | _NO | _AGREEMENT_WORDS
 

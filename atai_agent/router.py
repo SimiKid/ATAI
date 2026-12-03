@@ -271,7 +271,14 @@ class Router:
         reply = self._reply(message, conversation, about)
         if conversation is not None:
             conversation.remember(
-                Turn(message, reply, tuple(about.films), tuple(about.people), about.asked)
+                Turn(
+                    message,
+                    reply,
+                    tuple(about.films),
+                    tuple(about.people),
+                    about.asked,
+                    recommendation=about.category is Category.RECOMMENDATION,
+                )
             )
         return self._tagged(reply, about.category)
 
