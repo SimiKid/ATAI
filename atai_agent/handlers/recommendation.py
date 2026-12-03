@@ -83,9 +83,12 @@ class RecommendationHandler:
                 return None
             return self.dialogue.recommend_at_once(message) or recommendation_reply(message)
         state = conversation.recommendation
-        if asks_for_recommendations(message) and (
-            state is None or self._starts_over(message, state)
-        ):
+        asks = asks_for_recommendations(message)
+        if asks and state is not None and self.dialogue.narrows(message, state):
+            # "Can you recommend one with Brad Pitt?" while thrillers were asked for.
+            result = self.dialogue.narrow(message, state)
+            logger.info("Recommendation dialogue narrowed to a person")
+        elif asks and (state is None or self._starts_over(message, state)):
             # A new request, or one that names other films, starts a new dialogue.
             result = self.dialogue.start(message)
             logger.info("Recommendation dialogue started")

@@ -21,6 +21,7 @@ from atai_agent.recommend.dialogue import (
     NO_LENGTHS,
     NOT_UNDERSTOOD_FEEDBACK,
     Dialogue,
+    Option,
     State,
     _answer_words,
 )
@@ -553,6 +554,55 @@ def test_feedback_the_dialogue_cannot_read_is_said_so(dialogue):
     state = dialogue.start(PARK_REQUEST).state
     dialogue.answer("more of his films", state)
     assert dialogue.answer("I don't like violent films", state).text == NOT_UNDERSTOOD_FEEDBACK
+
+
+def test_thanks_while_a_question_waits_ends_the_dialogue(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert state.options
+    assert dialogue.answer("thanks, that's all", state).state is None
+    # "great" alone still answers the question.
+    state = dialogue.start(PARK_REQUEST).state
+    assert dialogue.answer("great", state).state is not None
+
+
+def test_films_shown_beside_the_question_are_not_named_again(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    first = set(state.shown)
+    dialogue.answer("I prefer drama films", state)
+    assert state.shown and not first & set(state.shown)
+
+
+def test_a_fact_question_about_a_film_is_left_to_the_factual_handler(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert dialogue.answer("Is Oldboy also a horror film?", state) is None
+    assert dialogue.answer("Is Big also directed by Park Chan-wook?", state) is None
+    assert state.options
+
+
+def test_something_different_takes_the_offer_of_the_bot(dialogue):
+    hanks = Relation(Kind.CAST, entity("Tom Hanks"))
+    state = State(
+        required={Relation(Kind.DIRECTOR, entity("Park Chan-wook"))},
+        options=(
+            Option(frozenset({"yes", "tom", "hanks"}), required=frozenset({hanks}), offered=True),
+            Option(frozenset({"no"})),
+        ),
+        question="Do you like Tom Hanks?",
+    )
+    state.required = {hanks}
+    dialogue.answer("I've seen those too. Can you recommend something different?", state)
+    assert set(titles(state.shown)) == {"Big", "Cast Away"}
+
+
+def test_a_request_for_one_with_a_person_keeps_the_genre(dialogue):
+    state = dialogue.start("Recommend me a drama movie").state
+    assert dialogue.narrows("Can you recommend one with Tom Hanks?", state)
+    reply = dialogue.narrow("Can you recommend one with Tom Hanks?", state)
+    assert titles(state.shown) == ["Cast Away"]
+    assert "drama films with Tom Hanks" in reply.text
+    # No horror film has him: the request starts over.
+    state = dialogue.start("Recommend me a horror movie").state
+    assert not dialogue.narrows("Can you recommend one with Tom Hanks?", state)
 
 
 # --- Through the router -----------------------------------------------------------------
