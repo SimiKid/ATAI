@@ -253,7 +253,23 @@ def test_group_and_statement(labels, relations):
     assert phrasing.statement([park], 2) == "were directed by Park Chan-wook"
     assert phrasing.statement([park], 1) == "was directed by Park Chan-wook"
     assert phrasing.statement([romance], 1) == "is a romance film"
+    assert phrasing.statement([korea], 2) == "are from South Korea"
     assert phrasing.film(entity("Oldboy")) == "Oldboy (2003)"
+
+
+def test_relations_of_one_kind_share_a_phrase(labels, relations):
+    phrasing = Phrasing(labels, relations)
+    park = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    peele = Relation(Kind.DIRECTOR, entity("Jordan Peele"))
+    horror = Relation(Kind.GENRE, entity("horror film"))
+    mystery = Relation(Kind.GENRE, entity("mystery film"))
+    assert phrasing.group([horror, park, peele]) == (
+        "horror films directed by Park Chan-wook and Jordan Peele"
+    )
+    assert phrasing.statement([park, peele], 2) == (
+        "were directed by Park Chan-wook and Jordan Peele"
+    )
+    assert phrasing.group([horror, mystery]) == "horror and mystery films"
 
 
 # --- The dialogue -----------------------------------------------------------------------

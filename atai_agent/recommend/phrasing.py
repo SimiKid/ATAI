@@ -8,6 +8,7 @@ the 2010s", "with costumes by Milena Canonero".
 
 import re
 from collections.abc import Iterable, Sequence
+from itertools import groupby
 
 from rdflib import URIRef
 
@@ -95,26 +96,25 @@ class Phrasing:
         2010s", "films with costumes by Milena Canonero that won or were nominated for
         the Academy Award for Best Costume Design".
         """
-        relations = list(dict.fromkeys(relations))
-        if any(relation.kind is Kind.COUNTRY for relation in relations):
-            # "from South Korea" already says "in Korean" for most of its films.
-            relations = [relation for relation in relations if relation.kind is not Kind.LANGUAGE]
+        relations = _without_redundant_language(list(dict.fromkeys(relations)))
         genres = [relation for relation in relations if relation.kind is Kind.GENRE]
-        noun = join([genre_plural(self.name(genre.value)) for genre in genres[:2]], "and")
-        noun = noun or "films"
+        noun = _genre_noun([genre_plural(self.name(genre.value)) for genre in genres[:2]])
         phrases = []
         named: list[str] = []
-        for relation in self._ordered(relations):
-            if relation.kind not in _AFTER_NOUN:
+        for kind, same_kind in groupby(self._ordered(relations), key=lambda r: r.kind):
+            if kind not in _AFTER_NOUN:
                 continue
-            name = self.name(relation.value)
-            if name in named:
-                # The director who also wrote the film is named once.
-                continue
-            named.append(name)
-            if relation.kind is Kind.COUNTRY:
-                name = with_article(name)
-            phrases.append(_AFTER_NOUN[relation.kind].format(name))
+            names = []
+            for relation in same_kind:
+                name = self.name(relation.value)
+                if name in named:
+                    # The director who also wrote the film is named once.
+                    continue
+                named.append(name)
+                names.append(with_article(name) if kind is Kind.COUNTRY else name)
+            if names:
+                # Two directors share one phrase: "directed by Joel Coen and Ethan Coen".
+                phrases.append(_AFTER_NOUN[kind].format(join(names)))
         awards = [relation for relation in relations if relation.kind is Kind.AWARD]
         if awards:
             phrases.append(
@@ -137,15 +137,19 @@ class Phrasing:
                 label = label if label.endswith("film") else f"{label} film"
                 article = "an" if label[:1].lower() in "aeiou" else "a"
                 return f"is {article} {label}"
-        if plural and (any(relation.kind is Kind.GENRE for relation in relations) or not has_verb):
+        if plural and any(relation.kind is Kind.GENRE for relation in relations):
             return f"are {self.group(relations)}"
+        if plural and not has_verb:
+            # "are from Japan" rather than "are films from Japan", as in the singular.
+            return "are " + self.group(relations).removeprefix("films ")
         parts = []
         rest = [relation for relation in relations if relation.kind not in _VERB]
-        for relation in self._ordered(relations):
-            if relation.kind in _VERB:
-                plural_form, singular_form = _VERB[relation.kind]
+        for kind, same_kind in groupby(self._ordered(relations), key=lambda r: r.kind):
+            if kind in _VERB:
+                plural_form, singular_form = _VERB[kind]
                 form = plural_form if plural else singular_form
-                parts.append(form.format(self.name(relation.value)))
+                names = list(dict.fromkeys(self.name(relation.value) for relation in same_kind))
+                parts.append(form.format(join(names, "and the" if kind is Kind.AWARD else "and")))
         if rest:
             parts.append(("are " if plural else "is ") + self.group(rest).removeprefix("films "))
         return join(parts)
@@ -177,6 +181,26 @@ def genre_plural(label: str) -> str:
             return "films " + " ".join(words[1:])
         return label + "s"
     return f"{label} films"
+
+
+def _genre_noun(plurals: list[str]) -> str:
+    """
+    The noun for films of up to two genres: "horror films", "horror and mystery films",
+    "films" without a genre.
+    """
+    if len(plurals) == 2 and all(
+        plural.endswith(" films") and not plural.startswith("films ") for plural in plurals
+    ):
+        return f"{plurals[0].removesuffix(' films')} and {plurals[1]}"
+    return join(plurals, "and") or "films"
+
+
+def _without_redundant_language(relations: list[Relation]) -> list[Relation]:
+    """The relations without the language when a country is named."""
+    if any(relation.kind is Kind.COUNTRY for relation in relations):
+        # "from South Korea" already says "in Korean" for most of its films.
+        return [relation for relation in relations if relation.kind is not Kind.LANGUAGE]
+    return relations
 
 
 def genre_name(label: str) -> str:
