@@ -106,18 +106,21 @@ class Retriever:
         candidates, coverage = self._candidates(question, source, RERANKED)
         return self._ranked(question, candidates, coverage)[:limit]
 
-    def search_each(self, question: str, limit: int = 5) -> dict[Source, list[Found]]:
+    def search_each(
+        self, question: str, limit: int = 5, shares: dict[Source, int] | None = None
+    ) -> dict[Source, list[Found]]:
         """
         The best passages of each document, with relevances that can be compared.
 
         The reranker reads the candidates of all documents in one pass: two passes would
         double the time of an answer. The regulation, the longer and the primary
         document, gets the larger share of the candidates, and the course script, which
-        only complements the two documents, the smallest.
+        only complements the two documents, the smallest. ``shares`` sets other numbers
+        of candidates, for a quicker look.
         """
         candidates: list[int] = []
         coverage: dict[int, float] = {}
-        for source, share in CANDIDATES_BY_SOURCE.items():
+        for source, share in (shares or CANDIDATES_BY_SOURCE).items():
             found, covered = self._candidates(question, source, share)
             candidates.extend(found)
             coverage.update(covered)

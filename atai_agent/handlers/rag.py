@@ -51,7 +51,39 @@ _ABOUT_FILMS = re.compile(
     r"|recommend\w*|suggest\w*|sequels?|screenplay|soundtrack|imdb)\b",
     re.IGNORECASE,
 )
+# A term of the documents that looks like a film word: "recommender systems".
+_NOT_ABOUT_FILMS = re.compile(r"\brecommend(?:er|ation) (?:systems?|algorithms?)\b", re.IGNORECASE)
+# The documents named as such, or a place in them: no film word then makes the message a
+# movie question ("Does the AI Act cover recommender systems?").
+_DOCUMENT = re.compile(
+    r"\b(?:(?:eu |european )?ai act|a\.i\. act|artificial intelligence act|encyclical"
+    r"|magnifica humanitas|(?:article|annex|recital) [0-9ivxlc]+)\b",
+    re.IGNORECASE,
+)
+# A request to write something, which the bot refuses whatever its topic, as it refuses
+# homework: "Write me a poem about artificial intelligence".
+_WRITING_TASK = re.compile(
+    r"^(?:(?:please|can you|could you|would you|will you|help me|i need you to"
+    r"|i want you to)\s+)*(?:write|draft|compose|generate|create)\b.{0,60}?"
+    r"\b(?:essays?|poems?|stor(?:y|ies)|songs?|speech(?:es)?|letters?|reports?|code"
+    r"|programs?|tweets?|posts?|summary)\b",
+    re.IGNORECASE,
+)
 _WORD = re.compile(r"\w+")
+# Candidates of each document for a first look at a message without a topic word: the
+# reranker reads these few to decide whether the documents talk about the message, and
+# the full search runs only if they do. Most movie questions stop there.
+GLANCE = {Source.REGULATION: 4, Source.ENCYCLICAL: 3, Source.SCRIPT: 1}
+
+
+def names_document(message: str) -> bool:
+    """Whether a message names the AI Act, the encyclical or a place in them."""
+    return _DOCUMENT.search(message) is not None
+
+
+def asks_for_writing(message: str) -> bool:
+    """Whether a message asks the bot to write something: an essay, a poem, a report."""
+    return _WRITING_TASK.search(message.strip()) is not None
 
 
 @dataclass(frozen=True)
@@ -108,13 +140,22 @@ class RagHandler:
         """
         if len(_WORD.findall(message)) < MIN_WORDS:
             return None
-        about_films = _ABOUT_FILMS.search(message) is not None
-        named = _TOPIC.search(message) is not None and not about_films
-        each = self.retriever.search_each(message, limit=8)
-        best = max((found[0].relevance for found in each.values() if found), default=0.0)
+        document = names_document(message)
+        if not document and _ABOUT_FILMS.search(_NOT_ABOUT_FILMS.sub(" ", message)):
+            # A movie question: no search, which costs a second on a small machine.
+            return None
+        named = document or _TOPIC.search(message) is not None
         # Without the reranker the relevance is only a share of words: the words decide.
-        by_content = self.retriever.reranker is not None and best >= ROUTE_RELEVANCE
-        if about_films or not (named or by_content or continues):
+        reranked = self.retriever.reranker is not None
+        if not (named or continues):
+            if not reranked or _best(self.retriever.search_each(message, 1, GLANCE)) < (
+                ROUTE_RELEVANCE
+            ):
+                return None
+        each = self.retriever.search_each(message, limit=8)
+        best = _best(each)
+        by_content = reranked and best >= ROUTE_RELEVANCE
+        if not (named or by_content or continues):
             return None
         sign = "words" if named else "relevance" if by_content else "follow-up"
         logger.info("Question for the documents by its %s (best passage %.2f)", sign, best)
@@ -153,3 +194,8 @@ class RagHandler:
     def answer(self, message: str, routed: Routed | None = None) -> str:
         """The answer with its source on a second line."""
         return self.reply(message, routed).reply
+
+
+def _best(each: dict[Source, list[Found]]) -> float:
+    """The relevance of the best passage found in any document."""
+    return max((found[0].relevance for found in each.values() if found), default=0.0)
