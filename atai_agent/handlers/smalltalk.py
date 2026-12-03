@@ -241,7 +241,7 @@ _NAME_REPLIES = (
 )
 _PERSONAL_REPLIES = (
     "I'm a chatbot, so there isn't much of a life to tell about, I'm afraid.",
-    "As a chatbot I have none of that, I'm afraid. I'm always up for a chat about movies, though.",
+    "As a chatbot I have none of that, I'm afraid.",
 )
 _JOKE_REPLIES = (
     "I tried to write a joke about movie sequels, but it wasn't as good as the first one.",
