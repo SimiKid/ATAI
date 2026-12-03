@@ -123,6 +123,17 @@ _OLDER = re.compile(r"\b(?:older|earlier)\b")
 _AGREEMENT_WORDS = frozenset(
     "is are it that this s sounds looks really very so too one ones he she they him her".split()
 )
+# "idk", "whatever you think", "sure, why not", "ok cool" to a question: no choice of the
+# user's own, which leaves it to the bot, as "either" does.
+_LEFT_TO_THE_BOT = re.compile(
+    r"^(?:(?:ok|okay|sure|cool|alright|fine|hmm+|well|so|um+|uh+|yeah|honestly) )*"
+    r"(?:idk|dunno|i (?:don t|do not) know|no idea|not sure|i m not sure|not really|why not"
+    r"|whatever(?: you (?:think|want|like|say|prefer))?|(?:it s )?up to you"
+    r"|you (?:choose|pick|decide)|your (?:choice|call)|(?:it )?(?:doesn t|does not) matter"
+    r"|i (?:don t|do not) mind|no preference|anything(?: is fine| works| goes)?|surprise me"
+    r"|sounds (?:good|great|fine)|cool|fine(?: by me)?|go for it|sure|ok|okay|alright)"
+    r"(?: (?:really|honestly|then|i guess))?$"
+)
 # "go ahead", "so go on and recommend": more of the same.
 _GO_ON = re.compile(r"\b(?:go ahead|go on|continue|keep going|recommend)\b")
 # "which one?", "what do you mean?": the question was not clear.
@@ -603,6 +614,7 @@ class Dialogue:
             self._choose(state.options, text) is not None
             or words & _NEUTRAL
             or _MORE_OF.search(text)
+            or (state.options and _LEFT_TO_THE_BOT.match(text))
         ):
             return True
         if state.shown and (_THANKS.match(text) or _SEEN_SHOWN.search(text) or _MORE.search(text)):
@@ -623,12 +635,16 @@ class Dialogue:
     def takes(self, message: str, state: State, attending: bool = True) -> bool:
         """
         Whether a short word of agreement or refusal is an answer here: "yes" to a
-        question that waits, or to the films just shown. Only right after a reply of
-        the dialogue: after another answer, "yes" or "no thanks" is small talk.
+        question that waits, or to the films just shown, and "ok cool" or "sure, why
+        not" to a question. Only right after a reply of the dialogue: after another
+        answer, "yes" or "no thanks" is small talk.
         """
-        words = set(" ".join(normalize(message).split()).split())
+        text = " ".join(normalize(message).split())
+        words = set(text.split())
         if not attending or not words or not (state.options or state.shown):
             return False
+        if state.options and _LEFT_TO_THE_BOT.match(text):
+            return True
         return bool(words & (_YES | _NO)) and words <= _YES | _NO | _AGREEMENT_WORDS
 
     def _answer_question(self, message: str, text: str, state: State) -> Reply | None:
@@ -662,7 +678,13 @@ class Dialogue:
             # "I've seen those too. Can you recommend something different?" to "Would
             # you like other films with Rock Hudson?": the offer is the different thing.
             option = next((choice for choice in state.options or () if choice.offered), None)
-        neutral = bool(set(text.split()) & _NEUTRAL or _MORE_OF.search(text))
+        neutral = bool(
+            set(text.split()) & _NEUTRAL
+            or _MORE_OF.search(text)
+            # Only to a question with answers to choose from: "I don't know" to "Could
+            # you name a movie you enjoyed?" gets the question again.
+            or (option is None and state.options and _LEFT_TO_THE_BOT.match(text))
+        )
         more = bool(state.shown and (_MORE.search(text) or _GO_ON.search(text)))
         words = set(text.split())
         if option is None and not preferences and words & _NO and words <= _NO | _AGREEMENT_WORDS:

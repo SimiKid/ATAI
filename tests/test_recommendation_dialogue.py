@@ -729,6 +729,25 @@ def test_a_closed_dialogue_is_taken_up_by_a_clear_reference(dialogue):
     assert not state.closed
 
 
+@pytest.mark.parametrize("message", ["ok cool", "idk", "sure, why not", "hmm not really"])
+def test_an_answer_without_a_choice_leaves_it_to_the_bot(dialogue, message):
+    state = dialogue.start(HORROR).state
+    assert state.options and dialogue.takes(message, state) and dialogue.understands(message, state)
+    dialogue.answer(message, state)
+    assert state.anything and state.shown and state.options is None
+
+
+def test_a_plain_yes_to_a_question_without_a_first_answer_asks_which_one(dialogue):
+    state = dialogue.start(HORROR).state
+    assert dialogue.answer("yes", state).text.startswith("Sure, but which one?")
+
+
+def test_a_lighter_film_is_a_comedy(reader):
+    assert reader.read("something lighter maybe").wanted == [
+        Relation(Kind.GENRE, entity("comedy film"))
+    ]
+
+
 # --- Through the router -----------------------------------------------------------------
 
 
