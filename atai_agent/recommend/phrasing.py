@@ -160,6 +160,54 @@ class Phrasing:
             return self.name(first)
         return NUMBERS.get(count, f"all {count}").capitalize()
 
+    def split(
+        self, relations: Sequence[Relation], said: str = "", count: int = 0
+    ) -> tuple[list[Relation], list[Relation], bool]:
+        """
+        The relations that describe a list of films, split to keep its noun phrase
+        short, and whether the reply already says the first part.
+
+        The first part, the genres and one kind of relation, names the list: "films
+        directed by Darren Aronofsky". The rest is said in a sentence of its own ("All
+        three have music by Clint Mansell too") rather than as a chain of phrases after
+        the noun. ``said`` is what the reply says before the list about the ``count``
+        liked films ("Both have costumes by Mary Zophres."): the kind of relation it
+        names comes first, and when it says the whole first part, the list needs no
+        name of its own ("Here are three more").
+        """
+        relations = _without_redundant_language(list(dict.fromkeys(relations)))
+
+        def is_said(part: list[Relation]) -> bool:
+            # A whole statement, so that "are horror films" is not taken as said by
+            # "All three are horror films from the 2010s".
+            statement = f" {self.statement(part, count)}" if part and count else None
+            return statement is not None and any(statement + end in said for end in ".,")
+
+        kinds = [r.kind for r in self._ordered(relations) if r.kind is not Kind.AWARD]
+        first = next(
+            (kind for kind in kinds if is_said([r for r in relations if r.kind is kind])),
+            kinds[0] if kinds else None,
+        )
+        head = [relation for relation in relations if relation.kind in (Kind.GENRE, first)]
+        named = {self.name(relation.value) for relation in head}
+        # The director who also wrote the films is named once, as in a group.
+        rest = [
+            relation
+            for relation in relations
+            if relation not in head and self.name(relation.value) not in named
+        ]
+        return head, rest, is_said(head)
+
+    def addition(self, relations: Sequence[Relation], count: int, after_group: bool) -> str:
+        """
+        What all ``count`` films of a list also have, as a sentence: "All three have
+        music by Clint Mansell too." ``after_group`` tells that the list was already
+        described, which the sentence adds to.
+        """
+        subject = "It" if count == 1 else self.subject(count)
+        too = " too" if after_group else ""
+        return f"{subject} {self.statement(relations, count)}{too}."
+
     def _ordered(self, relations: Iterable[Relation]) -> list[Relation]:
         return sorted(
             (relation for relation in relations if relation.kind in _ORDER),

@@ -272,6 +272,22 @@ def test_relations_of_one_kind_share_a_phrase(labels, relations):
     assert phrasing.group([horror, mystery]) == "horror and mystery films"
 
 
+def test_a_long_description_is_split_in_two(labels, relations):
+    phrasing = Phrasing(labels, relations)
+    park = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    romance = Relation(Kind.GENRE, entity("romance film"))
+    horror = Relation(Kind.GENRE, entity("horror film"))
+    korea = Relation(Kind.COUNTRY, entity("South Korea"))
+    assert phrasing.split([romance, park, korea]) == ([romance, park], [korea], False)
+    assert phrasing.addition([korea], 3, True) == "All three are from South Korea too."
+    # What the reply already says about the liked films names the list.
+    said = "Both were directed by Park Chan-wook."
+    assert phrasing.split([korea, park], said, 2) == ([park], [korea], True)
+    # Only a whole statement counts as said.
+    said = "All three are horror films from South Korea, and two are also mystery films."
+    assert phrasing.split([horror], said, 3) == ([horror], [], False)
+
+
 # --- The dialogue -----------------------------------------------------------------------
 
 

@@ -170,7 +170,7 @@ class Option:
     dropped: frozenset[Relation] = frozenset()
     # A plain "yes" picks this answer.
     agreed: bool = False
-    # The bot's own offer ("I could look for other films with Rock Hudson"), which a
+    # The bot's own offer ("Would you like other films with Rock Hudson?"), which a
     # request for something different also takes.
     offered: bool = False
     from_year: int | None = None
@@ -431,7 +431,7 @@ class Dialogue:
         if not clauses:
             return (
                 f"{name} has little in common with what you asked for, as far as my data "
-                "tells. Would you like something different?"
+                "shows. Would you like something different?"
             )
         state.shown = [film]
         state.recommended.add(film)
@@ -510,7 +510,8 @@ class Dialogue:
             films = "the films in my data"
             if state.liked or state.required:
                 count = len(self.recommender.fitting(state.request()))
-                films = f"the {count} films that fit so far"
+                fitting = "film that fits" if count == 1 else "films that fit"
+                films = f"the {_number(count)} {fitting} so far"
             return Reply(
                 f"So that I can pick the right ones among {films}. You can also say "
                 "'either' and I'll pick the best-rated ones.",
@@ -531,9 +532,8 @@ class Dialogue:
             and not (preferences.liked or preferences.wanted)
             and _DIFFERENT.search(text)
         ):
-            # "I've seen those too. Can you recommend something different?" to "Do you
-            # like Rock Hudson? I could look for other films with Rock Hudson.": the
-            # offer is the different thing.
+            # "I've seen those too. Can you recommend something different?" to "Would
+            # you like other films with Rock Hudson?": the offer is the different thing.
             option = next((choice for choice in state.options or () if choice.offered), None)
         neutral = bool(set(text.split()) & _NEUTRAL or _MORE_OF.search(text))
         more = bool(state.shown and (_MORE.search(text) or _GO_ON.search(text)))
@@ -543,7 +543,7 @@ class Dialogue:
             neutral = True
         if option is None and not preferences and not neutral and not more:
             if state.question and words & _YES and words <= _YES | _AGREEMENT_WORDS:
-                return Reply(f"Which would you like? {state.question}", state)
+                return Reply(f"Sure, but which one? {state.question}", state)
             if not state.asked_again:
                 state.asked_again = True
                 if not state.options:
@@ -576,9 +576,11 @@ class Dialogue:
                 state.options = None
                 state.asked_again = False
                 group = self.phrasing.group(sorted(option.required))
+                them = "it" if len(beside) == 1 else "them"
                 return Reply(
-                    f"Those are all the {group} I have: {self.phrasing.films(beside)}. "
-                    "Have you seen them, or would you like something different?",
+                    f"I'm afraid that's all I have of the {group}: "
+                    f"{self.phrasing.films(beside)}. Have you seen {them}, or would you like "
+                    "something different?",
                     state,
                 )
         if option is not None:
@@ -712,9 +714,15 @@ class Dialogue:
             # answer drops the person again.
             state.required.add(person)
             state.say_first(statement)
-            text = (
-                f"Would you like more {self.phrasing.group([person])}, or other "
-                f"{self.phrasing.group(kind_of_film)}?"
+            person_films = self.phrasing.group([person])
+            other_films = self.phrasing.group(kind_of_film)
+            text = choose(
+                (
+                    f"Would you like more {person_films}, or other {other_films}?",
+                    f"Should I look for more {person_films}, or other {other_films}?",
+                    f"Are you in the mood for more {person_films}, or other {other_films}?",
+                ),
+                "recommendation-shared",
             )
             state.topics.add("shared")
             return text, (first, second)
@@ -818,7 +826,8 @@ class Dialogue:
             text = choose(
                 (
                     f"Any kind in particular, like {names}?",
-                    f"Do you have a favorite style, for example {names}?",
+                    f"Do you have a favorite style, like {names}?",
+                    f"Is there a kind you prefer, like {names}?",
                 ),
                 "recommendation-subgenre",
             )
@@ -830,7 +839,13 @@ class Dialogue:
         if state.from_year is not None or state.to_year is not None or "period" in state.topics:
             return None
         state.topics.add("period")
-        text = "Any period you prefer, like recent films or older classics?"
+        text = choose(
+            (
+                "Any period you prefer, like recent films or older classics?",
+                "Do you prefer recent films or older classics?",
+            ),
+            "recommendation-period",
+        )
         options = (
             Option(
                 frozenset({"recent", "new", "newer", "latest", "modern"}), from_year=RECENT_FROM
@@ -841,8 +856,10 @@ class Dialogue:
 
     def _recommend(self, state: State, question: str | None = None) -> str:
         """The recommendations, ending in ``question`` when one is asked beside them."""
-        intro, state.intro = state.intro, None
+        # The intro is kept while the recommendations are worded, so that they do not
+        # repeat what it already says about the liked films.
         text = self._recommendations(state, question)
+        intro, state.intro = state.intro, None
         return f"{intro} {text}" if intro else text
 
     def _person_asked_for(self, state: State) -> Relation | None:
@@ -851,8 +868,9 @@ class Dialogue:
     def _propose_person(self, state: State) -> str | None:
         """
         When the films of the person asked for have run out, offer the actor most of
-        them share: "Four of them star Helena Bonham Carter. Do you like her?". Asked
-        once; None when no actor of several of these films has other films that fit.
+        them share: "But four of them star Helena Bonham Carter. Would you like other
+        films with Helena Bonham Carter?". Asked once; None when no actor of several of
+        these films has other films that fit.
         """
         person = self._person_asked_for(state)
         if person is None or "person" in state.topics:
@@ -897,11 +915,10 @@ class Dialogue:
                 ),
                 Option(_NO),
             )
-            state.question = f"Do you like {name}?"
+            state.question = f"Would you like other films with {name}?"
             return (
-                f"That is all I have of {self.phrasing.group([person])}. "
-                f"{_number(count).capitalize()} of them star {name}. Do you like "
-                f"{name}? I could look for other films with {name}."
+                f"That's all I have of the {self.phrasing.group([person])}, I'm afraid. "
+                f"But {_number(count)} of them star {name}. {state.question}"
             )
         return None
 
@@ -909,7 +926,8 @@ class Dialogue:
         """
         When the user has seen all the films of a list that was not asked for by a person
         ("Recommend me a horror movie"), offer an actor or a director several of them
-        share: "Two of them star Dick Miller. Do you like Dick Miller?". Asked once.
+        share: "Two of those star Dick Miller. Would you like other films with Dick
+        Miller?". Asked once.
         """
         if len(films) < 2 or "person" in state.topics or self._person_asked_for(state):
             return None
@@ -940,7 +958,7 @@ class Dialogue:
             subject = (
                 self.phrasing.subject(count)
                 if count == len(films)
-                else f"{_number(count).capitalize()} of them"
+                else f"{_number(count).capitalize()} of those"
             )
             state.topics.add("person")
             state.asked = MAX_QUESTIONS
@@ -953,11 +971,8 @@ class Dialogue:
                 ),
                 Option(_NO),
             )
-            state.question = f"Do you like {name}?"
-            return (
-                f"{subject} {self.phrasing.statement([person], count)}. Do you like {name}? "
-                f"I could look for other {self.phrasing.group([person])}."
-            )
+            state.question = f"Would you like other {self.phrasing.group([person])}?"
+            return f"{subject} {self.phrasing.statement([person], count)}. {state.question}"
         return None
 
     def _recommendations(self, state: State, question: str | None = None) -> str:
@@ -975,9 +990,14 @@ class Dialogue:
             if proposal is not None:
                 return proposal
             state.shown = []
-            return (
-                "I couldn't find another movie in my data that fits all of that. Could you "
-                "loosen one of your wishes, for example the period or the genre?"
+            return choose(
+                (
+                    "I couldn't find another movie in my data that fits all of that. Could you "
+                    "leave out one of your wishes, say the period or the genre?",
+                    "Nothing else in my data fits all of that, I'm afraid. Would you drop one "
+                    "of your wishes, like the period or the genre?",
+                ),
+                "recommendation-none",
             )
         films = [recommendation.film for recommendation in recommendations]
         state.shown = films
@@ -999,16 +1019,34 @@ class Dialogue:
         ]
         listing = self.phrasing.films(films)
         number = _number(len(films))
+        # The list is named by its genres and one relation, or not at all after "Both
+        # were directed by Park Chan-wook." ("Here are three more"); the other relations
+        # follow in a sentence of their own rather than as a chain of phrases.
+        head, rest, said = self.phrasing.split(
+            _describing(common), state.intro or "", len(state.liked)
+        )
+        group = self.phrasing.group(head)
         if common and len(films) == 1:
-            group = self.phrasing.group(_describing(common))
-            text = f"Of the {group}, I'd suggest {listing}."
-        elif common:
-            group = self.phrasing.group(_describing(common))
+            text = (
+                f"I'd suggest one more: {listing}."
+                if said
+                else f"Of the {group}, I'd suggest {listing}."
+            )
+        elif common and said:
             text = choose(
                 (
-                    f"Here are {number} {group} you might like: {listing}.",
-                    f"You might enjoy these {group}: {listing}.",
-                    f"How about these {group}: {listing}?",
+                    f"Here are {number} more: {listing}.",
+                    f"Here are {number} more you might enjoy: {listing}.",
+                    f"You might like these {number} as well: {listing}.",
+                ),
+                "recommendation-more",
+            )
+        elif common:
+            text = choose(
+                (
+                    f"You might like these {group}: {listing}.",
+                    f"I'd suggest these {group}: {listing}.",
+                    f"Here are {number} {group}: {listing}.",
                 ),
                 "recommendation-list",
             )
@@ -1020,9 +1058,17 @@ class Dialogue:
                 for item in recommendations
             ]
             if all(item.reasons == () for item in recommendations):
-                text = f"Here are {number} of the best-rated films in my data: {listing}."
+                text = choose(
+                    (
+                        f"Here are {number} of the best-rated films in my data: {listing}.",
+                        f"These are among the best-rated films in my data: {listing}.",
+                    ),
+                    "recommendation-best",
+                )
             else:
                 text = f"Here are {number} films you might like: {'; '.join(described)}."
+        if common and rest:
+            text = f"{text} {self.phrasing.addition(rest, len(films), bool(head))}"
         link = self._link_to_liked(state, recommendations, common)
         if link is not None:
             text = f"{text} {link}"
@@ -1030,6 +1076,7 @@ class Dialogue:
             (
                 "Have you seen any of them, or would you like something different?",
                 "Would you like more like one of these, or something else?",
+                "Let me know if you've seen any of them, or if you'd like something different.",
             ),
             "recommendation-follow-up",
         )
@@ -1040,8 +1087,8 @@ class Dialogue:
     def _link_to_liked(self, state: State, recommendations, common: list[Relation]) -> str | None:
         """
         What ties the recommendations to the films the user named, when the list is not
-        already described by it: "Two of them were directed by Wong Kar-wai, like the
-        films you named." after "I would prefer drama movies".
+        already described by it: "Like the films you named, two of them were directed by
+        Wong Kar-wai." after "I would prefer drama movies".
 
         Only a person or a series that all the liked films share is named, and only
         when at least two of the recommended films have it (or the only one).
@@ -1069,7 +1116,14 @@ class Dialogue:
             else:
                 subject = f"{_number(having).capitalize()} of them"
             films = "the film you named" if liked == 1 else "the films you named"
-            return f"{subject} {self.phrasing.statement([relation], having)}, like {films}."
+            statement = self.phrasing.statement([relation], having)
+            return choose(
+                (
+                    f"Like {films}, {subject[0].lower()}{subject[1:]} {statement}.",
+                    f"{subject} {statement}, just like {films}.",
+                ),
+                "recommendation-link",
+            )
         return None
 
     def _reason(self, reasons: tuple[Relation, ...]) -> str | None:
@@ -1127,7 +1181,7 @@ class Dialogue:
         rating = self.recommender.ratings.get(film)
         if rating is not None:
             sentence += (
-                f" The users of my rating data give it {rating.average:.1f} out of 5 "
+                f" Users in my rating data give it {rating.average:.1f} out of 5 "
                 f"({rating.count} ratings)."
             )
         return sentence
@@ -1142,9 +1196,10 @@ class Dialogue:
         ]
         clauses = self._reason_clauses(common, len(films), state)
         ranking = (
-            f"Among the films that fit, they share the most with {self._liked_names(state)}."
+            "Of all the films that fit, these have the most in common with "
+            f"{self._liked_names(state)}."
             if state.liked
-            else "Among the films that fit, they are the best rated in my rating data."
+            else "Of all the films that fit, these are the best rated in my rating data."
         )
         if not clauses:
             return ranking
