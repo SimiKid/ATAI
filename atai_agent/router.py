@@ -260,14 +260,17 @@ class Router:
 
     def use_small_talk_model(self, model: LanguageModel, own: bool = True) -> None:
         """
-        Write small talk with ``model``. The larger model of the RAG answers is given
-        as small talk's ``own`` once it has loaded: it keeps to the tone and to what the
-        bot can do noticeably better than the small model of the guardrail.
+        Write small talk and word recommendations with ``model``. The larger model of
+        the RAG answers is given as small talk's ``own`` once it has loaded: it keeps to
+        the tone and to what the bot can do noticeably better than the small model of the
+        guardrail.
         """
         writer = SmallTalkWriter(model)
         writer.warm_up()
         self.small_talk = writer
         self._small_talk_has_own_model = own
+        # The same model rewords the recommendations, for the same reason.
+        self.recommender.use_writing_model(model)
 
     def answer(self, message: str, conversation: Conversation | None = None) -> str:
         """

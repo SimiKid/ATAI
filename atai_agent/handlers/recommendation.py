@@ -11,11 +11,13 @@ import copy
 import logging
 import re
 
+from atai_agent import config
 from atai_agent.conversation import Conversation
 from atai_agent.handlers.smalltalk import asks_for_recommendations, recommendation_reply
 from atai_agent.llm import LanguageModel
 from atai_agent.recommend.acts import DialogueActReader
-from atai_agent.recommend.dialogue import Dialogue
+from atai_agent.recommend.dialogue import Dialogue, Reply
+from atai_agent.recommend.wording import RecommendationWriter
 
 logger = logging.getLogger(__name__)
 
@@ -53,11 +55,21 @@ class RecommendationHandler:
         # Reads the answers the rules of the dialogue do not understand; None without a
         # language model.
         self.acts: DialogueActReader | None = None
+        # Rewords the recommendations; without a model, the dialogue's sentences stay.
+        self.writer = RecommendationWriter()
 
     def use_language_model(self, model: LanguageModel) -> None:
         reader = DialogueActReader(model)
         reader.warm_up()
         self.acts = reader
+
+    def use_writing_model(self, model: LanguageModel) -> None:
+        """Reword the recommendations with ``model``, unless the setting turns it off."""
+        if not config.LLM_RECOMMENDATION_WORDING:
+            return
+        writer = RecommendationWriter(model)
+        writer.warm_up()
+        self.writer = writer
 
     def wants(self, message: str, conversation: Conversation | None) -> bool:
         """Whether ``message`` is for the recommender: a request, or a dialogue goes on."""
@@ -135,6 +147,7 @@ class RecommendationHandler:
                 return None
             return self.dialogue.recommend_at_once(message) or recommendation_reply(message)
         state = conversation.recommendation
+        shown_before = list(state.shown) if state is not None else []
         asks = asks_for_recommendations(message)
         if asks and state is not None and self.dialogue.narrows(message, state):
             # "Can you recommend one with Brad Pitt?" while thrillers were asked for.
@@ -157,7 +170,19 @@ class RecommendationHandler:
         if result is None:
             return None
         conversation.recommendation = result.state
-        return result.text
+        if result.state.shown == shown_before:
+            return result.text
+        return self._worded(message, result)
+
+    def _worded(self, message: str, result: Reply) -> str:
+        """A reply that recommends new films, in the words of the model (wording.py)."""
+        state = result.state
+        if self.writer.model is None or state.closed:
+            return result.text
+        phrasing = self.dialogue.phrasing
+        films = [phrasing.film(film) for film in state.shown]
+        liked = [phrasing.name(film) for film in state.liked]
+        return self.writer.write(result.text, message, films, liked)
 
     def _answer(self, message: str, conversation: Conversation):
         """
