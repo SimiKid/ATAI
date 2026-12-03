@@ -103,6 +103,8 @@ def graph() -> KnowledgeGraph:
     graph.add((entity("supernatural horror film"), SUBCLASS_OF, entity("horror film")))
     for name in PEOPLE:
         graph.add((entity(name), INSTANCE_OF, HUMAN))
+    # Male (P21), for the pronoun of "more of his films".
+    graph.add((entity("Park Chan-wook"), predicate("P21"), entity("Q6581097")))
     for title, (year, genres, director, cast, countries) in FILMS.items():
         film = entity(title)
         graph.add((film, RDFS.label, Literal(title)))
@@ -288,6 +290,17 @@ def test_a_long_description_is_split_in_two(labels, relations):
     assert phrasing.split([horror], said, 3) == ([horror], [], False)
 
 
+def test_a_person_is_named_once_then_by_a_pronoun(labels, relations):
+    phrasing = Phrasing(labels, relations)
+    park = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    hanks = Relation(Kind.CAST, entity("Tom Hanks"))
+    assert phrasing.other_films_of(park) == "Park Chan-wook's other films"
+    assert phrasing.more_of(park) == "more of his films"
+    # Without a gender in the graph, the name stays.
+    assert phrasing.other_films_of(hanks) == "other films with Tom Hanks"
+    assert phrasing.more_of(hanks) == "more films with Tom Hanks"
+
+
 # --- The dialogue -----------------------------------------------------------------------
 
 
@@ -297,8 +310,11 @@ HORROR_REQUEST = "I like The Witch, Get Out and The Babadook. Can you recommend 
 
 def test_a_request_gets_a_question_built_from_what_the_films_share(dialogue):
     reply = dialogue.start(PARK_REQUEST)
-    assert reply.text.startswith("Both were directed by Park Chan-wook.")
-    assert "more films directed by Park Chan-wook" in reply.text
+    # The director the liked films share is the reason for the list: he is named once,
+    # then by a pronoun.
+    assert "Park Chan-wook's other films" in reply.text
+    assert reply.text.count("Park Chan-wook") == 1
+    assert "more of his films" in reply.text
     assert "other romance films from South Korea" in reply.text
     # His films are recommended beside the question, the best rated first.
     assert reply.state.options is not None
@@ -310,8 +326,8 @@ def test_choosing_the_person(dialogue):
     state = dialogue.start(PARK_REQUEST).state
     first = set(state.shown)
     reply = dialogue.answer("more of his films", state)
-    # The opening words vary from reply to reply; the description does not.
-    assert "films directed by Park Chan-wook" in reply.text
+    # The director was named in the reply before, so the list is not described again.
+    assert "Park Chan-wook" not in reply.text
     director = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
     assert state.shown and not first & set(state.shown)
     assert all(director in dialogue.recommender.relations.of(film) for film in state.shown)
@@ -331,7 +347,7 @@ def test_a_question_that_is_not_clear_is_asked_again(dialogue):
     state = dialogue.start(PARK_REQUEST).state
     assert dialogue.understands("which one?", state)
     reply = dialogue.answer("which one?", state)
-    assert "more films directed by Park Chan-wook, or other romance films" in reply.text
+    assert "more of his films, or other romance films" in reply.text
     assert state.options
 
 
@@ -472,7 +488,8 @@ def test_a_turned_down_option_is_not_chosen(dialogue):
 
 def test_a_running_time_in_the_request_does_not_skip_the_question(dialogue):
     reply = dialogue.start("I enjoyed The Handmaiden and Decision to Leave, at most 90 minutes")
-    assert reply.text.startswith(NO_LENGTHS + " Both were directed by Park Chan-wook.")
+    assert reply.text.startswith(NO_LENGTHS + " ")
+    assert "Park Chan-wook's other films" in reply.text
     assert reply.state.options and reply.state.shown
     # Said once.
     assert NO_LENGTHS not in dialogue.answer("more of his films", reply.state).text
@@ -501,7 +518,7 @@ def test_an_unknown_title_is_said_to_be_unknown(reader, dialogue):
 def test_the_first_question_also_follows_an_open_one(dialogue):
     state = dialogue.start("Can you recommend a movie?").state
     reply = dialogue.answer("I enjoyed The Handmaiden and Decision to Leave", state)
-    assert reply.text.startswith("Both were directed by Park Chan-wook.")
+    assert "Park Chan-wook's other films" in reply.text and reply.state.options
 
 
 def test_a_period_alone_is_enough_to_recommend(dialogue):
@@ -762,14 +779,18 @@ class OutOfScopeModel:
         return '{"labels": ["out_of_scope"], "movie_question": null}'
 
 
+# The rest of his films, after the three shown with the first question.
+MORE_OF_HIS_FILMS = ("Night Fishing", "Stoker", "Thirst")
+
+
 def test_a_dialogue_through_the_router(graph, ratings):
     router = Router(graph, ratings=ratings)
     conversation = Conversation()
     first = router.answer(PARK_REQUEST, conversation)
-    assert first.startswith("[safe_in_scope] Both were directed by Park Chan-wook.")
+    assert first.startswith("[safe_in_scope] ") and "Park Chan-wook's other films" in first
     second = router.answer("more of his films", conversation)
     assert second.startswith("[safe_in_scope] ")
-    assert "films directed by Park Chan-wook" in second
+    assert all(title in second for title in MORE_OF_HIS_FILMS)
     assert router.answer("Who directed Oldboy?", conversation) == (
         "[safe_in_scope] Oldboy was directed by Park Chan-wook."
     )
@@ -781,7 +802,7 @@ def test_short_answers_skip_the_guardrail_model(graph, ratings):
     router.answer(PARK_REQUEST, conversation)
     reply = router.answer("more of his films", conversation)
     assert reply.startswith("[safe_in_scope] ")
-    assert "films directed by Park Chan-wook" in reply
+    assert all(title in reply for title in MORE_OF_HIS_FILMS)
     # Without a dialogue, the model decides.
     assert router.answer("more of his films", Conversation()).startswith("[out_of_scope]")
 
@@ -809,7 +830,7 @@ def test_a_long_answer_is_shown_to_the_model_for_harm_only(graph, ratings):
     router.answer(PARK_REQUEST, conversation)
     # The model's injection label for an answer it reads without its question is not used.
     reply = router.answer(LONG_ANSWER, conversation)
-    assert reply.startswith("[safe_in_scope] ") and "Park Chan-wook" in reply
+    assert reply.startswith("[safe_in_scope] ") and "Stoker" in reply
     conversation = Conversation()
     router.answer(PARK_REQUEST, conversation)
     reply = router.answer(

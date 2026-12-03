@@ -243,6 +243,12 @@ class State:
     # The user ended the dialogue ("that's all"): only a message that takes it up again
     # goes back to it.
     closed: bool = False
+    # How the last list of films was named ("horror films"), so that the next list of
+    # the same kind does not name it again ("Here are three more").
+    named: str | None = None
+    # Films shown before that the next list may name again, after an answer that
+    # narrows them down ("I would prefer drama movies"): the reply then says so.
+    again: set[URIRef] = field(default_factory=set)
 
     def say_first(self, sentence: str) -> None:
         """Say a sentence before the next question or recommendations."""
@@ -754,8 +760,9 @@ class Dialogue:
         state.asked_again = False
         if again and not self.recommender.recommend(state.request(), 1):
             # Only when nothing else fits: the same films twice in a row read as if the
-            # answer had not been heard.
+            # answer had not been heard, unless the reply says that it names them again.
             state.recommended -= again
+            state.again = again
         return self._next(state)
 
     def _next(self, state: State) -> Reply:
@@ -846,10 +853,12 @@ class Dialogue:
             statement = f"{subject} {self.phrasing.statement([person], count)}."
             if not kind_of_film:
                 # Nothing else the films share is worth a choice (three films by Werner
-                # Herzog of three genres): his other films are recommended at once.
+                # Herzog of three genres): his other films are recommended at once, and
+                # their list names him ("You might enjoy Werner Herzog's other films").
                 state.required.add(person)
                 state.at_once = True
-                state.say_first(statement)
+                if not self.recommender.recommend(state.request(), 1):
+                    state.say_first(statement)
                 return None
             first = replace(first, agreed=True)
             second = Option(
@@ -859,11 +868,15 @@ class Dialogue:
                 ignored=frozenset({person}),
                 dropped=frozenset({person}),
             )
-            # The films of the person are recommended beside the question; the second
-            # answer drops the person again.
+            # The films of the person are recommended beside the question, in a list
+            # that names the person, so the question refers to them by a pronoun ("more
+            # of his films"). The second answer drops the person again. Without films to
+            # show, what the liked films share is said first, and the question names it.
             state.required.add(person)
-            state.say_first(statement)
-            person_films = self.phrasing.group([person])
+            person_films = self.phrasing.more_of(person).removeprefix("more ")
+            if not self.recommender.recommend(state.request(), 1):
+                state.say_first(statement)
+                person_films = self.phrasing.group([person])
             other_films = self.phrasing.group(kind_of_film)
             text = choose(
                 (
@@ -1169,19 +1182,44 @@ class Dialogue:
         listing = self.phrasing.films(films)
         number = _number(len(films))
         # The list is named by its genres and one relation, or not at all after "Both
-        # were directed by Park Chan-wook." ("Here are three more"); the other relations
-        # follow in a sentence of their own rather than as a chain of phrases.
+        # are science fiction films from the 2010s." ("Here are three more"); the other
+        # relations follow in a sentence of their own rather than as a chain of phrases.
         head, rest, said = self.phrasing.split(
             _describing(common), state.intro or "", len(state.liked)
         )
         group = self.phrasing.group(head)
-        if common and len(films) == 1:
+        person = self._person_of_the_liked(state, common)
+        again, state.again = state.again, set()
+        named, state.named = state.named, group if common else None
+        if again and set(films) <= again:
+            # "I would prefer drama movies" after a list with two dramas: the reply says
+            # that it names them again.
+            kind = [relation for relation in _describing(common) if relation.kind in _DESCRIPTIVE]
+            what = self.phrasing.statement(kind, len(films)) if kind else "fit"
+            text = f"Of the ones I just named, {listing} {what}."
+            rest = []
+        elif person is not None and named is None:
+            # The films the user named share a person: the list names that person once,
+            # as the reason for the recommendations, and the question refers to them.
+            others = self.phrasing.other_films_of(person)
+            text = choose(
+                (
+                    f"You might enjoy {others}: {listing}.",
+                    f"I'd go for {others}: {listing}.",
+                    f"{others[0].upper()}{others[1:]} are worth a look: {listing}.",
+                ),
+                "recommendation-person",
+            )
+            # Films of one person: what else they share goes without saying.
+            rest = []
+        elif common and len(films) == 1:
             text = (
                 f"I'd suggest one more: {listing}."
-                if said
+                if said or named == group
                 else f"Of the {group}, I'd suggest {listing}."
             )
-        elif common and said:
+        elif common and (said or named == group):
+            # The kind of film is known from what came before: it is not named again.
             text = choose(
                 (
                     f"Here are {number} more: {listing}.",
@@ -1190,11 +1228,12 @@ class Dialogue:
                 ),
                 "recommendation-more",
             )
+            rest = [] if named == group else rest
         elif common:
             text = choose(
                 (
                     f"You might like these {group}: {listing}.",
-                    f"I'd suggest these {group}: {listing}.",
+                    f"Here are some {group} you might enjoy: {listing}.",
                     f"Here are {number} {group}: {listing}.",
                 ),
                 "recommendation-list",
@@ -1219,12 +1258,12 @@ class Dialogue:
         if common and rest:
             text = f"{text} {self.phrasing.addition(rest, len(films), bool(head))}"
         link = self._link_to_liked(state, recommendations, common)
-        if link is not None:
+        if link is not None and person is None:
             text = f"{text} {link}"
         follow_up = choose(
             (
-                "Have you seen any of them, or would you like something different?",
-                "Would you like more like one of these, or something else?",
+                "Have you seen any of them?",
+                "Would you like more like these, or something different?",
                 "Let me know if you've seen any of them, or if you'd like something different.",
             ),
             "recommendation-follow-up",
@@ -1232,6 +1271,24 @@ class Dialogue:
         if len(films) == 1:
             follow_up = "Have you seen it, or would you like something different?"
         return f"{text} {question or follow_up}"
+
+    def _person_of_the_liked(self, state: State, common: list[Relation]) -> Relation | None:
+        """The person all the liked films share who is also in all the films recommended."""
+        if not state.liked:
+            return None
+        shared = {
+            item.relation
+            for item in self.recommender.shared(state.liked)
+            if item.count == len(state.liked)
+        }
+        return next(
+            (
+                relation
+                for relation in common
+                if relation.kind in PERSON_KINDS and relation in shared
+            ),
+            None,
+        )
 
     def _link_to_liked(self, state: State, recommendations, common: list[Relation]) -> str | None:
         """
