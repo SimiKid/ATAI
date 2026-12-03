@@ -82,13 +82,23 @@ _INDIFFERENT = frozenset("mind matter care".split())
 NEGATION_SCOPE = 3
 _CONTRAST = frozenset("but rather instead though prefer".split())
 _ORDINALS = {"first": 0, "1st": 0, "former": 0, "second": 1, "2nd": 1, "latter": 1}
-_ORDINAL = re.compile(r"\b(first|1st|second|2nd|third|3rd|last|latter|former)\b")
-_POSITIONS = {"first": 0, "1st": 0, "second": 1, "2nd": 1, "third": 2, "3rd": 2, "last": -1}
+_ORDINAL = re.compile(r"\b(first|1st|second|2nd|third|3rd|last|latter|former|middle)\b")
+_POSITIONS = {
+    "first": 0,
+    "1st": 0,
+    "second": 1,
+    "2nd": 1,
+    "middle": 1,
+    "third": 2,
+    "3rd": 2,
+    "last": -1,
+}
 # Words that end a dialogue: "thanks, that's all", "perfect, I'm done".
 _CLOSING_WORDS = (
     r"thanks?|thank you|that s all|that is all|that s enough|that is enough|that ll do"
     r"|that will do|no more|nothing else|i m done|i am done|i m good|i m all set|all set"
     r"|bye|goodbye|see you|have a (?:nice|good) (?:day|evening|night)|cheers"
+    r"|for (?:today|now|tonight)"
 )
 _THANKS = re.compile(
     r"^\W*(?:(?:ok(?:ay)?|great|perfect|awesome|cool|nice|sounds good|alright|all right"
@@ -101,7 +111,14 @@ _CLOSING = re.compile(rf"\b(?:{_CLOSING_WORDS})\b")
 _CHOSEN = re.compile(
     r"^(?:(?:ok(?:ay)?|great|perfect|cool|nice|thanks?|thank you|sounds good|alright|then"
     r"|so)\W+)*(?:i think )?(?:i ll|i will|i m going to|i am going to|i d like to|let s)"
-    r" (?:watch|go with|take|pick|choose|try|see)\b"
+    r" (?:watch|go with|take|pick|choose|try|see|give)\b"
+)
+_A_TRY = re.compile(r"\s+a (?:try|go|shot|chance)$")
+# "the middle one sounds fun": a film shown, picked by its place and a word of liking.
+_PICKED = re.compile(
+    r"^(?:(?:oh|ok|okay|hmm+|i think|maybe) )*(?:the )?(?:first|1st|second|2nd|third|3rd|last"
+    r"|middle) (?:one|film|movie) (?:sounds|looks|seems) (?:(?:so|really|very|pretty) )?"
+    r"(?:fun|good|great|interesting|nice|cool|perfect|amazing|promising)\b"
 )
 # What may follow "I'll watch" for a film shown: "it", "that one".
 _THAT_ONE = frozenset(("", "it", "that", "this", "that one", "this one", "one of them", "one"))
@@ -131,7 +148,8 @@ _LEFT_TO_THE_BOT = re.compile(
     r"|whatever(?: you (?:think|want|like|say|prefer))?|(?:it s )?up to you"
     r"|you (?:choose|pick|decide)|your (?:choice|call)|(?:it )?(?:doesn t|does not) matter"
     r"|i (?:don t|do not) mind|no preference|anything(?: is fine| works| goes)?|surprise me"
-    r"|sounds (?:good|great|fine)|cool|fine(?: by me)?|go for it|sure|ok|okay|alright)"
+    r"|sounds (?:good|great|fine)|cool|fine(?: by me)?|go for it|go (?:ahead|on)|sure|ok|okay"
+    r"|alright)"
     r"(?: (?:really|honestly|then|i guess))?$"
 )
 # "go ahead", "so go on and recommend": more of the same.
@@ -152,6 +170,15 @@ _FACT = re.compile(
 )
 # "Can you recommend something different?" to an offer of the bot.
 _DIFFERENT = re.compile(r"\b(?:different|else|another|other)\b")
+# A different kind of film than the one shown: "something different", "anything else".
+_SOMETHING_DIFFERENT = re.compile(
+    r"\b(?:different|something else|anything else|another (?:genre|kind|type)"
+    r"|other (?:genres?|kinds?|types?))\b"
+)
+# A genre asked for in place of the one before: "what about horror?", "and westerns?".
+_INSTEAD = re.compile(
+    r"^(?:(?:ok|okay|so|hmm|well) )*(?:and|what about|how about|now)\b|\binstead\b"
+)
 # "Can you recommend one with Brad Pitt?": a film of the kind asked for so far.
 _ONE_OF_THE_KIND = re.compile(r"\b(?:one|ones|some|any|something|anything)\b")
 # "more of his films" while a question waits: the user wants more of what was asked for.
@@ -272,6 +299,8 @@ class Reply:
 
     text: str
     state: State | None
+    # False when the dialogue did not understand the answer and only asks again.
+    understood: bool = True
 
 
 class Dialogue:
@@ -419,6 +448,9 @@ class Dialogue:
         fit = self._fit_of_a_named_film(message, text, state)
         if fit is not None:
             return Reply(fit, state)
+        if self._wants_different(message, text, state):
+            return Reply(self._different(state, text), state)
+        self._switch_genre(message, text, state)
         if (
             state.options is not None
             and state.shown
@@ -467,6 +499,64 @@ class Dialogue:
                 return Reply(proposal, state)
         return Reply(self._recommend(state), state)
 
+    def _wants_different(self, message: str, text: str, state: State) -> bool:
+        """
+        Whether an answer asks for a different kind of film than the one shown, and
+        names none: "something different please", "and something different?". An
+        answer of the question waiting ("other crime films") and the bot's own offer
+        are read as such instead.
+        """
+        if not (state.shown or state.options) or _SOMETHING_DIFFERENT.search(text) is None:
+            return False
+        if _SEEN_SHOWN.search(text) is not None:
+            # "I've already seen all of them. Can you recommend something different?"
+            # asks for other films of the same kind: the answer set of the evaluation 4
+            # event keeps the genre. A "something different" after that changes it.
+            return False
+        if state.options and (
+            self._choose(state.options, text) is not None
+            or any(option.offered for option in state.options)
+        ):
+            return False
+        preferences = self.reader.read(message)
+        return not (preferences.liked or preferences.wanted)
+
+    def _different(self, state: State, text: str) -> str:
+        """
+        Start again from nothing but the films the room has seen or been recommended,
+        and leave out the genres asked for so far. The next question then offers other
+        kinds of film, with the best-rated ones of them beside it.
+        """
+        genres = {relation for relation in state.required if relation.kind is Kind.GENRE}
+        state.liked, state.required, state.ignored = [], set(), set()
+        state.excluded = genres
+        state.from_year = state.to_year = None
+        state.asked, state.topics = 0, set()
+        state.options, state.question, state.asked_again = None, None, False
+        state.at_once = state.anything = False
+        state.named, state.again = None, set()
+        state.say_first(
+            choose(("Sure, let's try something else.", "Something different, then."), "different")
+        )
+        return self._next(state).text
+
+    def _switch_genre(self, message: str, text: str, state: State) -> None:
+        """
+        "What about horror movies?" after comedies: a genre asked for in place of the one
+        before, which is dropped, rather than one that comes on top of it.
+        """
+        if _INSTEAD.search(text) is None:
+            return
+        preferences = self.reader.read(message)
+        wanted = preferences.wanted
+        if preferences.liked or not wanted or any(r.kind is not Kind.GENRE for r in wanted):
+            return
+        state.required -= {
+            relation
+            for relation in state.required
+            if relation.kind is Kind.GENRE and relation not in wanted
+        }
+
     def _is_feedback(self, text: str) -> bool:
         """Whether an answer is about the films shown beside a question, not the question."""
         if _SEEN_SHOWN.search(text) or _OLDER.search(text) or _NEWER.search(text):
@@ -479,11 +569,14 @@ class Dialogue:
         among those shown, wished a good evening. None when no film can be told.
         """
         choice = _CHOSEN.match(text)
-        if not state.shown or choice is None:
+        picked = _PICKED.match(text)
+        if not state.shown or (choice is None and picked is None):
             return None
-        rest = text[choice.end() :].strip()
+        # "I'll give the third one a try"
+        rest = _A_TRY.sub("", text[choice.end() :]).strip() if choice is not None else ""
         preferences = self.reader.read(message)
-        if preferences.wanted or _LIKE.search(rest):
+        # "fun" in "the middle one sounds fun" is no wish for a comedy.
+        if choice is not None and (preferences.wanted or _LIKE.search(rest)):
             # "I'll take something with Brad Pitt", "I'll watch something like Oldboy"
             # are wishes.
             return None
@@ -614,7 +707,7 @@ class Dialogue:
             return self.takes_up(message)
         text = " ".join(normalize(message).split())
         words = set(text.split())
-        if state.shown and _CHOSEN.match(text):
+        if state.shown and (_CHOSEN.match(text) or _PICKED.match(text)):
             return True
         if state.options is not None and (
             self._choose(state.options, text) is not None
@@ -706,11 +799,13 @@ class Dialogue:
                         "No problem! Just name a movie you liked, or a genre like comedy "
                         "or horror, and I'll take it from there.",
                         state,
+                        understood=False,
                     )
                 return Reply(
                     "Sorry, I didn't quite get that. Could you tell me which you prefer? "
                     "You can also say 'either' and I'll pick.",
                     state,
+                    understood=False,
                 )
         beside = list(state.shown)
         again: set[URIRef] = set()

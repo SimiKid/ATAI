@@ -929,3 +929,59 @@ def test_thanks_before_a_movie_question_in_a_dialogue(final_router):
     reply = final_router.answer("perfect thanks! who directed Oldboy?", conversation)
     assert reply.startswith("[FACTUAL] ")
     assert reply.endswith("Oldboy was directed by Park Chan-wook.")
+
+
+def test_something_different_leaves_out_the_genre_asked_for(final_router):
+    conversation = Conversation()
+    final_router.answer(HORROR, conversation)
+    reply = final_router.answer("and something different?", conversation)
+    assert reply.startswith("[REC.] ")
+    horror = Relation(Kind.GENRE, entity("horror film"))
+    relations = final_router.recommender.dialogue.recommender.relations
+    shown = conversation.recommendation.shown
+    assert shown and not any(horror in relations.of(film) for film in shown)
+
+
+def test_another_genre_replaces_the_one_asked_for(final_router):
+    conversation = Conversation()
+    final_router.answer(HORROR, conversation)
+    assert final_router.answer("what about comedy movies?", conversation).startswith("[REC.] ")
+    comedy = Relation(Kind.GENRE, entity("comedy film"))
+    relations = final_router.recommender.dialogue.recommender.relations
+    shown = conversation.recommendation.shown
+    assert shown and all(comedy in relations.of(film) for film in shown)
+
+
+def test_a_film_given_a_try_is_chosen(dialogue):
+    state = dialogue.start(HORROR).state
+    second = titles(state.shown)[1]
+    reply = dialogue.answer("I'll give the second one a try", state)
+    assert second in reply.text and state.closed
+
+
+def test_an_answer_for_later_closes_the_dialogue(dialogue):
+    state = dialogue.start(HORROR).state
+    reply = dialogue.answer("that's enough for today", state)
+    assert reply.understood and state.closed
+
+
+def test_an_answer_the_rules_cannot_read_is_marked(dialogue):
+    state = dialogue.start(HORROR).state
+    assert not dialogue.answer("blorp zzt", state).understood
+
+
+def test_a_film_that_sounds_good_is_chosen(dialogue):
+    state = dialogue.start(HORROR).state
+    second = titles(state.shown)[1]
+    assert dialogue.understands("the middle one sounds fun", state)
+    reply = dialogue.answer("the middle one sounds fun", state)
+    # "fun" here is no wish for a comedy.
+    assert second in reply.text and state.closed
+
+
+def test_go_ahead_leaves_the_choice_to_the_bot(dialogue):
+    state = dialogue.start(HORROR).state
+    first = set(state.shown)
+    assert state.options and dialogue.understands("go ahead", state)
+    dialogue.answer("go ahead", state)
+    assert state.shown and not first & set(state.shown) and not state.closed
