@@ -234,8 +234,9 @@ def genre_plural(label: str) -> str:
 def _genre_noun(plurals: list[str]) -> str:
     """
     The noun for films of up to two genres: "horror films", "horror and mystery films",
-    "films" without a genre.
+    "films" without a genre. Two genres of the same name are named once.
     """
+    plurals = list(dict.fromkeys(plurals))
     if len(plurals) == 2 and all(
         plural.endswith(" films") and not plural.startswith("films ") for plural in plurals
     ):
