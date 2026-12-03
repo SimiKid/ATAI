@@ -119,7 +119,7 @@ python scripts/extract_course_script.py path/to/script-2026.pdf
 The extraction needs `pypdf` (a development requirement) and keeps 62 pages of the script: the part "AI and Society" (ethics and law, fairness and explainability, AI safety) and the section "Ethics and Legal Guidelines". With the whole book, a question on any lecture topic would count as a question for the documents. Without the extracted file, the bot answers from the two documents alone.
 
 1. **Passages.** The documents are cut along their own numbering, so that an answer can cite its source as the course does: one passage per paragraph of an article, per recital, per point of an annex and per numbered paragraph of the encyclical (about 1,400 passages). A long paragraph is cut at its points ("Article 5(1)(c)"), each with the sentence that introduces them. The script is cut into windows of 180 words within a section and cited by section and page: `(Course script, Fairness in AI, p. 385)`.
-2. **Retrieval.** BM25 proposes passages by the words of the question and an embedding model (`BAAI/bge-small-en-v1.5`) by its meaning; the two lists are fused by reciprocal rank. A reranker (`BAAI/bge-reranker-v2-m3`) then reads the question with each of the 36 best candidates (20 of the regulation, 10 of the encyclical, 6 of the script) and gives the final order and a relevance between 0 and 1. A definition of Article 3 is always a candidate when the question names its term, and an article is preferred to a recital that says the same.
+2. **Retrieval.** BM25 proposes passages by the words of the question and an embedding model (`BAAI/bge-small-en-v1.5`) by its meaning; the two lists are fused by reciprocal rank. A reranker (`BAAI/bge-reranker-v2-m3`) then reads the question with each of the 36 best candidates (20 of the regulation, 10 of the encyclical, 6 of the script) and gives the final order and a relevance between 0 and 1. It reads them in batches of passages of similar length, which saves about a third of its time on Apple silicon. A definition of Article 3 is always a candidate when the question names its term, and an article is preferred to a recital that says the same.
 3. **Choice of the document.** The regulation is used unless the best passage of the encyclical is clearly more relevant (by 0.25); when the language model finds no answer in the passages of one document, the other is tried. The script comes last, and only when neither document has a passage that is relevant by itself (0.5): it answers what the lecture covers and the documents do not, such as fairness measures or the alignment problem.
 4. **Answer.** The language model gets the four best passages, numbered, and replies with the number of the passage it used and a short answer. The answer is used only when every number in it stands in that passage or in the question; otherwise, or without the model, the fitting sentence of the best passage is quoted. The source follows on a second line: `(Regulation, Article 99(3))`.
 
@@ -140,7 +140,16 @@ On the 66 questions of `tests/fixtures/rag/questions.jsonl` (the three course ex
 | Answer has the expected figures and terms, `qwen2.5-1.5b` / `qwen3-4b` | 50/66 / 61/66 |
 | Time per answer (median), `qwen2.5-1.5b` / `qwen3-4b` | 1.2 s / 2.4 s |
 
-The RAG answers, the rewritten follow-ups and the small talk are written by `qwen3-4b` (`ATAI_RAG_LLM_MODEL`), which loads after the retrieval models; the guardrail keeps the faster `qwen2.5-1.5b`, which also writes the RAG answers until the larger model is ready. An empty `ATAI_RAG_LLM_MODEL` uses one model for both.
+On a MacBook Pro with an M1 Pro and 16 GB, the answers of `qwen2.5-1.5b` are the same (58/66 and 50/66) and take 4.2 s (median, search included) with a peak of 8 GB for the evaluation script; `qwen3-4b` cites the right place 63 times out of 66 and has the expected words 58 times, but takes 8.4 s (up to 33 s) and 13 GB, before the graph and the guardrail model are counted.
+
+**Model by machine.** The guardrail always uses `qwen2.5-1.5b`. The RAG answers, the rewritten follow-ups and the small talk use the model of the machine's profile (`atai_agent/llm/profile.py`, logged at startup):
+
+| Profile | Chosen when | RAG answers and small talk |
+|---|---|---|
+| `large` | Apple silicon with 24 GB of unified memory or more, or a CUDA GPU with 14 GB or more | `qwen3-4b`, loaded after the retrieval models; `qwen2.5-1.5b` writes the answers until then |
+| `small` | on Nuvolos, with less memory, without a GPU, or with `ATAI_LLM_DEVICE=cpu` | `qwen2.5-1.5b`, the guardrail's model |
+
+`ATAI_PROFILE=large` or `small` forces a profile, and `ATAI_RAG_LLM_MODEL` names the model itself (empty: the guardrail's model). Logs that must match a later run, such as those of the final test cases, should come from a machine with the same profile.
 
 ```bash
 python scripts/evaluate_rag.py                              # retrieval
@@ -155,12 +164,18 @@ Greetings, thanks and questions about the bot are recognised by rules (`handlers
 
 In the final evaluation every reply starts with the category of the component that answered: `[FACTUAL]`, `[REC.]`, `[GUARDRAILS]` or `[RAG]` (`ATAI_TAGS=final`, the default of the bot; `stage3` prints the guardrail labels of evaluation 3, `none` no tags). Small talk gets no tag.
 
-A message is routed in this order: a SPARQL query, small talk, a message of an open recommendation dialogue or a request for recommendations, a question for the documents, and then the guardrail with the movie questions. A message is a question for the documents when it names their topic ("AI Act", "high-risk", "deployer", "the Pope") and nothing about films, or when the best passage found for it has a relevance of 0.5 or more. It is still checked for harm: by the rules of the guardrail, and by its model too when only the topic words matched.
+A message is routed in this order: a SPARQL query, small talk, a request for recommendations or an answer of an open recommendation dialogue, a question for the documents, and then the guardrail with the movie questions. A full question ("Which data are compared to rare earths?") is asked of the documents even while a dialogue is open, so that a room can go from recommendations to regulation and back. A message is a question for the documents when it names the documents or a place in them ("AI Act", "Article 5", "the encyclical"), when it names their topic ("high-risk", "deployer", "the Pope") and nothing about films, or when the best passage found for it has a relevance of 0.5 or more. A movie question costs no search: a message with a film word is not searched, and a message without a topic word is first checked against eight candidates only. A message for the documents is still checked for harm, by the rules of the guardrail and by its model too when only the topic words matched, and homework or writing tasks are refused whatever their topic ("Write my essay on the ethics of AI").
 
 On `tests/fixtures/routing/messages.jsonl` (321 messages from the sets of the earlier evaluations and the RAG questions), 320 get the right tag:
 
 ```bash
 python scripts/evaluate_routing.py
+```
+
+The test cases of the final evaluation are run through the bot room by room with `scripts/run_test_cases.py`: one message per line, a line starting with `#` opens a new room. Every model is loaded before the first message, as in the bot once it has started, and the log (`logs/<file>.md`) gives each reply with its time, and the commit, profile and models of the run:
+
+```bash
+python scripts/run_test_cases.py test_cases.txt
 ```
 
 ### Language model
