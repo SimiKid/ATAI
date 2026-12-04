@@ -510,8 +510,9 @@ class Dialogue:
             return False
         if _SEEN_SHOWN.search(text) is not None:
             # "I've already seen all of them. Can you recommend something different?"
-            # asks for other films of the same kind: the answer set of the evaluation 4
-            # event keeps the genre. A "something different" after that changes it.
+            # asks for other films of the same kind: "different" refers to the films
+            # the user has seen, not to the request, which still stands. A "something
+            # different" after that changes the kind.
             return False
         if state.options and (
             self._choose(state.options, text) is not None
