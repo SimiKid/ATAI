@@ -92,7 +92,12 @@ _POSITIONS = {
     "third": 2,
     "3rd": 2,
     "last": -1,
+    "former": 0,
+    "latter": -1,
 }
+# After these, nothing more is needed to pick the film shown: "I'll watch", "I'll take".
+# "I'll see" and "ok, I'll try" pick nothing.
+_PICKS_ALONE = frozenset(("watch", "take", "pick", "choose", "go with"))
 # Words that end a dialogue: "thanks, that's all", "perfect, I'm done".
 _CLOSING_WORDS = (
     r"thanks?|thank you|that s all|that is all|that s enough|that is enough|that ll do"
@@ -111,7 +116,7 @@ _CLOSING = re.compile(rf"\b(?:{_CLOSING_WORDS})\b")
 _CHOSEN = re.compile(
     r"^(?:(?:ok(?:ay)?|great|perfect|cool|nice|thanks?|thank you|sounds good|alright|then"
     r"|so)\W+)*(?:i think )?(?:i ll|i will|i m going to|i am going to|i d like to|let s)"
-    r" (?:watch|go with|take|pick|choose|try|see|give)\b"
+    r" (?P<verb>watch|go with|take|pick|choose|try|see|give)\b"
 )
 _A_TRY = re.compile(r"\s+a (?:try|go|shot|chance)$")
 # "the middle one sounds fun": a film shown, picked by its place and a word of liking.
@@ -127,6 +132,16 @@ _THAT_ONE = frozenset(("", "it", "that", "this", "that one", "this one", "one of
 _TAKES_UP = re.compile(
     r"\b(?:more|another|others?|else|different|similar|those|these|them|ones?|instead)\b"
 )
+# Such a word alone takes the dialogue up only in a message about films: a short one
+# ("another one"), one that names a preference, or one with a word of these. "Tell me
+# another way to pick a lock" is not a wish for more films.
+MAX_TAKE_UP_WORDS = 5
+# Neither a film chosen nor the end of the dialogue.
+_UNDECIDED = re.compile(
+    r"(?:ok |okay |hm+ |well )?(?:i ll see|we ll see|let me think(?: about it)?"
+    r"|i ll think about it|not sure(?: yet)?|maybe(?: later)?)"
+)
+_ABOUT_FILMS = re.compile(r"\b(?:movies?|films?|watch|recommend\w*|suggest\w*)\b")
 _SEEN_SHOWN = re.compile(
     r"\b(?:seen|watched|saw|know)\s+(?:it|them|all|those|these|both|that one|this one)\b"
 )
@@ -333,9 +348,10 @@ class Dialogue:
         """
         preferences = self.reader.read(message)
         reply = self._first(preferences, taste, keep_recommended=True)
-        if taste is not None and not reply.state.shown:
+        if taste is not None and not reply.state.shown and reply.state.options is None:
             # The same request again, with every film that fits already recommended:
-            # the films are named a second time rather than none at all.
+            # the films are named a second time rather than none at all. A reply that
+            # asks a question first has not run out of films.
             reply = self._first(preferences, taste, keep_recommended=False)
         return reply
 
@@ -359,7 +375,9 @@ class Dialogue:
         text = " ".join(normalize(message).split())
         if self.is_question(message):
             return False
-        if _TAKES_UP.search(text):
+        if _TAKES_UP.search(text) and (
+            len(text.split()) <= MAX_TAKE_UP_WORDS or _ABOUT_FILMS.search(text)
+        ):
             return True
         asks = _QUESTION.match(text) is not None or message.rstrip().endswith("?")
         return not asks and bool(self.reader.read(message))
@@ -396,6 +414,8 @@ class Dialogue:
         self._apply(state, self.reader.read(message))
         state.options = None
         state.asked = MAX_QUESTIONS
+        # A request reopens a dialogue the user had closed.
+        state.closed = False
         request = state.request()
         if not self.recommender.recommend(request, 1):
             # "Cast Away" was among the dramas shown first, and is his only drama.
@@ -427,6 +447,11 @@ class Dialogue:
             if not self.takes_up(message):
                 return None
             state.closed = False
+        if _UNDECIDED.fullmatch(text):
+            return Reply(
+                "No rush! Tell me if you'd like more like these, or something different.",
+                state,
+            )
         chosen = self._chosen(message, text, state)
         if chosen is not None:
             return self._close(state, chosen)
@@ -573,6 +598,10 @@ class Dialogue:
         picked = _PICKED.match(text)
         if not state.shown or (choice is None and picked is None):
             return None
+        position = _ORDINAL.search(text)
+        if state.options and position is not None and position[1] in ("former", "latter"):
+            # "I'll go with the former" answers the question between two options.
+            return None
         # "I'll give the third one a try"
         rest = _A_TRY.sub("", text[choice.end() :]).strip() if choice is not None else ""
         preferences = self.reader.read(message)
@@ -581,8 +610,9 @@ class Dialogue:
             # "I'll take something with Brad Pitt", "I'll watch something like Oldboy"
             # are wishes.
             return None
+        if choice is not None and not rest and choice["verb"] not in _PICKS_ALONE:
+            return None
         film = None
-        position = _ORDINAL.search(text)
         if position is not None:
             index = _POSITIONS.get(position[1], -1)
             if -len(state.shown) <= index < len(state.shown):

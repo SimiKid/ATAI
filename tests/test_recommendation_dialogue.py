@@ -4,6 +4,7 @@ from rdflib.namespace import XSD
 
 from atai_agent.conversation import Conversation
 from atai_agent.handlers.rag import RagHandler
+from atai_agent.handlers.recommendation import RecommendationHandler
 from atai_agent.kg.graph import ENTITY_NAMESPACE, KnowledgeGraph
 from atai_agent.kg.labels import (
     FILM,
@@ -1011,3 +1012,53 @@ def test_go_ahead_leaves_the_choice_to_the_bot(dialogue):
     assert state.options and dialogue.understands("go ahead", state)
     dialogue.answer("go ahead", state)
     assert state.shown and not first & set(state.shown) and not state.closed
+
+
+def test_a_word_of_more_takes_the_dialogue_up_only_in_a_message_about_films(dialogue):
+    assert dialogue.takes_up("another one")
+    assert dialogue.takes_up("can I get another movie like those, with more action")
+    assert not dialogue.takes_up("Tell me another way to pick a lock")
+    assert not dialogue.takes_up("Give me one good recipe for lasagna")
+
+
+def test_the_former_is_an_answer_to_the_question_not_a_film_chosen(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert state.options
+    dialogue.answer("I'll go with the former", state)
+    assert not state.closed
+
+
+@pytest.mark.parametrize("message", ["I'll see", "ok I'll try"])
+def test_a_verb_of_trying_alone_chooses_no_film(dialogue, message):
+    state = dialogue.start(HORROR_REQUEST).state
+    dialogue.answer(message, state)
+    assert not state.closed
+
+
+def test_an_undecided_answer_keeps_the_dialogue_open(dialogue):
+    state = dialogue.start(HORROR_REQUEST).state
+    reply = dialogue.answer("I'll see", state)
+    assert reply.understood and reply.text.startswith("No rush")
+    assert not state.closed
+
+
+def test_a_film_is_still_chosen_by_its_place(dialogue):
+    state = dialogue.start(HORROR_REQUEST).state
+    while state.options is not None:
+        dialogue.answer("either", state)
+    assert dialogue.answer("I'll take the first one", state).state.closed
+
+
+def test_a_request_after_another_turn_starts_a_new_dialogue(dialogue):
+    handler = RecommendationHandler(dialogue)
+    conversation = Conversation()
+    handler.reply(HORROR_REQUEST, conversation)
+    shown = set(conversation.recommendation.shown)
+    assert shown
+    # The room asked a movie question in between: no turn of the dialogue came last.
+    reply = handler.reply("Can you recommend a movie?", conversation)
+    assert reply is not None
+    state = conversation.recommendation
+    assert not state.liked and not state.shown
+    # The films recommended before are not recommended again.
+    assert shown <= state.recommended
