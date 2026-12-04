@@ -254,7 +254,7 @@ Tests marked `integration` run the course sample questions against the full know
 
 ## Submission and deployment
 
-The course expects a folder with `main.py`, `requirements.txt`, `report.pdf`, `presentation.pdf` and `additional_files/`. It is built from the tagged commit on `main`, with the report and the presentation of `reports/eval2/`. The script refuses uncommitted changes, records the commit in `additional_files/VERSION` and adds a `SETUP.md` with the commands that run the bot:
+The course expects a folder with `main.py`, `requirements.txt`, `report.pdf`, `presentation.pdf` and `additional_files/`. It is built from the tagged commit on `main`, with the report and the presentation of `reports/eval2/`. The script refuses uncommitted changes, records the commit in `additional_files/VERSION`, writes the bot credentials and the profile of the hand-in (`ATAI_PROFILE=small`) into `main.py`, and adds a `SETUP.md` with the commands that run the bot. `scripts/freeze_requirements.py` records the exact versions of the installed packages in `requirements-lock.txt`, which goes into `additional_files/`:
 
 ```bash
 python scripts/build_submission.py "Project Submission 2"
