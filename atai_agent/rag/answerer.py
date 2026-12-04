@@ -63,23 +63,31 @@ Source: the number of the one passage that contains the answer
 Answer: your answer
 If none of the passages answers the question, reply with "Source: 0" and nothing else."""
 
-# (passages, question, reply): the shapes of the course examples, and a question that
-# the passages do not answer.
+# (passages, question, reply): a figure to keep as written, found in one of two passages
+# of the same article; a definition; and a question that the passages do not answer.
 FEW_SHOT = (
     (
         (
-            "Penalties. Non-compliance with the prohibition of the AI practices referred to "
-            "in Article 5 shall be subject to administrative fines of up to EUR 35 000 000 "
-            "or, if the offender is an undertaking, up to 7 % of its total worldwide annual "
-            "turnover for the preceding financial year, whichever is higher.",
-            "Penalties. The supply of incorrect, incomplete or misleading information to "
-            "notified bodies or national competent authorities in reply to a request shall "
-            "be subject to administrative fines of up to EUR 7 500 000.",
+            "Testing of high-risk AI systems in real world conditions outside AI regulatory "
+            "sandboxes. Providers or prospective providers may conduct the testing in real "
+            "world conditions only where all of the following conditions are met: (b) the "
+            "market surveillance authority in the Member State where the testing in real "
+            "world conditions is to be conducted has approved the testing in real world "
+            "conditions and the real-world testing plan; where the market surveillance "
+            "authority has not provided an answer within 30 days, the testing in real world "
+            "conditions and the real-world testing plan shall be understood to have been "
+            "approved;",
+            "Testing of high-risk AI systems in real world conditions outside AI regulatory "
+            "sandboxes. Providers or prospective providers may conduct the testing in real "
+            "world conditions only where all of the following conditions are met: (f) the "
+            "testing in real world conditions does not last longer than necessary to achieve "
+            "its objectives and in any case not longer than six months, which may be "
+            "extended for an additional period of six months;",
         ),
-        "What is the maximum fine for using a prohibited AI practice?",
-        "Source: 1\nAnswer: Up to EUR 35 000 000 or, if the offender is an undertaking, up "
-        "to 7 % of its total worldwide annual turnover for the preceding financial year, "
-        "whichever is higher.",
+        "What if the authority does not answer a plan for testing in real world conditions?",
+        "Source: 1\nAnswer: If the market surveillance authority has not answered within 30 "
+        "days, the testing in real world conditions and the real-world testing plan are "
+        "understood to have been approved.",
     ),
     (
         (
