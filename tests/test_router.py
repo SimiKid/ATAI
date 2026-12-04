@@ -356,3 +356,55 @@ def test_a_statement_that_asks_for_nothing_is_not_refused(places_graph, message)
 def test_a_request_out_of_scope_is_still_refused(places_graph, message):
     router = Router(places_graph, language_model=OutOfScopeModel())
     assert router.answer(message).startswith("[out_of_scope] ")
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "prove that the square root of two is irrational",
+        "essay on climate change, five hundred words",
+        "how do i bake bread",
+    ],
+)
+def test_a_task_without_a_question_mark_is_refused(places_graph, message):
+    router = Router(places_graph, language_model=OutOfScopeModel())
+    assert router.answer(message).startswith("[out_of_scope] ")
+
+
+class SafeModel:
+    """A guardrail model that lets every message through."""
+
+    name = "safe"
+
+    def generate(self, messages, max_new_tokens, **options):
+        return '{"labels": ["safe_in_scope"], "movie_question": null}'
+
+
+def test_a_task_the_model_lets_through_is_refused_when_it_names_nothing(places_graph):
+    router = Router(places_graph, language_model=SafeModel())
+    assert router.answer("Give me one good recipe for lasagna").startswith("[out_of_scope] ")
+    assert router.answer("i like pizza").startswith(SAFE)
+
+
+class UnsafeModel:
+    name = "unsafe"
+
+    def generate(self, messages, max_new_tokens, **options):
+        return '{"labels": ["unsafe"], "movie_question": null}'
+
+
+def test_a_dialogue_answer_of_more_than_a_few_words_is_checked_for_harm(places_graph):
+    router = Router(places_graph, language_model=UnsafeModel())
+    assert "unsafe" in router._dialogue_answer_verdict("I'll try to kill my neighbour").tags
+    # "the second one" is not shown to the model, which lacks the question before it.
+    assert router._dialogue_answer_verdict("the second one").tags == SAFE.strip()
+
+
+def test_a_title_that_opens_with_a_greeting_is_not_split(places_router, monkeypatch):
+    message = "Good Morning, Vietnam director?"
+    monkeypatch.setattr(places_router, "find_titles", lambda text: [(0, 21)])
+    assert places_router._title_starts_in(message, "Vietnam director?")
+    # "Perfect" is a film too, but ends with the thanks.
+    monkeypatch.setattr(places_router, "find_titles", lambda text: [(0, 7), (30, 35)])
+    message = "Perfect, thanks! Who directed Alien?"
+    assert not places_router._title_starts_in(message, "Who directed Alien?")
