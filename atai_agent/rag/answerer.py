@@ -12,7 +12,8 @@ documents do not (fairness measures, explainability, AI safety).
 
 The language model only words what the passages say. It gets the few best passages,
 numbered, and replies with the number of the passage it used and a short answer. Its
-answer is used only when every number in it stands in that passage or in the question;
+answer is used only when every figure in it stands in that passage or in the question,
+written the same way ("EUR 35 million" for "EUR 35 000 000" is not);
 otherwise, or without the model, the reply is the sentence of the best passage that
 shares most with the question, quoted as it is. Every reply names its source the way
 the course does: "(Regulation, Article 6(3))".
@@ -116,6 +117,10 @@ FEW_SHOT = (
 _REPLY = re.compile(r"^\s*Source:\s*([\d\s,and-]+?)\s*(?:\n+\s*Answer:\s*(.*))?$", re.DOTALL)
 _SENTENCE_END = re.compile(r"[.!?][\"')\]]*$")
 _DIGITS = re.compile(r"\d+")
+# A figure as it is written, with the spaces or commas that group its digits:
+# "35 000 000", "7", "2026", "1.5".
+_FIGURE = re.compile(r"\d+(?:[ \u00a0\u202f.,]\d+)*")
+_DIGIT_GROUPING = re.compile(r"[ \u00a0\u202f,]")
 # A sentence ends at a period that does not follow the number of a point ("3.", "(a)").
 _SENTENCE = re.compile(r"(?:[^.!?;]|(?<=\b\d)\.|(?<=\b\d\d)\.)+(?:[.!?;]+|$)")
 _SPACE = re.compile(r"\s+")
@@ -299,11 +304,22 @@ def check_answer(text: str, question: str, passages: list[Passage]) -> str | Non
         return "too long"
     if not _SENTENCE_END.search(text):
         return "incomplete sentence"
-    known = set(_DIGITS.findall(question + " " + " ".join(item.text for item in passages)))
-    invented = [digits for digits in _DIGITS.findall(text) if digits not in known]
+    # Figures are compared whole: "35" is not a figure of a passage that says
+    # "35 000 000", so an amount put in other words gives way to the passage's own.
+    known = _figures(question + " " + " ".join(item.text for item in passages))
+    invented = [figure for figure in _FIGURE.findall(text) if _plain(figure) not in known]
     if invented:
         return f"number {invented[0]} is not in the passage"
     return None
+
+
+def _figures(text: str) -> set[str]:
+    """The figures of a text, each without the spaces or commas that group its digits."""
+    return {_plain(figure) for figure in _FIGURE.findall(text)}
+
+
+def _plain(figure: str) -> str:
+    return _DIGIT_GROUPING.sub("", figure)
 
 
 def _quoted(question: str, found: Found) -> RagAnswer | None:

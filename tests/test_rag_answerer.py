@@ -113,6 +113,21 @@ def test_a_number_that_is_not_in_the_passage_is_not_said():
     assert check_answer("Up to EUR 35 000 000.", QUESTION, [FINE]) is None
 
 
+def test_a_figure_is_kept_as_the_passage_writes_it():
+    # "35" and "3.5" are not figures of the passage, although their digits are in it.
+    assert check_answer("Up to EUR 35 million or 7 %.", QUESTION, [FINE]) is not None
+    assert check_answer("Up to EUR 3.5 million.", QUESTION, [FINE]) is not None
+    # The grouping of the digits and the space before a percent sign do not matter.
+    assert check_answer("Up to EUR 35,000,000 or 7%.", QUESTION, [FINE]) is None
+    assert (
+        check_answer("Up to EUR 35\u00a0000\u00a0000, under Article 5.", QUESTION, [FINE]) is None
+    )
+    retriever = FakeRetriever([Found(FINE, 0.9)])
+    model = FakeModel("Source: 1\nAnswer: Up to EUR 35 million or 7% of turnover.")
+    answer = RagAnswerer(retriever, model).answer(QUESTION)
+    assert answer.path == "extract" and "35 000 000" in answer.text
+
+
 def test_an_answer_cut_off_by_the_token_limit_loses_its_last_sentence():
     retriever = FakeRetriever([Found(FINE, 0.9)])
     model = FakeModel("Source: 1\nAnswer: Up to EUR 35 000 000. Member States shall noti")
