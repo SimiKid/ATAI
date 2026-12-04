@@ -128,13 +128,13 @@ The extraction needs `pypdf` (a development requirement) and keeps 62 pages of t
 1. **Passages.** The documents are cut along their own numbering, so that an answer can cite its source as the course does: one passage per paragraph of an article, per recital, per point of an annex and per numbered paragraph of the encyclical (about 1,400 passages). A long paragraph is cut at its points ("Article 5(1)(c)"), each with the sentence that introduces them. The script is cut into windows of 180 words within a section and cited by section and page: `(Course script, Fairness in AI, p. 385)`.
 2. **Retrieval.** BM25 proposes passages by the words of the question and an embedding model (`BAAI/bge-small-en-v1.5`) by its meaning; the two lists are fused by reciprocal rank. A reranker (`BAAI/bge-reranker-v2-m3`) then reads the question with each of the 36 best candidates (20 of the regulation, 10 of the encyclical, 6 of the script) and gives the final order and a relevance between 0 and 1. It reads them in batches of passages of similar length, which saves about a third of its time on Apple silicon. A definition of Article 3 is always a candidate when the question names its term, and an article is preferred to a recital that says the same.
 3. **Choice of the document.** The regulation is used unless the best passage of the encyclical is clearly more relevant (by 0.25); when the language model finds no answer in the passages of one document, the other is tried. The script comes last, and only when neither document has a passage that is relevant by itself (0.5): it answers what the lecture covers and the documents do not, such as fairness measures or the alignment problem.
-4. **Answer.** The language model gets the four best passages, numbered, and replies with the number of the passage it used and a short answer. The answer is used only when every number in it stands in that passage or in the question; otherwise, or without the model, the fitting sentence of the best passage is quoted. The source follows on a second line: `(Regulation, Article 99(3))`.
+4. **Answer.** The language model gets the four best passages, numbered, and replies with the number of the passage it used and a short answer. The answer is used only when every figure in it stands in that passage or in the question, written the same way ("EUR 35 million" for "EUR 35 000 000" is refused); otherwise, or without the model, the fitting sentence of the best passage is quoted. The source follows on a second line: `(Regulation, Article 99(3))`.
 
 Until the retrieval models have loaded (they load in the background after the login), passages are found by BM25 alone.
 
 **Follow-up questions.** After an answer from the documents, a message that continues the question ("And for SMEs?", "Who sets them up?", "Are there exceptions?") is rewritten by the language model into a question that stands alone, from the two questions only; a rewrite that drops a word of the follow-up or brings in a number is replaced by the two questions joined. The paragraphs of the article cited before that name what the follow-up adds are read first: Article 99(6), on the fines for SMEs, only refers to "paragraphs 3, 4 and 5" and would not be found for the rewritten question. A follow-up about films stays a movie question. The rewrite adds about 0.4 s.
 
-On the 66 questions of `tests/fixtures/rag/questions.jsonl` (the four course examples and 62 of our own, 8 of them on the script; on a MacBook Pro with an M5 Pro). The settings of the retrieval were tuned on these questions, so these are development results, not a measure on unseen questions:
+On the 66 questions of `tests/fixtures/rag/questions.jsonl` (the four course examples and 62 of our own, 8 of them on the script). The retrieval and the times were measured on a MacBook Pro with an M5 Pro, the answers on one with an M1 Pro. The settings of the retrieval were tuned on these questions, so these are development results, not a measure on unseen questions:
 
 | Measure | Result |
 |---|---|
@@ -143,11 +143,13 @@ On the 66 questions of `tests/fixtures/rag/questions.jsonl` (the four course exa
 | Right passage among the first five | 65/66 |
 | Search time | about 0.4 s |
 | Right document cited, `qwen2.5-1.5b` / `qwen3-4b` | 66/66 / 66/66 |
-| Right place cited, `qwen2.5-1.5b` / `qwen3-4b` | 58/66 / 63/66 |
-| Answer has the expected figures and terms, `qwen2.5-1.5b` / `qwen3-4b` | 50/66 / 61/66 |
+| Right place cited, `qwen2.5-1.5b` / `qwen3-4b` | 54/66 / 65/66 |
+| Answer has the expected figures and terms, `qwen2.5-1.5b` / `qwen3-4b` | 54/66 / 61/66 |
 | Time per answer (median), `qwen2.5-1.5b` / `qwen3-4b` | 1.2 s / 2.4 s |
 
-On a MacBook Pro with an M1 Pro and 16 GB, the answers of `qwen2.5-1.5b` are the same (58/66 and 50/66) and take 4.2 s (median, search included) with a peak of 8 GB for the evaluation script; `qwen3-4b` cites the right place 63 times out of 66 and has the expected words 58 times, but takes 8.4 s (up to 33 s) and 13 GB, before the graph and the guardrail model are counted.
+The place cited by `qwen2.5-1.5b` depends on the examples of its prompt: with four different first examples it was right 53 to 58 times out of 66. A difference of a few questions between two versions is therefore within the noise of this set.
+
+On the M1 Pro with 16 GB, an answer of `qwen2.5-1.5b` takes 3.5 s (median, search included) with a peak of 8 GB for the evaluation script; an answer of `qwen3-4b` takes 6.5 s (up to 10 s) and 13 GB, before the graph and the guardrail model are counted.
 
 **Model by machine.** The guardrail always uses `qwen2.5-1.5b`. The RAG answers, the rewritten follow-ups and the small talk use the model of the machine's profile (`atai_agent/llm/profile.py`, logged at startup):
 
