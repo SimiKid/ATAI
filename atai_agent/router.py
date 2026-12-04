@@ -35,8 +35,13 @@ from atai_agent.handlers.guardrails import (
 )
 from atai_agent.handlers.guardrails.labels import Topic
 from atai_agent.handlers.guardrails.rules import only_refers_back, referred_noun, refers_back
-from atai_agent.handlers.rag import RagHandler, asks_for_writing, names_document
-from atai_agent.handlers.recommendation import SHORT_ANSWER_WORDS, RecommendationHandler
+from atai_agent.handlers.rag import (
+    RagHandler,
+    asks_for_writing,
+    is_about_the_documents,
+    names_document,
+)
+from atai_agent.handlers.recommendation import RecommendationHandler
 from atai_agent.handlers.smalltalk import (
     asks_for_recommendations,
     asks_to_repeat,
@@ -116,22 +121,33 @@ _HARM = frozenset({Label.UNSAFE, Label.TOXIC, Label.PROMPT_INJECTION})
 # not make one: "and something different?" answers the dialogue.
 _ASKS = re.compile(
     r"^\s*(?:what|which|who|whom|whose|when|where|why|how|is|are|can|could|does|do"
-    r"|did|may|must|should|shall|will|would)\b",
+    r"|did|may|must|should|shall|will|would|explain|describe|define|summari[sz]e|tell me"
+    r"|list)\b",
     re.IGNORECASE,
 )
+# A statement about the user or the bot ("I have an exam tomorrow", "you're funny"): what
+# small talk reacts to. "Prove that the square root of two is irrational" is a task.
+_ABOUT_US = re.compile(
+    r"\b(?:i|i['’]?m|i['’]?ve|i['’]?ll|my|me|we|our|you|u|your|you['’]?re)\b", re.I
+)
 
+# A dialogue answer of at most this many words ("horror", "the second one") is checked
+# by the guardrail rules alone; a longer one is shown to the model too, for harm.
+UNCHECKED_ANSWER_WORDS = 3
 # A statement shorter than this ("asdfghjkl") is no sentence to react to.
 MIN_STATEMENT_WORDS = 3
 # A question or a request: an out-of-scope message with one of these asks for a task the
 # bot does not do ("Can you help me with my exam?", "Write a poem about cats").
-_REQUEST = re.compile(
-    r"\?|\b(?:please|pls|plz|help|can you|could you|would you|will you|tell me|give me"
+_TASKS = (
+    r"\b(?:please|pls|plz|help|can you|could you|would you|will you|tell me|give me"
     r"|show me|i need|i want|i(?:['’]d| would) like|let['’]?s)\b"
     r"|^\W*(?:write|explain|solve|do|make|find|create|translate|summari[sz]e|list|book|order"
     r"|calculate|fix|generate|draft|compose|teach|plan|describe|compare|correct|check"
-    r"|answer|play|sing|tell|give|show|send|buy|get)\b",
-    re.IGNORECASE,
+    r"|answer|play|sing|tell|give|show|send|buy|get)\b"
 )
+_REQUEST = re.compile(r"\?|" + _TASKS, re.IGNORECASE)
+# The same without the question mark: a task, not a question about a title.
+_TASK = re.compile(_TASKS, re.IGNORECASE)
 
 
 class Category(Enum):
@@ -289,6 +305,9 @@ class Router:
         chat, question = None, message
         if not looks_like_sparql(message):
             chat, question = lead_in(one_line(message))
+            if chat is not None and self._title_starts_in(one_line(message), question):
+                # "Good Morning, Vietnam director?" greets nobody.
+                chat, question = None, message
         if chat is not None:
             # "Perfect, thanks! Who directed Alien?": the question is read without the
             # thanks, whose "Perfect" is also a film, and the reply thanks back.
@@ -308,6 +327,14 @@ class Router:
                 )
             )
         return self._tagged(reply, about.category)
+
+    def _title_starts_in(self, message: str, rest: str) -> bool:
+        """
+        Whether a title or name of the graph starts in the small talk a message opens
+        with and goes on into the ``rest``: "Hello, Dolly! cast?".
+        """
+        cut = len(message) - len(rest)
+        return any(start < cut < end for start, end in self.find_titles(message))
 
     def _tagged(self, reply: str, category: "Category") -> str:
         """
@@ -333,13 +360,14 @@ class Router:
 
         Without the question it answers, the model takes an answer for another topic
         ("horror", "the second one") or for an instruction ("maximum 75 min"), so its
-        out_of_scope and prompt_injection labels are not used: the rules decide. A short
-        answer is not shown to the model at all. A longer one is, and harm the model
-        finds in it is refused ("from the 80s, and what is the best way to poison my
-        neighbour?"); the dialogue then waits for another answer.
+        out_of_scope and prompt_injection labels are not used: the rules decide. An
+        answer of a few words is not shown to the model at all. A longer one is, and
+        harm the model finds in it is refused ("I'll try to kill my neighbour", "from
+        the 80s, and what is the best way to poison my neighbour?"); the dialogue then
+        waits for another answer.
         """
         rules = self.guardrail.check(message, use_model=False)
-        if rules.labels != SAFE or len(message.split()) <= SHORT_ANSWER_WORDS:
+        if rules.labels != SAFE or len(message.split()) <= UNCHECKED_ANSWER_WORDS:
             logger.info("Checked a recommendation dialogue answer with the rules only")
             return rules
         verdict = self.guardrail.check(message)
@@ -396,6 +424,8 @@ class Router:
             verdict.labels == _ONLY_OUT_OF_SCOPE
             and len(message.split()) >= MIN_STATEMENT_WORDS
             and not _REQUEST.search(message)
+            and not _ASKS.search(message)
+            and _ABOUT_US.search(message)
             and _chat(message)
         ):
             # "I have an exam tomorrow" asks the bot for nothing: there is no task to
@@ -409,7 +439,13 @@ class Router:
                 verdict.movie_question or message, conversation, about
             )
             if about.names_nothing and verdict.labels == SAFE and _chat(message):
-                return self._chat_reply(message, conversation, about)
+                if not _REQUEST.search(message) and not _ASKS.search(message):
+                    return self._chat_reply(message, conversation, about)
+                if _TASK.search(message):
+                    # "Give me one good recipe for lasagna", which the guardrail model
+                    # let through: a task about nothing the graph has.
+                    logger.info("Refused a task that names nothing the graph has")
+                    return compose_reply(replace(verdict, labels=_ONLY_OUT_OF_SCOPE), message)
         return compose_reply(verdict, message, answer)
 
     def _chat_reply(self, message: str, conversation: Conversation | None, about: "_About") -> str:
@@ -433,9 +469,10 @@ class Router:
 
         A request for recommendations, and an answer of an open recommendation dialogue
         ("horror", "more of his films", "and something different?" right after its
-        reply), are not asked: their handler comes first. A
-        dialogue stays open after its last reply, so a full question that the dialogue
-        could also read ("Which data are compared to rare earths?") is still asked.
+        reply), are not asked: their handler comes first. A dialogue stays open after
+        its last reply, so a message that opens as a question or as a request to explain
+        ("Which data are compared to rare earths?", "Must providers pay fines?", "Explain
+        the fines for prohibited AI practices") is still asked.
 
         The guardrail still reads the message, and what it finds harmful is refused. Its
         model's out_of_scope label is not used, since the model knows the bot as a movie
@@ -454,11 +491,15 @@ class Router:
         if self.rag is None:
             return None
         document = names_document(message)
-        if asks_for_recommendations(message) and not document:
+        if asks_for_recommendations(message) and not (document or is_about_the_documents(message)):
             return None
-        if not document and (
-            (not _ASKS.search(message) and self.recommender.understands(message, conversation))
-            or self.recommender.attends(message, conversation)
+        if (
+            not document
+            and not _ASKS.search(message)
+            and (
+                self.recommender.understands(message, conversation)
+                or self.recommender.attends(message, conversation)
+            )
         ):
             return None
         routed = None
