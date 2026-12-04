@@ -256,3 +256,11 @@ def test_without_a_relevant_document_the_best_one_is_tried():
     retriever = FakeRetriever([Found(FINE, 0.1)], script=[Found(PARITY, 0.19)])
     model = FakeModel("Source: 1\nAnswer: Up to EUR 35 000 000.")
     assert RagAnswerer(retriever, model).answer(QUESTION).passage is FINE
+
+
+def test_beside_a_clearly_relevant_passage_weak_ones_are_not_shown_to_the_model():
+    found = [Found(FINE, 0.97), Found(OTHER_FINE, 0.6), Found(RARE_EARTHS, 0.3)]
+    assert [item.passage for item in for_prompt(found)] == [FINE, OTHER_FINE]
+    # Without a clear one, every passage found may hold the answer.
+    found = [Found(FINE, 0.8), Found(OTHER_FINE, 0.2)]
+    assert [item.passage for item in for_prompt(found)] == [FINE, OTHER_FINE]
