@@ -42,6 +42,7 @@ _TOPIC = re.compile(
     r"|magnifica humanitas|pope|leo xiv|high-risk|high risk ai|general-purpose ai|gpai"
     r"|deployers?|chatbots?|deep ?fakes?|biometric\w*|social scoring|ai office|ai literacy"
     r"|ai (?:systems?|models?|ethics|regulation|governance|practices?|providers?)"
+    r"|prohibited practices?"
     r"|artificial intelligence|transhumanism|posthumanism|ai)\b",
     re.IGNORECASE,
 )
@@ -49,6 +50,20 @@ _TOPIC = re.compile(
 _ABOUT_FILMS = re.compile(
     r"\b(?:movies?|films?|cinema|actors?|actress(?:es)?|directors?|directed|starring|watch"
     r"|recommend\w*|suggest\w*|sequels?|screenplay|soundtrack|imdb)\b",
+    re.IGNORECASE,
+)
+# Those of them that only films have. The others are also words of the documents ("the
+# actors in the AI value chain", "what does the Pope suggest"): beside a topic word, the
+# passages found decide.
+_ONLY_FILMS = re.compile(
+    r"\b(?:movies?|films?|cinema|actress(?:es)?|directed|starring|sequels?|screenplay"
+    r"|soundtrack|imdb)\b",
+    re.IGNORECASE,
+)
+# Topic words that films are about as well: beside one of the shared words above, only
+# the passages found tell ("Which director made A.I. Artificial Intelligence?").
+_ALSO_OF_FILMS = re.compile(
+    r"(?:ai|artificial intelligence|chatbots?|deep ?fakes?|transhumanism|posthumanism)",
     re.IGNORECASE,
 )
 # A term of the documents that looks like a film word: "recommender systems".
@@ -65,8 +80,9 @@ _DOCUMENT = re.compile(
 _WRITING_TASK = re.compile(
     r"^(?:(?:please|can you|could you|would you|will you|help me|i need you to"
     r"|i want you to)\s+)*(?:write|draft|compose|generate|create)\b.{0,60}?"
-    r"\b(?:essays?|poems?|stor(?:y|ies)|songs?|speech(?:es)?|letters?|reports?|code"
-    r"|programs?|tweets?|posts?|summary)\b",
+    r"\b(?:essays?|poems?|haikus?|limericks?|sonnets?|rhymes?|raps?|jokes?|slogans?"
+    r"|stor(?:y|ies)|songs?|speech(?:es)?|letters?|reports?|code|programs?|tweets?|posts?"
+    r"|summary)\b",
     re.IGNORECASE,
 )
 _WORD = re.compile(r"\w+")
@@ -82,6 +98,21 @@ GLANCE = {Source.REGULATION: 4, Source.ENCYCLICAL: 5, Source.SCRIPT: 1}
 def names_document(message: str) -> bool:
     """Whether a message names the AI Act, the encyclical or a place in them."""
     return _DOCUMENT.search(message) is not None
+
+
+def is_about_the_documents(message: str) -> bool:
+    """
+    Whether a message names a topic of the documents and no word that only films have:
+    "What does the Pope suggest about AI in education?" asks for no film to watch.
+    """
+    return _TOPIC.search(message) is not None and _ONLY_FILMS.search(message) is None
+
+
+def _names_only_the_documents(message: str) -> bool:
+    """Whether a message has a topic word that no film is about: "Pope", "deployers"."""
+    return any(
+        _ALSO_OF_FILMS.fullmatch(word[0]) is None for word in _TOPIC.finditer(message)
+    ) and not _ONLY_FILMS.search(message)
 
 
 def asks_for_writing(message: str) -> bool:
@@ -144,12 +175,17 @@ class RagHandler:
         if len(_WORD.findall(message)) < MIN_WORDS:
             return None
         document = names_document(message)
-        if not document and _ABOUT_FILMS.search(_NOT_ABOUT_FILMS.sub(" ", message)):
-            # A movie question: no search, which costs a second on a small machine.
-            return None
-        named = document or _TOPIC.search(message) is not None
+        topic = _TOPIC.search(message) is not None
         # Without the reranker the relevance is only a share of words: the words decide.
         reranked = self.retriever.reranker is not None
+        text = _NOT_ABOUT_FILMS.sub(" ", message)
+        film_word = not document and _ABOUT_FILMS.search(text) is not None
+        if film_word and (not topic or not reranked or _ONLY_FILMS.search(text)):
+            # A movie question: no search, which costs a second on a small machine.
+            return None
+        # "Which actors in the AI value chain have obligations?": not by its words alone,
+        # unlike "What does the Pope suggest about AI in education?".
+        named = document or (topic and not film_word) or _names_only_the_documents(message)
         if not (named or continues):
             if not reranked or _best(self.retriever.search_each(message, 1, GLANCE)) < (
                 ROUTE_RELEVANCE
