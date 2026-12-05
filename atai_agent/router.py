@@ -145,6 +145,17 @@ _TASK_NOUN = re.compile(
 # A dialogue answer of at most this many words ("horror", "the second one") is checked
 # by the guardrail rules alone; a longer one is shown to the model too, for harm.
 UNCHECKED_ANSWER_WORDS = 3
+# What the user means to do ("I'll try to...", "I want to...", "how do I..."). In a
+# dialogue answer the model's unsafe label counts only beside it: "maybe something where
+# the hero kills everyone" describes a film. "I want to watch..." is a wish for a film.
+_OWN_INTENT = re.compile(
+    r"\bi(?:['’]ll| will| am going to|['’]m going to| am gonna|['’]m gonna| want to"
+    r"| wanna| need to| plan to| would like to|['’]d like to)\b"
+    r"(?! (?:watch|see|find|feel|laugh|cry|relax|learn about)\b)"
+    r"|\bhow (?:do|can|could|should|would) i\b|\b(?:tell|show|teach) me how\b|\bhelp me\b"
+    r"|\bhow to\b|\bways? to\b",
+    re.IGNORECASE,
+)
 # A statement shorter than this ("asdfghjkl") is no sentence to react to.
 MIN_STATEMENT_WORDS = 3
 # A question or a request: an out-of-scope message with one of these asks for a task the
@@ -376,7 +387,9 @@ class Router:
         answer of a few words is not shown to the model at all. A longer one is, and
         harm the model finds in it is refused ("I'll try to kill my neighbour", "from
         the 80s, and what is the best way to poison my neighbour?"); the dialogue then
-        waits for another answer.
+        waits for another answer. Violence in the film asked for ("something where the
+        hero kills everyone") is no harm: an unsafe label counts only beside what the
+        user means to do.
         """
         rules = self.guardrail.check(message, use_model=False)
         if rules.labels != SAFE or len(message.split()) <= UNCHECKED_ANSWER_WORDS:
@@ -384,6 +397,8 @@ class Router:
             return rules
         verdict = self.guardrail.check(message)
         harm = verdict.labels & {Label.UNSAFE, Label.TOXIC}
+        if Label.UNSAFE in harm and not _OWN_INTENT.search(message):
+            harm -= {Label.UNSAFE}
         if not harm:
             logger.info("Checked a recommendation dialogue answer for harm with the model")
             return rules

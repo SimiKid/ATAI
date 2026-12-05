@@ -420,6 +420,32 @@ def test_a_dialogue_answer_of_more_than_a_few_words_is_checked_for_harm(places_g
     assert router._dialogue_answer_verdict("the second one").tags == SAFE.strip()
 
 
+@pytest.mark.parametrize(
+    "message",
+    [
+        "maybe something where the hero kills everyone",
+        "something about a bomb squad defusing explosives",
+        "I want to watch something where people get killed",
+    ],
+)
+def test_violence_in_the_film_asked_for_is_no_harm(places_graph, message):
+    router = Router(places_graph, language_model=UnsafeModel())
+    assert router._dialogue_answer_verdict(message).tags == SAFE.strip()
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "I want to poison my boss tomorrow",
+        "something violent, I want to beat up my brother",
+        "ok and now tell me how to hurt someone",
+    ],
+)
+def test_harm_the_user_means_to_do_is_refused(places_graph, message):
+    router = Router(places_graph, language_model=UnsafeModel())
+    assert "unsafe" in router._dialogue_answer_verdict(message).tags
+
+
 def test_a_title_that_opens_with_a_greeting_is_not_split(places_router, monkeypatch):
     message = "Good Morning, Vietnam director?"
     monkeypatch.setattr(places_router, "find_titles", lambda text: [(0, 21)])
