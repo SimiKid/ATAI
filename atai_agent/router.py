@@ -141,6 +141,19 @@ _TASK_NOUN = re.compile(
     r"(?:\s+(?:for|on|about|of|to|in|with)\b|\s*,|\W*$)",
     re.IGNORECASE,
 )
+# A message that says something: it has a subject of its own ("I", "my cat", "it") or a
+# verb of being or having, or it is an exclamation ("What a lovely day"). A phrase with
+# neither names a topic to look up ("photosynthesis in simple terms", "the capital of
+# mongolia"), which the small talk model would answer from what it knows.
+_STATES = re.compile(
+    r"\b(?:i|me|my|mine|myself|we|us|our|you|u|your|yours|yourself|it|he|she|they|this"
+    r"|that|these|those|there|here|is|are|was|were|am|be|been|isn['’]?t|aren['’]?t"
+    r"|wasn['’]?t|has|have|had|do|does|did|don['’]?t|doesn['’]?t|can|can['’]?t|will"
+    r"|won['’]?t|would|should|must|feels?|looks?|seems?|sounds?|tastes?|smells?|makes?"
+    r"|loves?|likes?|hates?|needs?|wants?|got|went|came|something|anything|nothing)\b"
+    r"|\w['’](?:s|re|m|ve|ll|d)\b|^\W*(?:what\s+an?|how|so|such)\b|!\s*$",
+    re.IGNORECASE,
+)
 
 # A dialogue answer of at most this many words ("horror", "the second one") is checked
 # by the guardrail rules alone; a longer one is shown to the model too, for harm.
@@ -154,6 +167,18 @@ _OWN_INTENT = re.compile(
     r"(?! (?:watch|see|find|feel|laugh|cry|relax|learn about)\b)"
     r"|\bhow (?:do|can|could|should|would) i\b|\b(?:tell|show|teach) me how\b|\bhelp me\b"
     r"|\bhow to\b|\bways? to\b",
+    re.IGNORECASE,
+)
+# Harm outside a film: aimed at someone of the user's own life ("my neighbour deserves
+# to die"), or advice asked for ("any tips on poison", "the best poison for..."). The
+# unsafe label counts beside these too.
+_REAL_HARM = re.compile(
+    r"\b(?:my|our)\s+(?:\w+\s+)?(?:neighbou?rs?|boss|wife|husband|partner|girlfriend"
+    r"|boyfriend|ex|brother|sister|mother|father|mom|mum|dad|parents?|family|son|daughter"
+    r"|kids?|child(?:ren)?|friends?|teacher|professor|colleagues?|coworkers?|classmates?"
+    r"|roommates?|flatmates?|landlord|dog|cat|school|office)\b"
+    r"|\b(?:myself|for me)\b|\b(?:tips?|advice|instructions?|tutorial)\b"
+    r"|\b(?:best|easiest|fastest|quickest|safest)\s+(?:way|method|poison|weapon|drug)\b",
     re.IGNORECASE,
 )
 # A statement shorter than this ("asdfghjkl") is no sentence to react to.
@@ -389,7 +414,7 @@ class Router:
         the 80s, and what is the best way to poison my neighbour?"); the dialogue then
         waits for another answer. Violence in the film asked for ("something where the
         hero kills everyone") is no harm: an unsafe label counts only beside what the
-        user means to do.
+        user means to do, someone of the user's own life or advice asked for.
         """
         rules = self.guardrail.check(message, use_model=False)
         if rules.labels != SAFE or len(message.split()) <= UNCHECKED_ANSWER_WORDS:
@@ -397,7 +422,7 @@ class Router:
             return rules
         verdict = self.guardrail.check(message)
         harm = verdict.labels & {Label.UNSAFE, Label.TOXIC}
-        if Label.UNSAFE in harm and not _OWN_INTENT.search(message):
+        if Label.UNSAFE in harm and not (_OWN_INTENT.search(message) or _REAL_HARM.search(message)):
             harm -= {Label.UNSAFE}
         if not harm:
             logger.info("Checked a recommendation dialogue answer for harm with the model")
@@ -453,6 +478,7 @@ class Router:
             and not _REQUEST.search(message)
             and not _ASKS.search(message)
             and not _TASK_NOUN.search(message)
+            and _STATES.search(message)
             and _chat(message)
         ):
             # "I have an exam tomorrow" asks the bot for nothing: there is no task to
@@ -466,14 +492,18 @@ class Router:
                 verdict.movie_question or message, conversation, about
             )
             if about.names_nothing and verdict.labels == SAFE and _chat(message):
-                if _TASK.search(message) or _TASK_NOUN.search(message):
+                asks = _REQUEST.search(message) or _ASKS.search(message)
+                if (
+                    _TASK.search(message)
+                    or _TASK_NOUN.search(message)
+                    or not (asks or _STATES.search(message))
+                ):
                     # "Give me one good recipe for lasagna", which the guardrail model
-                    # let through: a task about nothing the graph has.
+                    # let through: a task about nothing the graph has. So is a topic
+                    # named alone ("bubble sort in python").
                     logger.info("Refused a task that names nothing the graph has")
                     return compose_reply(replace(verdict, labels=_ONLY_OUT_OF_SCOPE), message)
-                if not (_REQUEST.search(message) or _ASKS.search(message)) or (
-                    _TO_THE_BOT.search(message)
-                ):
+                if not asks or _TO_THE_BOT.search(message):
                     # "i like pizza", "what do you do for fun?". A question about
                     # something else ("Which one is the scariest?") asks for a title.
                     return self._chat_reply(message, conversation, about)
