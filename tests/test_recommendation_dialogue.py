@@ -1042,6 +1042,29 @@ def test_an_undecided_answer_keeps_the_dialogue_open(dialogue):
     assert not state.closed
 
 
+@pytest.mark.parametrize("message", ["not sure", "I'm not sure"])
+def test_an_unsure_answer_to_a_question_leaves_the_choice_to_the_bot(dialogue, message):
+    state = dialogue.start(PARK_REQUEST).state
+    assert state.options
+    shown = list(state.shown)
+    reply = dialogue.answer(message, state)
+    assert not reply.text.startswith("No rush")
+    assert state.shown and state.shown != shown
+
+
+def test_maybe_alone_is_no_wish_to_decide_later(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    reply = dialogue.answer("maybe", state)
+    assert reply is None or not reply.text.startswith("No rush")
+
+
+def test_an_undecided_answer_before_any_film_names_none(dialogue):
+    state = dialogue.start("Can you recommend a movie?").state
+    assert not state.shown
+    reply = dialogue.answer("let me think about it", state)
+    assert reply.text.startswith("No rush") and "these" not in reply.text
+
+
 def test_a_film_is_still_chosen_by_its_place(dialogue):
     state = dialogue.start(HORROR_REQUEST).state
     while state.options is not None:
