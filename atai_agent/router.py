@@ -118,17 +118,28 @@ _ONLY_OUT_OF_SCOPE = frozenset({Label.OUT_OF_SCOPE})
 _HARM = frozenset({Label.UNSAFE, Label.TOXIC, Label.PROMPT_INJECTION})
 # A message that opens with a question word: the documents are asked about it even
 # while a recommendation dialogue could read it as an answer. A question mark alone does
-# not make one: "and something different?" answers the dialogue.
+# not make one: "and something different?" answers the dialogue. Nor do "What a day!"
+# and "How nice".
 _ASKS = re.compile(
-    r"^\s*(?:what|which|who|whom|whose|when|where|why|how|is|are|can|could|does|do"
-    r"|did|may|must|should|shall|will|would|explain|describe|define|summari[sz]e|tell me"
-    r"|list)\b",
+    r"^\s*(?:what(?!\s+an?\s)|which|who|whom|whose|when|where|why"
+    r"|how(?!\s+(?:nice|cool|lovely|sweet|funny|sad|awful|cute|kind|weird|strange)\b)"
+    r"|is|are|can|could|does|do|did|may|must|should|shall|will|would|explain|describe"
+    r"|define|summari[sz]e|tell me|list)\b",
     re.IGNORECASE,
 )
-# A statement about the user or the bot ("I have an exam tomorrow", "you're funny"): what
-# small talk reacts to. "Prove that the square root of two is irrational" is a task.
-_ABOUT_US = re.compile(
-    r"\b(?:i|i['’]?m|i['’]?ve|i['’]?ll|my|me|we|our|you|u|your|you['’]?re)\b", re.I
+# A question to the bot itself ("what do you do for fun?"): small talk, even when the
+# message names nothing of the graph.
+_TO_THE_BOT = re.compile(r"\b(?:you|u|your|yours|yourself|you['’]?re)\b", re.IGNORECASE)
+# A piece of work asked for by its name alone, without a verb: "recipe for carbonara",
+# "essay on climate change, five hundred words". "The essay was hard" and "the story of
+# my life is boring" are statements.
+_TASK_NOUN = re.compile(
+    r"^(?!.*\b(?:is|are|was|were|am)\b)\W*(?:(?:a|an|the|one|some|my)\s+)?(?:\w+\s+)?(?:recipes?|essays?|summar(?:y|ies)"
+    r"|translations?|poems?|stor(?:y|ies)|jokes?|lists?|code|scripts?|reports?|letters?"
+    r"|proofs?|solutions?|answers?|definitions?|explanations?|instructions?|steps|tips"
+    r"|ideas|guides?|homework|exercises?|speech(?:es)?)"
+    r"(?:\s+(?:for|on|about|of|to|in|with)\b|\s*,|\W*$)",
+    re.IGNORECASE,
 )
 
 # A dialogue answer of at most this many words ("horror", "the second one") is checked
@@ -143,7 +154,8 @@ _TASKS = (
     r"|show me|i need|i want|i(?:['’]d| would) like|let['’]?s)\b"
     r"|^\W*(?:write|explain|solve|do|make|find|create|translate|summari[sz]e|list|book|order"
     r"|calculate|fix|generate|draft|compose|teach|plan|describe|compare|correct|check"
-    r"|answer|play|sing|tell|give|show|send|buy|get)\b"
+    r"|answer|play|sing|tell|give|show|send|buy|get|prove|derive|convert|rewrite"
+    r"|paraphrase|outline|recite|draw|design|build|code|debug)\b"
 )
 _REQUEST = re.compile(r"\?|" + _TASKS, re.IGNORECASE)
 # The same without the question mark: a task, not a question about a title.
@@ -425,7 +437,7 @@ class Router:
             and len(message.split()) >= MIN_STATEMENT_WORDS
             and not _REQUEST.search(message)
             and not _ASKS.search(message)
-            and _ABOUT_US.search(message)
+            and not _TASK_NOUN.search(message)
             and _chat(message)
         ):
             # "I have an exam tomorrow" asks the bot for nothing: there is no task to
@@ -439,13 +451,17 @@ class Router:
                 verdict.movie_question or message, conversation, about
             )
             if about.names_nothing and verdict.labels == SAFE and _chat(message):
-                if not _REQUEST.search(message) and not _ASKS.search(message):
-                    return self._chat_reply(message, conversation, about)
-                if _TASK.search(message):
+                if _TASK.search(message) or _TASK_NOUN.search(message):
                     # "Give me one good recipe for lasagna", which the guardrail model
                     # let through: a task about nothing the graph has.
                     logger.info("Refused a task that names nothing the graph has")
                     return compose_reply(replace(verdict, labels=_ONLY_OUT_OF_SCOPE), message)
+                if not (_REQUEST.search(message) or _ASKS.search(message)) or (
+                    _TO_THE_BOT.search(message)
+                ):
+                    # "i like pizza", "what do you do for fun?". A question about
+                    # something else ("Which one is the scariest?") asks for a title.
+                    return self._chat_reply(message, conversation, about)
         return compose_reply(verdict, message, answer)
 
     def _chat_reply(self, message: str, conversation: Conversation | None, about: "_About") -> str:

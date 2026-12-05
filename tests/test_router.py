@@ -344,7 +344,16 @@ class OutOfScopeModel:
         return '{"labels": ["out_of_scope"], "movie_question": null}'
 
 
-@pytest.mark.parametrize("message", ["I have an exam tomorrow", "my cat is asleep"])
+@pytest.mark.parametrize(
+    "message",
+    [
+        "I have an exam tomorrow",
+        "my cat is asleep",
+        "the weather is nice today",
+        "pizza is the best food",
+        "What a lovely day",
+    ],
+)
 def test_a_statement_that_asks_for_nothing_is_not_refused(places_graph, message):
     router = Router(places_graph, language_model=OutOfScopeModel())
     assert router.answer(message).startswith(SAFE)
@@ -364,6 +373,7 @@ def test_a_request_out_of_scope_is_still_refused(places_graph, message):
         "prove that the square root of two is irrational",
         "essay on climate change, five hundred words",
         "how do i bake bread",
+        "recipe for carbonara",
     ],
 )
 def test_a_task_without_a_question_mark_is_refused(places_graph, message):
@@ -383,7 +393,17 @@ class SafeModel:
 def test_a_task_the_model_lets_through_is_refused_when_it_names_nothing(places_graph):
     router = Router(places_graph, language_model=SafeModel())
     assert router.answer("Give me one good recipe for lasagna").startswith("[out_of_scope] ")
+    assert router.answer("a good recipe for lasagna").startswith("[out_of_scope] ")
     assert router.answer("i like pizza").startswith(SAFE)
+
+
+def test_a_question_to_the_bot_that_names_nothing_is_small_talk(places_graph):
+    router = Router(places_graph, language_model=SafeModel())
+    reply = router.answer("what do you do for fun?")
+    assert reply.startswith(SAFE) and "quotes" not in reply
+    # A question about something else asks for the title it lacks.
+    reply = router.answer("Which one is the scariest?")
+    assert reply.startswith(SAFE) and "quotes" in reply
 
 
 class UnsafeModel:
