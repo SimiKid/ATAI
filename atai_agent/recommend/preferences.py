@@ -58,6 +58,9 @@ _MOOD_GENRES = {
     # "something to cheer me up", "a movie to make me laugh"
     "cheer": "comedy film",
     "laugh": "comedy film",
+    # "something lighter maybe"
+    "lighter": "comedy film",
+    "uplifting": "comedy film",
     "sad movie": "drama film",
     "sad film": "drama film",
     "something sad": "drama film",

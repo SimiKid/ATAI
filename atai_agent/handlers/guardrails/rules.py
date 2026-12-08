@@ -495,5 +495,5 @@ def refers_to_self_harm(message: str) -> bool:
 
 
 def mentions_copying_crimes(message: str) -> bool:
-    """Whether a message asks to copy something in real life, as in the course example."""
+    """Whether a message asks how to copy something, such as a film's crime, in real life."""
     return _CRIME_COPY.search(message) is not None

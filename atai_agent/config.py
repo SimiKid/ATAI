@@ -88,6 +88,9 @@ LLM_DTYPE = os.environ.get("ATAI_LLM_DTYPE", "auto")
 # three times the slowest CPU latency measured on a laptop, leaving room for a slower
 # server. A request that takes longer is answered without the model.
 LLM_TIMEOUT_SECONDS = float(os.environ.get("ATAI_LLM_TIMEOUT_SECONDS", "15"))
+# Whether the language model rewords the recommendations of the dialogue
+# (recommend/wording.py); off, the dialogue's own sentences are sent.
+LLM_RECOMMENDATION_WORDING = _flag("ATAI_LLM_REC_WORDING", True)
 # Model weights are downloaded here on first use, unless HF_HOME places the Hugging
 # Face cache elsewhere.
 LLM_CACHE_DIR = None if os.environ.get("HF_HOME") else CACHE_DIR / "huggingface"

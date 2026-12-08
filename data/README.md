@@ -10,4 +10,4 @@ Content of the Nuvolos folder:
 
 The documents of the RAG stage go to `data/rag/` (`ATAI_RAG_DIR`): `scripts/fetch_rag_documents.py` downloads the EU AI Act and the encyclical Magnifica Humanitas, and `scripts/extract_course_script.py` extracts the chapters on AI ethics and law from the course script PDF.
 
-Derived files such as caches and indexes go to `data/processed/` (`ATAI_CACHE_DIR`). Language model weights are downloaded to `data/processed/huggingface/` (about 3 GB for the default model) unless `HF_HOME` sets another Hugging Face cache.
+Derived files such as caches and indexes go to `data/processed/` (`ATAI_CACHE_DIR`). Model weights are downloaded to `data/processed/huggingface/` (about 5 GB for the three models of the `small` profile, 7.5 GB more for the chat model of the `large` profile) unless `HF_HOME` sets another Hugging Face cache.

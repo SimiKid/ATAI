@@ -72,7 +72,8 @@ _SYNONYMS = {
     "banned": ("prohibit",),
     "ban": ("prohibit",),
     "allowed": ("prohibit", "permit"),
-    # "From which date does the AI Act apply?": Article 113, "Entry into force and application".
+    # The Regulation speaks of its "application" and its "entry into force" where users
+    # ask when it "applies".
     "apply": ("application", "force"),
     "applies": ("application", "force"),
     "applicable": ("application", "force"),

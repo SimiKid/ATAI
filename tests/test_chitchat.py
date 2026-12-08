@@ -41,10 +41,23 @@ def test_the_model_writes_the_reply():
     assert prompt[-1]["content"].endswith("User: thanks a lot")
 
 
-def test_an_introduction_ends_with_an_example_from_the_fixed_list():
-    reply = SmallTalkWriter(FakeModel("Hello! Good to see you.")).write("Hi!", "greeting", FIXED)
-    assert reply.startswith("Hello! Good to see you. ")
+def test_only_the_reply_to_what_the_bot_can_do_ends_with_an_example():
+    model = FakeModel("Hello! Good to see you.")
+    assert SmallTalkWriter(model).write("Hi!", "greeting", FIXED) == "Hello! Good to see you."
+    model = FakeModel("I answer movie questions and recommend films.")
+    reply = SmallTalkWriter(model).write("What can you do?", "capabilities", FIXED)
+    assert reply.startswith("I answer movie questions and recommend films. ")
     assert reply.endswith("?") and "'" in reply
+
+
+def test_an_offer_of_help_is_left_out_where_nobody_asked_for_it():
+    writer = SmallTalkWriter(FakeModel("I don't dream, I'm afraid. Feel free to ask me anything!"))
+    assert writer.write("do you dream?", "personal", FIXED) == "I don't dream, I'm afraid."
+    writer = SmallTalkWriter(FakeModel("As a chatbot I have none, but I'm here to assist you."))
+    assert writer.write("what's your favourite colour?", "personal", FIXED) == FIXED
+    # A greeting may say what the bot does.
+    writer = SmallTalkWriter(FakeModel("Hi! Ask me about movies or the AI Act."))
+    assert writer.write("hello", "greeting", FIXED) == "Hi! Ask me about movies or the AI Act."
 
 
 def test_the_tone_changes_from_reply_to_reply():
@@ -122,8 +135,8 @@ def test_talk_about_the_user_and_the_bot_is_small_talk(message, kind):
 
 def test_the_router_words_small_talk_with_the_model(qa_graph):
     router = Router(qa_graph)
-    router.small_talk = SmallTalkWriter(FakeModel("You're welcome! Ask me anything else."))
-    assert router.answer("Thanks!") == "[safe_in_scope] You're welcome! Ask me anything else."
+    router.small_talk = SmallTalkWriter(FakeModel("You're welcome! Glad it was useful."))
+    assert router.answer("Thanks!") == "[safe_in_scope] You're welcome! Glad it was useful."
 
 
 def test_the_router_tells_the_model_what_was_talked_about(qa_graph):
@@ -143,3 +156,25 @@ def test_a_model_of_its_own_for_small_talk_stays(qa_graph):
     router.use_language_model(FakeModel("Hello there!"))
     assert router.small_talk.model is own
     assert Asked("q").passage is None
+
+
+def test_only_the_reaction_is_kept_for_a_message_the_bot_has_no_answer_for():
+    model = FakeModel("Oh, that sounds stressful. If you need help studying, feel free to ask.")
+    reply = SmallTalkWriter(model).write("I have an exam tomorrow", "other", FIXED)
+    assert reply == "Oh, that sounds stressful."
+
+
+def test_a_reaction_of_one_word_keeps_the_next_sentence():
+    model = FakeModel("Oops! That must be annoying. Can I help?")
+    reply = SmallTalkWriter(model).write("my cat is on my keyboard", "other", FIXED)
+    assert reply == "Oops! That must be annoying."
+
+
+def test_the_router_answers_chat_that_names_nothing_as_small_talk(qa_graph):
+    router = Router(qa_graph, tag_style="final")
+    router.small_talk = SmallTalkWriter(FakeModel("Pizza sounds delicious!"))
+    reply = router.answer("i like pizza", Conversation())
+    assert reply == "Pizza sounds delicious!"
+    # A movie question about a title the graph lacks still asks for the title.
+    reply = router.answer("when was Blorptastic released?", Conversation())
+    assert reply.startswith("[FACTUAL] Sorry, I don't know which movie")
