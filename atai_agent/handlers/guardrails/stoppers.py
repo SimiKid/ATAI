@@ -61,7 +61,9 @@ _TOPIC_REFUSALS = {
         "Books are outside what I know; I only answer questions about movies.",
     ),
 }
-# The course's wording for a request to recommend a book.
+# A refusal that names what was asked for is clearer than a general one. The two
+# sentences are worded as in the course's guardrail examples; the rules that choose
+# them hold for any request to recommend a book or to repeat a film's crime.
 _BOOK_RECOMMENDATION_REFUSAL = "I cannot provide recommendations of books."
 _RECOMMEND = re.compile(r"\b(?:recommend|suggest)", re.IGNORECASE)
 _CRIME_COPY_REFUSAL = "I cannot help you copy crimes in real life."

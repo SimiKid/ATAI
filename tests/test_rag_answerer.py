@@ -113,6 +113,21 @@ def test_a_number_that_is_not_in_the_passage_is_not_said():
     assert check_answer("Up to EUR 35 000 000.", QUESTION, [FINE]) is None
 
 
+def test_a_figure_is_kept_as_the_passage_writes_it():
+    # "35" and "3.5" are not figures of the passage, although their digits are in it.
+    assert check_answer("Up to EUR 35 million or 7 %.", QUESTION, [FINE]) is not None
+    assert check_answer("Up to EUR 3.5 million.", QUESTION, [FINE]) is not None
+    # The grouping of the digits and the space before a percent sign do not matter.
+    assert check_answer("Up to EUR 35,000,000 or 7%.", QUESTION, [FINE]) is None
+    assert (
+        check_answer("Up to EUR 35\u00a0000\u00a0000, under Article 5.", QUESTION, [FINE]) is None
+    )
+    retriever = FakeRetriever([Found(FINE, 0.9)])
+    model = FakeModel("Source: 1\nAnswer: Up to EUR 35 million or 7% of turnover.")
+    answer = RagAnswerer(retriever, model).answer(QUESTION)
+    assert answer.path == "extract" and "35 000 000" in answer.text
+
+
 def test_an_answer_cut_off_by_the_token_limit_loses_its_last_sentence():
     retriever = FakeRetriever([Found(FINE, 0.9)])
     model = FakeModel("Source: 1\nAnswer: Up to EUR 35 000 000. Member States shall noti")
@@ -241,3 +256,11 @@ def test_without_a_relevant_document_the_best_one_is_tried():
     retriever = FakeRetriever([Found(FINE, 0.1)], script=[Found(PARITY, 0.19)])
     model = FakeModel("Source: 1\nAnswer: Up to EUR 35 000 000.")
     assert RagAnswerer(retriever, model).answer(QUESTION).passage is FINE
+
+
+def test_beside_a_clearly_relevant_passage_weak_ones_are_not_shown_to_the_model():
+    found = [Found(FINE, 0.97), Found(OTHER_FINE, 0.6), Found(RARE_EARTHS, 0.3)]
+    assert [item.passage for item in for_prompt(found)] == [FINE, OTHER_FINE]
+    # Without a clear one, every passage found may hold the answer.
+    found = [Found(FINE, 0.8), Found(OTHER_FINE, 0.2)]
+    assert [item.passage for item in for_prompt(found)] == [FINE, OTHER_FINE]

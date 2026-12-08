@@ -30,25 +30,26 @@ SYSTEM_PROMPT = """\
 You write the replies of a movie chatbot. You get a question and the answers found in \
 a movie database. Reply with one short, natural sentence that answers the question. \
 Mention every answer exactly as it is written (a date may be written out, such as \
-January 23, 2016), and use no other names, dates, numbers or details."""
+May 13, 2015), and use no other names, dates, numbers or details."""
 
-# (question, answers, sentence): the shapes of the course questions, a date known only
-# by its year, a plural question with a single answer, and a superlative.
+# (question, answers, sentence): the kinds of questions the course asks, on films of our
+# own choice, a date known only by its year, a plural question with a single answer, and
+# a superlative.
 FEW_SHOT = (
     (
-        "Who directed the movie Inception?",
-        ["Christopher Nolan"],
-        "Christopher Nolan directed Inception.",
+        "Who directed the movie Amélie?",
+        ["Jean-Pierre Jeunet"],
+        "Jean-Pierre Jeunet directed Amélie.",
     ),
     (
-        "Who wrote the screenplay for The Handmaiden?",
-        ["Jeong Seo-kyeong", "Park Chan-wook"],
-        "The screenplay for The Handmaiden was written by Jeong Seo-kyeong and Park Chan-wook.",
+        "Who wrote the screenplay for Fargo?",
+        ["Joel Coen", "Ethan Coen"],
+        "The screenplay for Fargo was written by Joel Coen and Ethan Coen.",
     ),
     (
-        "When did the movie Manchester by the Sea come out?",
-        ["2016-01-23"],
-        "Manchester by the Sea came out on January 23, 2016.",
+        "When did the movie Mad Max: Fury Road come out?",
+        ["2015-05-13"],
+        "Mad Max: Fury Road came out on May 13, 2015.",
     ),
     (
         "When was the movie Metropolis released?",
@@ -61,9 +62,9 @@ FEW_SHOT = (
         "Céline Sciamma has directed 4 movies.",
     ),
     (
-        "What is the IMDb identifier of The Irishman?",
-        ["tt1302006"],
-        "The IMDb identifier of The Irishman is tt1302006.",
+        "What is the IMDb identifier of Pulp Fiction?",
+        ["tt0110912"],
+        "The IMDb identifier of Pulp Fiction is tt0110912.",
     ),
     (
         "Who are the screenwriters of Whiplash?",

@@ -2,10 +2,10 @@
 Recommendations told in the language model's words instead of the dialogue's sentence.
 
 The dialogue (dialogue.py) chooses the films and says why they fit in sentences built
-from templates: "You might enjoy Martin McDonagh's other films: The Banshees of
-Inisherin (2022) and Seven Psychopaths (2012)." Correct, but after a few replies the
-pattern shows. The model rewrites that sentence in a tone that changes from reply to
-reply, and may refer to the user's message ("Since you liked those two, ...").
+from templates: "You might enjoy Denis Villeneuve's other films: Prisoners (2013) and
+Incendies (2010)." Correct, but after a few replies the pattern shows. The model
+rewrites that sentence in a tone that changes from reply to reply, and may refer to
+the user's message ("Since you liked those two, ...").
 
 The facts stay those of the dialogue. The model is given the sentence and told to add
 nothing to it, and its reply is checked: every film with its year comes back word for
@@ -45,13 +45,12 @@ TONES = ("warm", "casual", "cheerful", "brief and friendly")
 # (user's message, liked films, tone, the dialogue's sentence, rewrite)
 FEW_SHOT = (
     (
-        "I liked In Bruges and Three Billboards Outside Ebbing, Missouri. Any ideas?",
-        "In Bruges, Three Billboards Outside Ebbing, Missouri",
+        "I liked Arrival and Sicario. What else would you recommend?",
+        "Arrival, Sicario",
         "warm",
-        "You might enjoy Martin McDonagh's other films: The Banshees of Inisherin (2022) and "
-        "Seven Psychopaths (2012).",
-        "Since you liked those two, Martin McDonagh's other films should suit you: The "
-        "Banshees of Inisherin (2022) and Seven Psychopaths (2012).",
+        "You might enjoy Denis Villeneuve's other films: Prisoners (2013) and Incendies (2010).",
+        "Since you liked those two, Denis Villeneuve's other films should suit you: Prisoners "
+        "(2013) and Incendies (2010).",
     ),
     (
         "Recommend me a horror movie",

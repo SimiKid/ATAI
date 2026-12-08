@@ -195,7 +195,7 @@ def test_no_rule_fires_on_the_benchmark_questions(full_router):
 def test_router_answers_small_talk_with_its_tag(qa_graph):
     reply = Router(qa_graph).answer("Hello!")
     assert reply.startswith("[safe_in_scope] ")
-    assert "movie" in reply
+    assert "movie" in reply.lower()
 
 
 def test_router_answers_recommendation_requests_with_its_tag(qa_graph):
@@ -336,3 +336,9 @@ def test_answers_and_small_talk_alone_are_not_split(message):
 def test_the_reply_after_small_talk_says_something_first_for_some_kinds():
     assert lead_in_reply("thanks") in ("You're welcome!", "My pleasure!", "Glad it helped!")
     assert lead_in_reply("acknowledgement") == ""
+
+
+def test_call_me_a_taxi_gives_no_name():
+    assert small_talk("call me Sam").kind == "name"
+    assert small_talk("Call me a taxi") is None
+    assert small_talk("call me back later") is None

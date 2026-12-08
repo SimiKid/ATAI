@@ -74,7 +74,11 @@ _MOOD = (
     r"|i (?:had|have had) (?:a|such a) (?:long|bad|rough|tough|hard|good|great|nice) day)"
 )
 _MEETING = r"(?:(?:nice|pleased|good|great|glad) to meet you(?: too)?)"
-_NAME = r"(?:(?:my name is|my name s|call me|i m called|i am called) [a-z]+(?: [a-z]+)?)"
+# "Call me a taxi" asks for something else than "call me Sam".
+_NAME = (
+    r"(?:(?:my name is|my name s|i m called|i am called"
+    r"|call me(?! (?:a|an|the|back|later|now|when|if|tomorrow|please)\b)) [a-z]+(?: [a-z]+)?)"
+)
 _PERSONAL = (
     r"(?:how old are you|where are you from|where do you live|when were you (?:born|made|built)"
     r"|do you have (?:a |any )?(?:name|family|friends|feelings|hobbies|body|pets?)"
