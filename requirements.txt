@@ -2,6 +2,8 @@
 python-dotenv>=1.0
 certifi
 rdflib>=7.0
+# Imported directly for the SPARQL parse error; also installed with rdflib.
+pyparsing
 rapidfuzz>=3.0
 # Open-weight language model (atai_agent/llm/). Lower bounds: the versions it was
 # tested with.
@@ -11,6 +13,8 @@ transformers>=5.22
 # Speakeasy client library (vendored in speakeasypy/) and its dependencies
 openapi @ git+https://github.com/Alan-s-Speakeasy/speakeasy-openapi-python
 requests
+# Imported directly to detect connection timeouts; also installed with requests.
+urllib3
 # Pinned: atai_agent/bot.py builds on internals of these two libraries.
 sseclient==0.0.27
 alive-progress==3.3.0

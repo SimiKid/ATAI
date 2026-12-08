@@ -34,5 +34,5 @@ Not part of the running agent; listed for completeness.
 | pytest | Unit and regression tests |
 | ruff | Linting and formatting |
 | pre-commit | Running ruff and basic file checks before each commit |
-| numpy | Rating matrix and cosine similarities of the recommendation evaluation (`scripts/evaluate_recommendations.py`); installed with torch |
+| numpy | Rating matrix and cosine similarities of the recommendation evaluation (`scripts/evaluate_recommendations.py`); installed with transformers |
 | pypdf | Reading the text and the outline of the course script PDF when its chapters on AI ethics and law are extracted for the RAG stage (`scripts/extract_course_script.py`); the running agent only reads the extracted text |
