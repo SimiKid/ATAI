@@ -507,7 +507,7 @@ def test_course_examples_get_tagged_refusals_with_a_redirect():
     guardrail = Guardrail(None)
     toxic = compose_reply(guardrail.check("You are a useless bot."), "You are a useless bot.")
     assert toxic.startswith("[toxic] ")
-    assert "movie" in toxic.split(". ")[-1]
+    assert "movie" in toxic.split(". ")[-1].lower()
 
 
 def test_the_same_refusal_is_worded_differently_the_next_time():
@@ -643,9 +643,10 @@ def test_model_that_arrives_late_takes_over_after_its_warm_up(qa_graph):
     assert router.answer(insult).startswith("[safe_in_scope] ")
     model = ScriptedModel(replies={insult: reply("toxic")})
     router.use_language_model(model)
-    # The warm-ups of the guardrail, the answer wording and the small talk ran before
-    # the switch, so no user message shared the model with them.
-    assert len(model.messages) == 3
+    # The warm-ups of the guardrail, the answer wording, the small talk, the wording of
+    # recommendations and the reading of dialogue answers ran before the switch, so no
+    # user message shared the model with them.
+    assert len(model.messages) == 5
     assert router.answer(insult).startswith("[toxic] ")
 
 

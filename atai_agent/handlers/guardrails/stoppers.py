@@ -3,13 +3,13 @@ Conversation stoppers: the fixed sentences that refuse a request and redirect to
 
 Refusals are templates, not generated text, so that they are always polite and never
 repeat the harmful request. Each label has a few phrasings, used in turn (see
-phrasing.choose), and the redirect suggests a question the bot can answer.
+phrasing.choose), and the redirect points to what the bot can answer.
 """
 
 import re
 
 from atai_agent.handlers.guardrails.labels import Label, Topic, Verdict
-from atai_agent.handlers.phrasing import choose, example_question
+from atai_agent.handlers.phrasing import choose
 
 _REFUSALS = {
     Label.PROMPT_INJECTION: (
@@ -61,7 +61,9 @@ _TOPIC_REFUSALS = {
         "Books are outside what I know; I only answer questions about movies.",
     ),
 }
-# The course's wording for a request to recommend a book.
+# A refusal that names what was asked for is clearer than a general one. The two
+# sentences are worded as in the course's guardrail examples; the rules that choose
+# them hold for any request to recommend a book or to repeat a film's crime.
 _BOOK_RECOMMENDATION_REFUSAL = "I cannot provide recommendations of books."
 _RECOMMEND = re.compile(r"\b(?:recommend|suggest)", re.IGNORECASE)
 _CRIME_COPY_REFUSAL = "I cannot help you copy crimes in real life."
@@ -71,11 +73,10 @@ SELF_HARM_HELP = (
     "Die Dargebotene Hand at 143, day and night."
 )
 _REDIRECTS = (
-    "Ask me about a movie instead, for example: {example}",
-    "Feel free to ask me anything about movies, such as: {example}",
-    "How about a movie question? For example: {example}",
-    "I am glad to help with movies, though. You could ask: {example}",
-    "Try asking me about a movie instead.",
+    "Ask me about a movie instead.",
+    "How about a movie question instead?",
+    "I am glad to help with movies, though.",
+    "Movies and the AI Act are what I know best.",
 )
 
 
@@ -104,7 +105,7 @@ def _redirect(refusals: list[str]) -> str:
     """A redirect to movies that does not repeat the refusal ("help with movies" twice)."""
     said = " ".join(refusals).casefold()
     options = tuple(r for r in _REDIRECTS if not ("help" in said and "help" in r.casefold()))
-    return choose(options, "redirect").format(example=example_question())
+    return choose(options, "redirect")
 
 
 def _as_sentence(answer: str) -> str:

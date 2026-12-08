@@ -5,11 +5,11 @@ Usage:
 
 Produces dist/<name>/ (and a zip of it) containing main.py, requirements.txt,
 report.pdf, presentation.pdf, SETUP.md and additional_files/ with the code, the list
-of libraries and the documents of the RAG stage. "Project Submission N" takes the
-report and the presentation from reports/evalN/; --report and --presentation name
-other files. The bot credentials
-are read from .env and written into main.py, as the course requires for the online
-evaluation.
+of libraries, the record of the installed versions and the documents of the RAG stage.
+"Project Submission N" takes the report and the presentation from reports/evalN/;
+--report and --presentation name other files. The bot credentials are read from .env
+and written into main.py, as the course requires for the online evaluation, together
+with the settings of the hand-in (SETTINGS).
 
 The code is copied from the working tree, so the build refuses to run while there
 are uncommitted changes: what is submitted must be a commit that can be recovered.
@@ -31,12 +31,20 @@ PACKAGES = ["atai_agent", "speakeasypy"]
 # Files placed next to main.py, as in the course structure.
 TOP_LEVEL_FILES = ["requirements.txt"]
 # Files placed in additional_files/, with the name they get there.
-EXTRA_FILES = {"docs/libraries.md": "libraries.md"}
+EXTRA_FILES = {
+    "docs/libraries.md": "libraries.md",
+    # The exact versions a run was made with (scripts/freeze_requirements.py).
+    "requirements-lock.txt": "requirements-lock.txt",
+}
 # The documents of the RAG stage (scripts/fetch_rag_documents.py), which the bot reads
 # from additional_files/data/rag/: they are not part of the course dataset, and the
 # bot must not download them while it runs.
 RAG_DOCUMENTS = "data/rag"
 CREDENTIALS = ["SPEAKEASY_URL", "SPEAKEASY_USERNAME", "SPEAKEASY_PASSWORD"]
+# Settings written into main.py as defaults. The profile is fixed so that the bot loads
+# the same chat model on every machine: the handed-in logs and a later run of the
+# submission then come from the same models (atai_agent/llm/profile.py).
+SETTINGS = {"ATAI_PROFILE": "small"}
 IGNORE = shutil.ignore_patterns("__pycache__", "*.pyc", ".DS_Store")
 
 # The TAs ask for this first line in main.py when a bot needs a GPU (email of
@@ -48,8 +56,8 @@ GPU_HEADER = "#GPU_REQUIRED"
 SETUP_GUIDE = """\
 # Setup
 
-Run the bot in the Nuvolos "VS Code, GPU (Tesla T4)" application. The first start
-downloads the language model (about 3 GB) unless it is already cached.
+Run the bot in the Nuvolos "VS Code, GPU (Tesla T4)" application, or on a computer with
+a GPU or Apple silicon.
 
 ## Install the requirements
 
@@ -57,11 +65,32 @@ downloads the language model (about 3 GB) unless it is already cached.
 pip install -r requirements.txt
 ```
 
+`requirements.txt` gives lower bounds, so that it installs into the base environment of
+Nuvolos. `additional_files/requirements-lock.txt` lists the exact versions the bot was
+run with.
+
 ## Start the bot
 
 ```bash
 python main.py
 ```
+
+On Nuvolos the bot finds the course dataset by itself. Elsewhere, place `graph.nt`,
+`item_ratings.csv` and `user_ratings.csv` in `additional_files/data/`, or set
+`ATAI_DATA_DIR` to their folder. The documents of the RAG stage are in
+`additional_files/data/rag/`.
+
+The first start downloads three models from Hugging Face (about 5 GB) unless they are
+already cached: Qwen2.5-1.5B-Instruct, bge-small-en-v1.5 and bge-reranker-v2-m3.
+
+`main.py` sets `ATAI_PROFILE=small`, the profile the handed-in logs were produced with:
+the same chat model then writes the replies on every machine. A value set in the
+environment takes precedence.
+
+## Log
+
+Every message and its reply are written to `additional_files/logs/agent.log`, after
+the version of the code and the models in use.
 """
 
 
@@ -69,8 +98,10 @@ class DirtyWorkingTree(Exception):
     """The working tree has changes that are not committed."""
 
 
-def main_with_credentials(source: str, credentials: dict[str, str]) -> str:
-    """Return main.py with the credentials set as environment defaults.
+def main_with_credentials(
+    source: str, credentials: dict[str, str], settings: dict[str, str] | None = None
+) -> str:
+    """Return main.py with the credentials and settings set as environment defaults.
 
     The lines are inserted before the first import, so they are in place when the
     agent reads its configuration. Values already set in the environment win.
@@ -79,8 +110,13 @@ def main_with_credentials(source: str, credentials: dict[str, str]) -> str:
         "# Bot credentials, placed here as the course requires for the online evaluation.",
         "import os",
         *(f"os.environ.setdefault({key!r}, {value!r})" for key, value in credentials.items()),
-        "",
     ]
+    if settings:
+        lines.append("# Settings of the hand-in (see SETUP.md).")
+        lines.extend(
+            f"os.environ.setdefault({key!r}, {value!r})" for key, value in settings.items()
+        )
+    lines.append("")
     block = "\n".join(lines) + "\n"
     for marker in ("\nimport ", "\nfrom "):
         position = source.find(marker)
@@ -165,7 +201,7 @@ def build(
     additional.mkdir(parents=True)
 
     entry_point = (root / "main.py").read_text(encoding="utf-8")
-    entry_point = main_with_credentials(entry_point, read_credentials(root))
+    entry_point = main_with_credentials(entry_point, read_credentials(root), SETTINGS)
     entry_point = f"{GPU_HEADER}\n{entry_point}"
     (target / "main.py").write_text(entry_point, encoding="utf-8")
     (target / "SETUP.md").write_text(SETUP_GUIDE, encoding="utf-8")

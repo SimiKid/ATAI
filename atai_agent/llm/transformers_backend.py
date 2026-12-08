@@ -28,9 +28,11 @@ logger = logging.getLogger(__name__)
 # kept: measured with scripts/llm_latency.py on an Apple M1 Pro, bfloat16 halved the
 # memory but made the long classification prompt about 2.4 times slower.
 _AUTO_DTYPES = {"cuda": "float16", "mps": "float16", "cpu": "float32"}
-# Prompt prefixes whose attention cache is kept (the guardrail and the answer wording
-# each use one); about 75 MB each for a 1,300-token prefix in float32.
-MAX_CACHED_PREFIXES = 4
+# Prompt prefixes whose attention cache is kept: one each for the guardrail, the answer
+# wording, the small talk, the RAG answers and follow-ups, the dialogue answers and the
+# recommendation wording when they share the model. About 75 MB each for a 1,300-token
+# prefix in float32; with fewer, they push each other out and each call pays its prefix.
+MAX_CACHED_PREFIXES = 8
 
 
 def resolve_device(

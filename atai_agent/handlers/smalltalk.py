@@ -74,11 +74,17 @@ _MOOD = (
     r"|i (?:had|have had) (?:a|such a) (?:long|bad|rough|tough|hard|good|great|nice) day)"
 )
 _MEETING = r"(?:(?:nice|pleased|good|great|glad) to meet you(?: too)?)"
-_NAME = r"(?:(?:my name is|my name s|call me|i m called|i am called) [a-z]+(?: [a-z]+)?)"
+# "Call me a taxi" asks for something else than "call me Sam".
+_NAME = (
+    r"(?:(?:my name is|my name s|i m called|i am called"
+    r"|call me(?! (?:a|an|the|back|later|now|when|if|tomorrow|please)\b)) [a-z]+(?: [a-z]+)?)"
+)
 _PERSONAL = (
     r"(?:how old are you|where are you from|where do you live|when were you (?:born|made|built)"
     r"|do you have (?:a |any )?(?:name|family|friends|feelings|hobbies|body|pets?)"
-    r"|do you (?:ever )?(?:sleep|eat|dream|get tired|get bored)"
+    r"|do you (?:ever )?(?:sleep|eat|dream|get tired|get bored)(?: (?:of|about) \w+(?: \w+)?)?"
+    r"|(?:what s|what is|which is) your (?:favorite|favourite) (?:colou?r|food|song|book|animal"
+    r"|number|season|sport|drink|music|place|game)"
     r"|are you (?:happy|sad|alive|tired|ok|okay|bored))"
 )
 _BORED = r"(?:i m (?:so |very )?bored|i am (?:so |very )?bored|so bored)"
@@ -124,6 +130,8 @@ _REPEAT = (
 
 _SMALL_TALK = re.compile(
     rf"(?:(?P<greeting>{_GREETING})(?: there| bot| again)?)?\s*"
+    # A word that only starts the sentence: "So, how is your day going?"
+    r"(?:(?:so|well|and|but|oh) (?=\w))?"
     rf"(?:(?P<wellbeing>{_WELLBEING})|(?P<identity>{_IDENTITY})|(?P<capabilities>{_CAPABILITIES})"
     rf"|(?P<offer>{_OFFER})|(?P<nature>{_NATURE})|(?P<maker>{_MAKER})|(?P<taste>{_TASTE})"
     rf"|(?P<bored>{_BORED})|(?P<joke>{_JOKE})|(?P<praise>{_PRAISE})|(?P<apology>{_APOLOGY})"
@@ -167,26 +175,25 @@ _RECOMMENDATION = re.compile(
 )
 
 _INTRODUCTIONS = (
-    "Hi! I am a movie chatbot. I can tell you who directed or starred in a movie, when it "
-    "came out or its genre, recommend movies from the ones you liked, and answer questions "
-    "on AI ethics and regulation. For example, ask me: {example}",
-    "Hello! I answer questions about movies and the people who make them, I recommend "
-    "movies, and I know the EU AI Act. You could try: {example}",
-    "Hi there! Ask me about any movie, ask me to recommend one, or ask me about AI ethics "
-    "and regulation. Something like: {example}",
+    "Hi! I can answer questions about movies, recommend films you might like and explain "
+    "the EU AI Act. What would you like to do?",
+    "Hello! Ask me about a movie, ask me for a recommendation, or ask me about AI ethics "
+    "and regulation.",
+    "Hi there! Movie questions, recommendations or the AI Act: what can I do for you?",
 )
 _WELLBEING_REPLIES = (
-    "I'm doing great, thanks for asking! Do you have a movie question? For example: {example}",
-    "All good on my side, thank you! What would you like to know about movies? You could "
-    "ask: {example}",
-    "Very well, thanks! I'm ready for your movie questions, such as: {example}",
+    "I'm doing great, thanks for asking! How about you?",
+    "All good on my side, thank you. What's on your mind?",
+    "Pretty good, thanks! How are you?",
 )
 _IDENTITY_REPLIES = (
-    "I am a movie chatbot: I answer questions about films and the people who make them, "
-    "from a movie knowledge graph, and questions on AI ethics and regulation. Try: {example}",
-    "I'm a chatbot for movie questions. I know directors, cast, release dates, genres, "
-    "awards and ratings. For example, ask me: {example}",
+    "I'm a movie chatbot: I know a lot about films and the people who make them, I can "
+    "recommend movies, and I know the EU AI Act.",
+    "I'm a chatbot for movie questions and recommendations, and for questions on AI "
+    "ethics and regulation.",
 )
+# The one kind of small talk whose reply ends with an example question: the user asks
+# what to ask.
 _CAPABILITY_REPLIES = (
     "I can tell you who directed or starred in a movie, when it came out, its genre, its "
     "awards or its rating, recommend movies like the ones you enjoyed, and answer questions "
@@ -196,81 +203,88 @@ _CAPABILITY_REPLIES = (
     "direct?'. Try: {example}",
 )
 _OFFER_REPLIES = (
-    "That's kind of you! I'm the one here to help, though: ask me anything about movies, "
-    "for example: {example}",
-    "Thanks for offering! What I can do is answer your movie questions. You could ask: {example}",
+    "That's kind of you! I'm the one here to help, though.",
+    "Thanks for offering! I'm here to help you, not the other way around.",
 )
 _NATURE_REPLIES = (
-    "No, I'm not a person: I'm a chatbot that answers questions about movies from a movie "
-    "knowledge graph. Try: {example}",
-    "I'm a chatbot, not a human. What I know is movies: directors, cast, release dates, "
-    "genres and awards. For example, ask me: {example}",
+    "No, I'm not a person. I'm a chatbot that knows a lot about movies.",
+    "I'm a chatbot, not a human, but I'm happy to chat.",
 )
 _MAKER_REPLIES = (
-    "Two students built me for a university course on artificial intelligence. I answer "
-    "questions about movies, for example: {example}",
-    "I was made by two students for an AI course project. Ask me anything about movies, "
-    "such as: {example}",
+    "Two students built me for a university course on artificial intelligence.",
+    "I was made by two students as their project for an AI course.",
 )
 _TASTE_REPLIES = (
-    "I don't have favorites of my own, but I can recommend movies: tell me a few you "
-    "enjoyed. Or ask me, for example: {example}",
-    "I don't watch movies myself, but I can tell you all about them. Try: {example}",
+    "I don't have favorites of my own, but I'd be happy to find one for you: tell me a "
+    "movie you enjoyed.",
+    "I don't watch movies myself, but I know quite a lot about them.",
 )
 _BORED_REPLIES = (
-    "How about a movie, then? Tell me one you enjoyed and I'll recommend similar ones. "
-    "Or ask me, for example: {example}",
-    "Let's find something interesting about a movie! You could ask: {example}",
+    "How about a movie, then? Tell me one you enjoyed and I'll find similar ones.",
+    "Maybe a good movie would help. Name a genre or a film you liked and I'll suggest something.",
 )
+# How the user feels: a bad mood gets the offer of a movie, a good one is only welcomed.
 _MOOD_REPLIES = (
-    "Thanks for telling me! If a movie would suit the mood, name a few you enjoyed and I "
-    "will recommend similar ones.",
+    "Sorry to hear that. If a movie would help, name one you enjoyed and I'll suggest "
+    "similar ones.",
     "I hear you. A good movie might be just the thing: tell me a few you liked and I'll "
     "suggest some.",
 )
+_GOOD_MOOD_REPLIES = (
+    "Glad to hear it!",
+    "That's great to hear!",
+)
+_GOOD_MOOD = re.compile(r"\b(?:happy|excited|fine|good|great|okay|ok|well|nice)\b")
 _MEETING_REPLIES = (
-    "Nice to meet you too! Ask me about movies or about AI regulation whenever you like.",
-    "Likewise! What would you like to know? For example: {example}",
+    "Nice to meet you too!",
+    "Likewise, nice to meet you!",
 )
 _NAME_REPLIES = (
-    "Nice to meet you! What would you like to know? For example: {example}",
-    "Welcome! Ask me about movies or about AI regulation, for example: {example}",
+    "Nice to meet you!",
+    "Welcome, nice to meet you!",
 )
 _PERSONAL_REPLIES = (
-    "I'm a chatbot, so there is not much of a life to tell about. I'd rather talk about "
-    "movies, for example: {example}",
-    "As a chatbot I have none of that, I'm afraid. What I have is movie knowledge: {example}",
+    "I'm a chatbot, so there isn't much of a life to tell about, I'm afraid.",
+    "As a chatbot I have none of that, I'm afraid.",
 )
 _JOKE_REPLIES = (
-    "I'm better at movie facts than at jokes, I'm afraid. Ask me, for example: {example}",
-    "Jokes are not my strength, but movie facts are! Try: {example}",
+    "I tried to write a joke about movie sequels, but it wasn't as good as the first one.",
+    "I'd tell you a joke about a film that hasn't been released yet, but nobody would get it.",
 )
 _PRAISE_REPLIES = (
-    "Thank you, that's kind! What else would you like to know about movies?",
-    "Thanks! Ask me anytime about a movie, for example: {example}",
+    "Thank you, that's kind!",
+    "Thanks, glad you think so!",
 )
+# Acknowledgements: a laugh, a pause to think, or anything else ("ok cool", "got it").
+_LAUGH_REPLIES = ("Glad that made you smile!", "Haha, glad you liked it!")
+_LAUGH = re.compile(r"\b(?:lol|haha\w*|hehe|lmao)\b")
+_PAUSE_REPLIES = ("Take your time.", "No rush.")
+_PAUSE = re.compile(r"^(?:hmm+|hm+|um+|uh+|well)$")
 _ACKNOWLEDGEMENT_REPLIES = (
-    "Anything else you'd like to know about a movie? For example: {example}",
-    "Is there another movie you're curious about? You could ask: {example}",
-    "Feel free to ask me another movie question, such as: {example}",
+    "Alright!",
+    "Great!",
+    "Sure thing.",
+    "Let me know if there's anything else.",
 )
 _APOLOGY_REPLIES = (
-    "No problem at all! Do you have a movie question? For example: {example}",
-    "No worries! Ask me anything about movies, such as: {example}",
+    "No worries!",
+    "No problem at all.",
+    "That's alright!",
 )
 _THANKS_REPLIES = (
-    "You're welcome! Feel free to ask me anything else about movies.",
-    "Glad I could help! Do you have another movie question?",
-    "My pleasure! Ask me anytime about movies.",
+    "You're welcome!",
+    "Glad I could help!",
+    "My pleasure!",
+    "Anytime!",
 )
 _GOODBYES = (
-    "Goodbye! Come back whenever you have a movie question.",
-    "Bye! Enjoy your next movie.",
-    "See you! I'll be here for your next movie question.",
+    "Goodbye! Enjoy your next movie.",
+    "Bye! Have a nice day.",
+    "See you!",
 )
 _LANGUAGE_REPLIES = (
-    "I only speak English, sorry. Ask me anything about movies, for example: {example}",
-    "I answer in English only. You could ask me, for example: {example}",
+    "I only speak English, sorry.",
+    "I answer in English only, I'm afraid.",
 )
 # The bot does not keep the conversation, so it cannot repeat its last answer.
 _REPEAT_REPLIES = (
@@ -281,8 +295,9 @@ _REPEAT_REPLIES = (
 # A message that names nothing the bot knows and asks nothing it can answer ("i like
 # pizza"), when the language model cannot write the reply.
 _OTHER_REPLIES = (
-    "I'm not sure what to say to that, but I'm happy to help with movies. You could ask: {example}",
-    "I don't have an answer to that one. Movies are what I know best, for example: {example}",
+    "I'm not sure what to say to that.",
+    "I don't have an answer to that one, I'm afraid.",
+    "Hmm, I'm not sure what to say to that, but I'm all ears for movie questions.",
 )
 # What the reply to a question says first when small talk came before it.
 _LEAD_IN_REPLIES = {
@@ -292,8 +307,10 @@ _LEAD_IN_REPLIES = {
     "praise": ("Thank you!", "Thanks!"),
     "meeting": ("Nice to meet you too!",),
 }
-# Small talk that may come before a question.
-_LEAD_IN_KINDS = frozenset({*_LEAD_IN_REPLIES, "acknowledgement"})
+# Small talk that may come before a question, the kind answered first when there are
+# several ("Ok, perfect thanks!").
+_LEAD_IN_ORDER = ("thanks", "apology", "praise", "meeting", "greeting", "acknowledgement")
+_LEAD_IN_KINDS = frozenset(_LEAD_IN_ORDER)
 # Where small talk before a question may end: "Thanks a lot, that was helpful. Who ...".
 _LEAD_IN_END = re.compile(r"[,.!?;:]+\s*|\s+-+\s+")
 # Words that answer a question of the bot, which must reach the dialogue with what
@@ -322,9 +339,7 @@ _FOREIGN_SIGN = re.compile(
     r"|del|ha|el|los|las|es)\b",
     re.IGNORECASE,
 )
-_OTHER_LANGUAGE_REPLY = (
-    "Sorry, I only understand questions in English. You could ask, for example: {example}"
-)
+_OTHER_LANGUAGE_REPLY = "Sorry, I only understand questions in English."
 
 # The reply to each kind of small talk; a greeting alone gets an introduction.
 _REPLIES = {
@@ -373,6 +388,16 @@ def small_talk(message: str) -> SmallTalk | None:
         return None
     kind = next((kind for kind in _REPLIES if found[kind]), "greeting")
     replies = _REPLIES.get(kind, _INTRODUCTIONS)
+    if kind == "mood" and _GOOD_MOOD.search(text):
+        replies = _GOOD_MOOD_REPLIES
+    elif kind == "acknowledgement":
+        replies = (
+            _LAUGH_REPLIES
+            if _LAUGH.search(text)
+            else _PAUSE_REPLIES
+            if _PAUSE.match(text)
+            else _ACKNOWLEDGEMENT_REPLIES
+        )
     return SmallTalk(kind, choose(replies, kind).format(example=example_question()))
 
 
@@ -380,9 +405,23 @@ def lead_in(message: str) -> tuple[SmallTalk | None, str]:
     """
     Small talk at the start of a message, and the rest of it: "Perfect, thanks! Who
     directed Alien?" gives the thanks and "Who directed Alien?". The longest such start
-    is taken ("Thanks a lot, that was helpful. Who starred in it?"). (None, message)
-    when the message does not start with small talk, or is nothing else.
+    is taken ("Thanks a lot, that was helpful. Who starred in it?"), and several may
+    follow each other ("Ok, perfect thanks! Who directed Alien?"). (None, message) when
+    the message does not start with small talk, or is nothing else.
     """
+    chats = []
+    rest = message
+    while (found := _first_lead_in(rest))[0] is not None:
+        chats.append(found[0])
+        rest = found[1]
+    if not chats:
+        return None, message
+    # "Ok, perfect thanks! Who ...": the thanks are answered, not the "ok".
+    return min(chats, key=lambda chat: _LEAD_IN_ORDER.index(chat.kind)), rest
+
+
+def _first_lead_in(message: str) -> tuple[SmallTalk | None, str]:
+    """The longest small talk at the start of a message, and the rest; (None, message)."""
     if small_talk(message) is not None:
         return None, message
     found: tuple[SmallTalk | None, str] = (None, message)

@@ -68,6 +68,19 @@ _ORDER = (
     Kind.AWARD,
 )
 NUMBERS = {2: "both", 3: "all three", 4: "all four", 5: "all five"}
+# More films of a person, by a pronoun once the reply has named them: "more of his films".
+# {0} is the possessive pronoun, {1} the object pronoun.
+_MORE_OF_PERSON = {
+    Kind.DIRECTOR: "more of {0} films",
+    Kind.SCREENWRITER: "more films written by {1}",
+    Kind.CAST: "more films with {1}",
+    Kind.COMPOSER: "more films with {0} music",
+    Kind.CINEMATOGRAPHER: "more films shot by {1}",
+    Kind.COSTUME_DESIGNER: "more films with {0} costumes",
+    Kind.EDITOR: "more films edited by {1}",
+    Kind.PRODUCER: "more films produced by {1}",
+}
+_PRONOUNS = {"male": ("his", "him"), "female": ("her", "her")}
 
 
 class Phrasing:
@@ -153,6 +166,27 @@ class Phrasing:
         if rest:
             parts.append(("are " if plural else "is ") + self.group(rest).removeprefix("films "))
         return join(parts)
+
+    def other_films_of(self, person: Relation) -> str:
+        """
+        The other films of a person, named once: "Martin McDonagh's other films", "other
+        films with music by Clint Mansell".
+        """
+        name = self.name(person.value)
+        if person.kind is Kind.DIRECTOR:
+            return f"{name}'s other films" if not name.endswith("s") else f"{name}' other films"
+        return f"other {self.group([person])}"
+
+    def more_of(self, person: Relation) -> str:
+        """
+        More films of a person already named in the reply, by a pronoun: "more of his
+        films", "more films with her". The name itself when the graph gives no gender.
+        """
+        pattern = _MORE_OF_PERSON.get(person.kind)
+        gender = self.relations.genders.get(person.value)
+        if pattern is None or gender not in _PRONOUNS:
+            return f"more {self.group([person])}"
+        return pattern.format(*_PRONOUNS[gender])
 
     def subject(self, count: int, first: URIRef | None = None) -> str:
         """The subject of a statement on the liked films: "Both", "All three", "Heat"."""

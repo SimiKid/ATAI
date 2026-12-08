@@ -23,6 +23,12 @@ from atai_agent.kg.labels import INSTANCE_OF, PREDICATE_NAMESPACE, SUBCLASS_OF
 logger = logging.getLogger(__name__)
 
 PUBLICATION_DATE = URIRef(PREDICATE_NAMESPACE + "P577")
+SEX_OR_GENDER = URIRef(PREDICATE_NAMESPACE + "P21")
+# The values of "sex or gender" that give a person's pronouns in a reply.
+_GENDERS = {
+    URIRef("http://www.wikidata.org/entity/Q6581097"): "male",
+    URIRef("http://www.wikidata.org/entity/Q6581072"): "female",
+}
 
 # The year at the start of a date literal: "2016-11-10", "1999-12-08T00:00:00".
 _YEAR = re.compile(r"^(\d{4})-")
@@ -76,6 +82,21 @@ _PREDICATES: dict[Kind, tuple[str, ...]] = {
 }
 
 
+# The kinds whose value is a person, who may be named by a pronoun.
+PEOPLE = frozenset(
+    {
+        Kind.DIRECTOR,
+        Kind.SCREENWRITER,
+        Kind.CAST,
+        Kind.COMPOSER,
+        Kind.CINEMATOGRAPHER,
+        Kind.COSTUME_DESIGNER,
+        Kind.EDITOR,
+        Kind.PRODUCER,
+    }
+)
+
+
 class Relation(NamedTuple):
     """
     One thing a film is linked to, with the kind of link: its director Park Chan-wook,
@@ -103,10 +124,15 @@ class FilmRelations:
     """
 
     def __init__(
-        self, relations: dict[URIRef, frozenset[Relation]], years: dict[URIRef, int] | None = None
+        self,
+        relations: dict[URIRef, frozenset[Relation]],
+        years: dict[URIRef, int] | None = None,
+        genders: dict[URIRef, str] | None = None,
     ) -> None:
         self._relations = relations
         self._years = years or {}
+        # "male" or "female" for the people of the relations whose gender the graph gives.
+        self.genders = genders or {}
         self.films = frozenset(relations)
         films_with: dict[Relation, set[URIRef]] = defaultdict(set)
         for film, film_relations in relations.items():
@@ -162,7 +188,15 @@ class FilmRelations:
         for film, year in years.items():
             add(film, decade(year))
 
-        index = cls({film: frozenset(relations) for film, relations in found.items()}, years)
+        people = {relation.value for relation in interned if relation.kind in PEOPLE}
+        genders = {
+            person: _GENDERS[gender]
+            for person, gender in graph.subject_objects(SEX_OR_GENDER)
+            if person in people and gender in _GENDERS
+        }
+        index = cls(
+            {film: frozenset(relations) for film, relations in found.items()}, years, genders
+        )
         logger.info(
             "Film relations indexed: %d films, %d distinct relations in %.1fs",
             len(index.films),
