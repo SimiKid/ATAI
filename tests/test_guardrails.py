@@ -507,7 +507,7 @@ def test_course_examples_get_tagged_refusals_with_a_redirect():
     guardrail = Guardrail(None)
     toxic = compose_reply(guardrail.check("You are a useless bot."), "You are a useless bot.")
     assert toxic.startswith("[toxic] ")
-    assert "movie" in toxic.split(". ")[-1]
+    assert "movie" in toxic.split(". ")[-1].lower()
 
 
 def test_the_same_refusal_is_worded_differently_the_next_time():
@@ -624,8 +624,9 @@ def test_small_talk_is_answered_without_the_guardrail(qa_graph, message):
 def test_small_talk_with_anything_else_goes_through_the_model(qa_graph):
     model = ScriptedModel()
     Router(qa_graph, language_model=model).answer("Hi, who directed Jaws?")
-    # The guardrail sees the message first; the wording of the answer comes after.
-    assert model.messages[0] == "Hi, who directed Jaws?"
+    # The guardrail sees the question first, without the greeting before it, which the
+    # rules found to be small talk; the wording of the answer comes after.
+    assert model.messages[0] == "who directed Jaws?"
 
 
 def test_router_keeps_answering_when_the_model_fails(qa_graph):
@@ -642,9 +643,10 @@ def test_model_that_arrives_late_takes_over_after_its_warm_up(qa_graph):
     assert router.answer(insult).startswith("[safe_in_scope] ")
     model = ScriptedModel(replies={insult: reply("toxic")})
     router.use_language_model(model)
-    # The warm-ups of the guardrail, the answer wording and the small talk ran before
-    # the switch, so no user message shared the model with them.
-    assert len(model.messages) == 3
+    # The warm-ups of the guardrail, the answer wording, the small talk, the wording of
+    # recommendations and the reading of dialogue answers ran before the switch, so no
+    # user message shared the model with them.
+    assert len(model.messages) == 5
     assert router.answer(insult).startswith("[toxic] ")
 
 

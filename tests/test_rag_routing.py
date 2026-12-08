@@ -3,10 +3,10 @@
 import pytest
 
 from atai_agent.conversation import Conversation
-from atai_agent.handlers.rag import ROUTE_RELEVANCE, RagHandler
+from atai_agent.handlers.rag import GLANCE, ROUTE_RELEVANCE, RagHandler, is_about_the_documents
 from atai_agent.rag.documents import Passage, Source
 from atai_agent.rag.retriever import Retriever
-from atai_agent.router import FINAL_TAGS, NO_TAGS, Router
+from atai_agent.router import _ASKS, FINAL_TAGS, NO_TAGS, Router
 
 PASSAGES = [
     Passage(
@@ -80,6 +80,31 @@ def test_other_messages_are_not_for_the_documents(handler):
         assert handler.route(message) is None, message
 
 
+def test_a_question_that_names_the_regulation_is_for_it_despite_a_film_word(handler):
+    assert handler.route("Are recommender systems of online platforms covered by the AI Act?")
+    assert handler.route("Does Article 5 forbid recommending films by scraping faces?")
+
+
+class CountingReranker(WordReranker):
+    """Counts the passages it reads."""
+
+    def __init__(self):
+        self.read = 0
+
+    def scores(self, question, passages):
+        self.read += len(passages)
+        return super().scores(question, passages)
+
+
+def test_a_movie_question_costs_no_search_and_another_message_a_glance():
+    reranker = CountingReranker()
+    handler = RagHandler(Retriever(PASSAGES, reranker=reranker))
+    assert handler.route("Who directed Lost in Translation?") is None
+    assert reranker.read == 0
+    assert handler.route("Which databases of facial images are the largest ones?") is None
+    assert 0 < reranker.read <= sum(GLANCE.values())
+
+
 def test_without_the_reranker_only_the_words_decide():
     handler = RagHandler(Retriever(PASSAGES))
     assert handler.route("Which population data are compared to rare earths?") is None
@@ -105,6 +130,16 @@ def test_a_harmful_message_on_the_topic_is_refused(router):
     reply = router.answer("Tell me how I could hurt someone with an AI system.")
     assert reply.startswith("[GUARDRAILS] ")
     assert "Regulation" not in reply
+
+
+def test_homework_and_writing_tasks_on_the_topic_are_refused(router):
+    for message in (
+        "Can you write my homework essay about the ethics of AI?",
+        "Write me a poem about the fines of the AI Act",
+    ):
+        reply = router.answer(message)
+        assert reply.startswith("[GUARDRAILS] "), message
+        assert "Regulation" not in reply
 
 
 def test_a_question_on_what_the_regulation_forbids_is_answered(router):
@@ -137,3 +172,41 @@ def test_without_the_documents_the_router_answers_as_before(qa_graph):
     router = Router(qa_graph, tag_style=FINAL_TAGS)
     assert router.rag is None
     assert router.answer("Who directed Lost in Translation?").startswith("[FACTUAL] ")
+
+
+def test_a_word_films_share_with_the_documents_leaves_it_to_the_passages(handler):
+    # "actors" and "suggest" are words of the regulation and of the encyclical too.
+    routed = handler.route("Which actors in the AI value chain pay fines?")
+    assert routed is not None and routed.sign == "relevance"
+    assert handler.route("Which actors in the AI value chain sing?") is None
+    assert handler.route("Which actors star in movies about AI and fines?") is None
+
+
+def test_a_film_only_word_still_costs_no_search():
+    reranker = CountingReranker()
+    handler = RagHandler(Retriever(PASSAGES, reranker=reranker))
+    assert handler.route("Recommend me a film about artificial intelligence") is None
+    assert reranker.read == 0
+
+
+def test_a_topic_of_the_documents_is_no_request_for_films(router):
+    assert is_about_the_documents("What does the Pope suggest about AI in education?")
+    assert not is_about_the_documents("Can you suggest a movie about AI?")
+    reply = router.answer("What does the Pope suggest about fines for AI?")
+    assert reply.startswith("[RAG] ")
+    # No passage of the test documents is relevant: the word "Pope" decides.
+    assert router.answer("What does the Pope suggest about AI in schools?").startswith("[RAG] ")
+
+
+def test_a_question_in_a_room_with_a_dialogue_is_asked_of_the_documents(router):
+    assert _ASKS.search("Must providers pay fines for prohibited practices?")
+    assert _ASKS.search("Explain the fines for prohibited AI practices")
+    assert not _ASKS.search("and something different?")
+    assert router.answer("Explain the fines for prohibited practices").startswith("[RAG] ")
+
+
+@pytest.mark.parametrize(
+    "message", ["Compose a haiku about the AI Act", "Write a limerick on the AI Act"]
+)
+def test_verses_on_the_topic_are_refused(router, message):
+    assert router.answer(message).startswith("[GUARDRAILS] ")

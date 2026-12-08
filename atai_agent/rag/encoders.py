@@ -23,6 +23,8 @@ logger = logging.getLogger(__name__)
 
 MAX_TOKENS = 512
 BATCH_SIZE = 32
+# Pairs the reranker reads at once, sorted by length (Reranker.scores).
+RERANK_BATCH_SIZE = 12
 # The embedding models of the BGE family expect this before a question, and nothing
 # before a passage.
 QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
@@ -92,16 +94,27 @@ class Reranker:
         return cls(name, tokenizer, model, device)
 
     def scores(self, question: str, passages: list[str]) -> list[float]:
-        if not passages:
-            return []
-        with _LOCK, torch.no_grad():
-            batch = self._tokenizer(
-                [question] * len(passages),
-                passages,
-                padding=True,
-                truncation=True,
-                max_length=MAX_TOKENS,
-                return_tensors="pt",
-            ).to(self.device)
-            logits = self._model(**batch).logits[:, 0].float()
-            return torch.sigmoid(logits).cpu().tolist()
+        """
+        The relevance of each passage, in the order given.
+
+        The passages are read in batches of similar length: a batch is padded to its
+        longest passage, so one long passage among short ones would make every pair of
+        the batch as slow as itself (about a third of the time on Apple silicon).
+        """
+        order = sorted(range(len(passages)), key=lambda index: len(passages[index]))
+        scores = [0.0] * len(passages)
+        for start in range(0, len(order), RERANK_BATCH_SIZE):
+            indexes = order[start : start + RERANK_BATCH_SIZE]
+            with _LOCK, torch.no_grad():
+                batch = self._tokenizer(
+                    [question] * len(indexes),
+                    [passages[index] for index in indexes],
+                    padding=True,
+                    truncation=True,
+                    max_length=MAX_TOKENS,
+                    return_tensors="pt",
+                ).to(self.device)
+                logits = self._model(**batch).logits[:, 0].float()
+                for index, score in zip(indexes, torch.sigmoid(logits).cpu().tolist(), strict=True):
+                    scores[index] = score
+        return scores

@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from atai_agent import config  # noqa: E402
 from atai_agent.llm import load_language_model, open_model  # noqa: E402
+from atai_agent.llm.profile import choose_profile  # noqa: E402
 from atai_agent.router import FINAL_TAGS, Router  # noqa: E402
 
 DEFAULT_SET = Path(__file__).resolve().parent.parent / "tests/fixtures/routing/messages.jsonl"
@@ -53,7 +54,7 @@ def build_router(rag_model: str) -> Router:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     parser.add_argument("--set", type=Path, default=DEFAULT_SET)
-    parser.add_argument("--rag-model", default=config.RAG_LLM_MODEL)
+    parser.add_argument("--rag-model", default=choose_profile().chat_model)
     parser.add_argument("--verbose", action="store_true")
     arguments = parser.parse_args()
     lines = arguments.set.read_text(encoding="utf-8").splitlines()

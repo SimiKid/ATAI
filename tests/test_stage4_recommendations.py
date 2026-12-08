@@ -191,7 +191,7 @@ def test_a_preference_instead_of_a_choice_is_followed_by_recommendations(full_ro
     assert "Wong Kar-wai" in replies[0]
     assert "2046 (2004)" in replies[1] and "In the Mood for Love (2000)" in replies[1]
     # The two dramas among his films shown beside the question, as the course answers.
-    assert "drama films directed by Wong Kar-wai" in replies[1]
+    assert "Of the ones I just named" in replies[1] and "are drama films" in replies[1]
     assert "Chungking Express" not in replies[1]
 
 
@@ -223,7 +223,9 @@ def test_a_question_about_a_recommended_film_is_about_that_film(full_router):
 
 def test_a_war_movie_is_a_genre_and_a_comedy_is_no_kind_of_comedy(full_router):
     war = talk(full_router, "Recommend me a war movie", "either")
-    assert "A War" not in war[0] and "war films" in war[1]
+    assert "A War" not in war[0] and "war films" in war[0]
+    # The second list is of the same kind, which is not said again.
+    assert "war films" not in war[1] and "A War" not in war[1]
     comedy = talk(full_router, "Recommend me a comedy")[0]
     assert "like comedy," not in comedy
 

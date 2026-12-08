@@ -7,6 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 from atai_agent import config
+from atai_agent.llm.profile import choose_profile
 
 logger = logging.getLogger(__name__)
 
@@ -50,17 +51,25 @@ def load_rag_models(
         except Exception:
             logger.warning("Could not load the retrieval models.", exc_info=True)
         try:
-            if config.LLM_ENABLED and config.RAG_LLM_MODEL:
+            profile = choose_profile()
+            chat_model = profile.chat_model or config.LLM_MODEL
+            logger.info(
+                "Profile %s (%s): RAG answers and small talk by %s",
+                profile.name,
+                profile.reason,
+                chat_model,
+            )
+            if config.LLM_ENABLED and profile.chat_model:
                 from atai_agent.llm import open_model
 
                 model = open_model(
-                    config.RAG_LLM_MODEL,
+                    profile.chat_model,
                     config.LLM_DEVICE,
                     config.LLM_DTYPE,
                     config.LLM_TIMEOUT_SECONDS,
                 )
                 handler.use_language_model(model, own=True)
-                logger.info("RAG answers written by %s", config.RAG_LLM_MODEL)
+                logger.info("RAG answers written by %s", profile.chat_model)
                 if share_chat_model is not None:
                     share_chat_model(model)
         except Exception:

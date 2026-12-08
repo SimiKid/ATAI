@@ -36,11 +36,13 @@ RAG_MODELS_ENABLED = os.environ.get("ATAI_RAG_MODELS", "1").strip().lower() not 
 )
 RAG_EMBEDDING_MODEL = os.environ.get("ATAI_RAG_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
 RAG_RERANKER_MODEL = os.environ.get("ATAI_RAG_RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
-# The chat model of the RAG answers (a preset or a Hugging Face id). On the RAG
-# questions the 4B model cites the right place and keeps the figures more often than
-# the 1.5B model of the guardrail, which stays the faster of the two for labelling.
-# Set to an empty value to use the model of the guardrail for both.
-RAG_LLM_MODEL = os.environ.get("ATAI_RAG_LLM_MODEL", "qwen3-4b")
+# How large a chat model the machine runs (atai_agent/llm/profile.py): "large" writes
+# the RAG answers and the small talk with qwen3-4b, "small" with the guardrail's model,
+# "auto" chooses from the memory of the machine.
+PROFILE = os.environ.get("ATAI_PROFILE", "auto").strip().lower()
+# The chat model of the RAG answers (a preset or a Hugging Face id), which overrides the
+# profile when set; an empty value uses the model of the guardrail for both.
+RAG_LLM_MODEL = os.environ.get("ATAI_RAG_LLM_MODEL")
 # The tags a reply starts with: "final" for those of the final evaluation ([FACTUAL],
 # [REC.], [GUARDRAILS], [RAG]), "stage3" for the guardrail labels of evaluation 3,
 # "none" for no tags (evaluation 4).
@@ -86,6 +88,9 @@ LLM_DTYPE = os.environ.get("ATAI_LLM_DTYPE", "auto")
 # three times the slowest CPU latency measured on a laptop, leaving room for a slower
 # server. A request that takes longer is answered without the model.
 LLM_TIMEOUT_SECONDS = float(os.environ.get("ATAI_LLM_TIMEOUT_SECONDS", "15"))
+# Whether the language model rewords the recommendations of the dialogue
+# (recommend/wording.py); off, the dialogue's own sentences are sent.
+LLM_RECOMMENDATION_WORDING = _flag("ATAI_LLM_REC_WORDING", True)
 # Model weights are downloaded here on first use, unless HF_HOME places the Hugging
 # Face cache elsewhere.
 LLM_CACHE_DIR = None if os.environ.get("HF_HOME") else CACHE_DIR / "huggingface"
