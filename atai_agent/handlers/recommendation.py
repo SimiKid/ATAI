@@ -25,8 +25,8 @@ logger = logging.getLogger(__name__)
 # not mind, but I want something short, maximum 75 min, because I don't have all
 # evening". Longer messages go through the whole guardrail.
 MAX_ANSWER_WORDS = 30
-# An answer of at most this many words is checked by the guardrail rules alone; a longer
-# one is shown to the model too, for harm asked for beside it (Router).
+# A message right after a reply of the dialogue is taken for an answer to it, by its form
+# alone, when it has at most this many words (attends).
 SHORT_ANSWER_WORDS = 12
 # A message that opens with a question word is a question, not an answer to the dialogue.
 _OPENS_A_QUESTION = re.compile(
@@ -156,11 +156,13 @@ class RecommendationHandler:
         elif asks and (
             state is None
             or self._starts_over(message, state)
-            or (state.closed and not self.dialogue.takes_up(message))
+            or (not _attending(conversation) and not self.dialogue.takes_up(message))
         ):
             # A new request, or one that names other films, starts a new dialogue, which
-            # keeps the films the room has seen or been recommended. "Can you recommend
-            # something else?" takes up the dialogue the user had closed.
+            # keeps the films the room has seen or been recommended. So does a request
+            # after the user closed the dialogue or the room talked about something else
+            # ("Can you recommend a movie?" after a movie question), unless it takes the
+            # dialogue up again: "Can you recommend something else?".
             result = self.dialogue.start(message, taste=state)
             logger.info("Recommendation dialogue started")
         elif state is not None:

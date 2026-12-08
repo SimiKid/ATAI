@@ -49,6 +49,11 @@ MAX_ANSWER_CHARS = 600
 ENCYCLICAL_MARGIN = 0.25
 # Below this relevance a document is not worth showing to the model.
 MIN_FALLBACK_RELEVANCE = 0.2
+# A passage this relevant is clearly the place asked for: the model then only sees the
+# passages within CLEAR_MARGIN of it, since it sometimes answers from a weaker one that
+# shares the words of the question (fines of Article 101 for a question on Article 99).
+CLEAR_RELEVANCE = 0.9
+CLEAR_MARGIN = 0.5
 
 NOT_FOUND_ANSWER = (
     "I could not find this in the AI Act, in the encyclical Magnifica Humanitas or in the "
@@ -240,6 +245,9 @@ def for_prompt(found: list[Found]) -> list[Found]:
     operative = [item for item in found if not item.passage.place.startswith("Recital")]
     if found and found[0] in operative and len(operative) >= ENOUGH_OPERATIVE:
         found = operative
+    if found and found[0].relevance >= CLEAR_RELEVANCE:
+        close = found[0].relevance - CLEAR_MARGIN
+        found = [item for item in found if item.relevance >= close]
     return found[:PASSAGES_IN_PROMPT]
 
 

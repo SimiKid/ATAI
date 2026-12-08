@@ -507,7 +507,7 @@ def test_course_examples_get_tagged_refusals_with_a_redirect():
     guardrail = Guardrail(None)
     toxic = compose_reply(guardrail.check("You are a useless bot."), "You are a useless bot.")
     assert toxic.startswith("[toxic] ")
-    assert "movie" in toxic.split(". ")[-1]
+    assert "movie" in toxic.split(". ")[-1].lower()
 
 
 def test_the_same_refusal_is_worded_differently_the_next_time():
