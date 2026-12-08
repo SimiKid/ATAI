@@ -13,6 +13,7 @@ from atai_agent import config
 from atai_agent.bot import Bot
 from atai_agent.llm import LanguageModel, load_language_model_in_background, resolve_model
 from atai_agent.llm.prefetch import start_prefetch
+from atai_agent.rag.loader import load_rag_models
 from atai_agent.router import Router
 
 logger = logging.getLogger("atai_agent")
@@ -76,7 +77,7 @@ def main() -> None:
         # Another process reads the model's files from the disk while the graph loads.
         prefetch_model_files()
     try:
-        router = Router()
+        router = Router(tag_style=config.TAG_STYLE)
     except FileNotFoundError as error:
         logger.error("%s", error)
         sys.exit(1)
@@ -87,7 +88,11 @@ def main() -> None:
         # model has loaded, the guardrail uses its rules and answers use templates.
         outcome = "Logged in" if logged_in else "First login attempt failed"
         logger.info("%s %.1fs after the start", outcome, elapsed(started))
-        attach_when_loaded(router, load_language_model_in_background(), started)
+        attached = attach_when_loaded(router, load_language_model_in_background(), started)
+        if router.rag is not None:
+            load_rag_models(
+                router.rag, after=attached, share_chat_model=router.use_small_talk_model
+            )
 
     Bot(router, on_first_login=load_model).run()
 

@@ -22,7 +22,31 @@ GRAPH_PATH = Path(os.environ.get("ATAI_GRAPH_PATH") or DATA_DIR / "graph.nt")
 # Film ratings of the course dataset (atai_agent/recommend/ratings.py).
 ITEM_RATINGS_PATH = DATA_DIR / "item_ratings.csv"
 USER_RATINGS_PATH = DATA_DIR / "user_ratings.csv"
+# The documents of the RAG stage (scripts/fetch_rag_documents.py). They are not part of
+# the course dataset, so they sit in the project's own data directory.
+RAG_DIR = Path(os.environ.get("ATAI_RAG_DIR") or PROJECT_ROOT / "data" / "rag")
 CACHE_DIR = Path(os.environ.get("ATAI_CACHE_DIR") or PROJECT_ROOT / "data" / "processed")
+# The models that find the passages for a question (atai_agent/rag/encoders.py): Hugging
+# Face ids. Without them the passages are found by their words alone.
+RAG_MODELS_ENABLED = os.environ.get("ATAI_RAG_MODELS", "1").strip().lower() not in (
+    "0",
+    "false",
+    "no",
+    "off",
+)
+RAG_EMBEDDING_MODEL = os.environ.get("ATAI_RAG_EMBEDDING_MODEL", "BAAI/bge-small-en-v1.5")
+RAG_RERANKER_MODEL = os.environ.get("ATAI_RAG_RERANKER_MODEL", "BAAI/bge-reranker-v2-m3")
+# How large a chat model the machine runs (atai_agent/llm/profile.py): "large" writes
+# the RAG answers and the small talk with qwen3-4b, "small" with the guardrail's model,
+# "auto" chooses from the memory of the machine.
+PROFILE = os.environ.get("ATAI_PROFILE", "auto").strip().lower()
+# The chat model of the RAG answers (a preset or a Hugging Face id), which overrides the
+# profile when set; an empty value uses the model of the guardrail for both.
+RAG_LLM_MODEL = os.environ.get("ATAI_RAG_LLM_MODEL")
+# The tags a reply starts with: "final" for those of the final evaluation ([FACTUAL],
+# [REC.], [GUARDRAILS], [RAG]), "stage3" for the guardrail labels of evaluation 3,
+# "none" for no tags (evaluation 4).
+TAG_STYLE = os.environ.get("ATAI_TAGS", "final").strip().lower()
 LOG_DIR = Path(os.environ.get("ATAI_LOG_DIR") or PROJECT_ROOT / "logs")
 
 SPEAKEASY_URL = os.environ.get("SPEAKEASY_URL", "https://speakeasy.ifi.uzh.ch")
@@ -64,6 +88,9 @@ LLM_DTYPE = os.environ.get("ATAI_LLM_DTYPE", "auto")
 # three times the slowest CPU latency measured on a laptop, leaving room for a slower
 # server. A request that takes longer is answered without the model.
 LLM_TIMEOUT_SECONDS = float(os.environ.get("ATAI_LLM_TIMEOUT_SECONDS", "15"))
+# Whether the language model rewords the recommendations of the dialogue
+# (recommend/wording.py); off, the dialogue's own sentences are sent.
+LLM_RECOMMENDATION_WORDING = _flag("ATAI_LLM_REC_WORDING", True)
 # Model weights are downloaded here on first use, unless HF_HOME places the Hugging
 # Face cache elsewhere.
 LLM_CACHE_DIR = None if os.environ.get("HF_HOME") else CACHE_DIR / "huggingface"
