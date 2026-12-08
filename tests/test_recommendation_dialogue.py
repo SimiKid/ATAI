@@ -3,6 +3,8 @@ from rdflib import RDFS, Literal, URIRef
 from rdflib.namespace import XSD
 
 from atai_agent.conversation import Conversation
+from atai_agent.handlers.rag import RagHandler
+from atai_agent.handlers.recommendation import RecommendationHandler
 from atai_agent.kg.graph import ENTITY_NAMESPACE, KnowledgeGraph
 from atai_agent.kg.labels import (
     FILM,
@@ -14,10 +16,13 @@ from atai_agent.kg.labels import (
     subclasses,
 )
 from atai_agent.nlu.entities import EntityLinker
+from atai_agent.rag.documents import Passage, Source
+from atai_agent.rag.retriever import Retriever
 from atai_agent.recommend.dialogue import (
     NO_LENGTHS,
     NOT_UNDERSTOOD_FEEDBACK,
     Dialogue,
+    Option,
     State,
     _answer_words,
 )
@@ -26,7 +31,7 @@ from atai_agent.recommend.phrasing import Phrasing, genre_plural, join
 from atai_agent.recommend.preferences import OLD_UNTIL, RECENT_FROM, PreferenceReader
 from atai_agent.recommend.ratings import FilmRating, Ratings
 from atai_agent.recommend.recommender import Recommender
-from atai_agent.router import Router
+from atai_agent.router import FINAL_TAGS, Router
 
 
 def entity(name: str) -> URIRef:
@@ -53,6 +58,16 @@ FILMS = {
     ),
     "Oldboy": (2003, ["mystery film"], "Park Chan-wook", [], ["South Korea"]),
     "Thirst": (2009, ["horror film"], "Park Chan-wook", [], ["South Korea"]),
+    # More of his films than one reply shows, for "more of his films".
+    **{
+        title: (year, ["drama film"], "Park Chan-wook", [], ["South Korea"])
+        for title, year in {
+            "Joint Security Area": 2000,
+            "Lady Vengeance": 2005,
+            "Stoker": 2013,
+            "Night Fishing": 2011,
+        }.items()
+    },
     "Get Out": (2017, ["horror film", "mystery film"], "Jordan Peele", [], ["United States"]),
     "Us": (2019, ["horror film"], "Jordan Peele", [], ["United States"]),
     "The Witch": (2015, ["horror film", "mystery film"], None, [], ["Canada"]),
@@ -75,7 +90,7 @@ FILMS = {
             [],
             ["United States"],
         )
-        for n in range(1, 41)
+        for n in range(1, 61)
     },
 }
 
@@ -89,6 +104,8 @@ def graph() -> KnowledgeGraph:
     graph.add((entity("supernatural horror film"), SUBCLASS_OF, entity("horror film")))
     for name in PEOPLE:
         graph.add((entity(name), INSTANCE_OF, HUMAN))
+    # Male (P21), for the pronoun of "more of his films".
+    graph.add((entity("Park Chan-wook"), predicate("P21"), entity("Q6581097")))
     for title, (year, genres, director, cast, countries) in FILMS.items():
         film = entity(title)
         graph.add((film, RDFS.label, Literal(title)))
@@ -239,7 +256,50 @@ def test_group_and_statement(labels, relations):
     assert phrasing.statement([park], 2) == "were directed by Park Chan-wook"
     assert phrasing.statement([park], 1) == "was directed by Park Chan-wook"
     assert phrasing.statement([romance], 1) == "is a romance film"
+    assert phrasing.statement([korea], 2) == "are from South Korea"
     assert phrasing.film(entity("Oldboy")) == "Oldboy (2003)"
+
+
+def test_relations_of_one_kind_share_a_phrase(labels, relations):
+    phrasing = Phrasing(labels, relations)
+    park = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    peele = Relation(Kind.DIRECTOR, entity("Jordan Peele"))
+    horror = Relation(Kind.GENRE, entity("horror film"))
+    mystery = Relation(Kind.GENRE, entity("mystery film"))
+    assert phrasing.group([horror, park, peele]) == (
+        "horror films directed by Park Chan-wook and Jordan Peele"
+    )
+    assert phrasing.statement([park, peele], 2) == (
+        "were directed by Park Chan-wook and Jordan Peele"
+    )
+    assert phrasing.group([horror, mystery]) == "horror and mystery films"
+
+
+def test_a_long_description_is_split_in_two(labels, relations):
+    phrasing = Phrasing(labels, relations)
+    park = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    romance = Relation(Kind.GENRE, entity("romance film"))
+    horror = Relation(Kind.GENRE, entity("horror film"))
+    korea = Relation(Kind.COUNTRY, entity("South Korea"))
+    assert phrasing.split([romance, park, korea]) == ([romance, park], [korea], False)
+    assert phrasing.addition([korea], 3, True) == "All three are from South Korea too."
+    # What the reply already says about the liked films names the list.
+    said = "Both were directed by Park Chan-wook."
+    assert phrasing.split([korea, park], said, 2) == ([park], [korea], True)
+    # Only a whole statement counts as said.
+    said = "All three are horror films from South Korea, and two are also mystery films."
+    assert phrasing.split([horror], said, 3) == ([horror], [], False)
+
+
+def test_a_person_is_named_once_then_by_a_pronoun(labels, relations):
+    phrasing = Phrasing(labels, relations)
+    park = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    hanks = Relation(Kind.CAST, entity("Tom Hanks"))
+    assert phrasing.other_films_of(park) == "Park Chan-wook's other films"
+    assert phrasing.more_of(park) == "more of his films"
+    # Without a gender in the graph, the name stays.
+    assert phrasing.other_films_of(hanks) == "other films with Tom Hanks"
+    assert phrasing.more_of(hanks) == "more films with Tom Hanks"
 
 
 # --- The dialogue -----------------------------------------------------------------------
@@ -251,19 +311,69 @@ HORROR_REQUEST = "I like The Witch, Get Out and The Babadook. Can you recommend 
 
 def test_a_request_gets_a_question_built_from_what_the_films_share(dialogue):
     reply = dialogue.start(PARK_REQUEST)
-    assert reply.text.startswith("Both were directed by Park Chan-wook.")
-    assert "more films directed by Park Chan-wook" in reply.text
+    # The director the liked films share is the reason for the list: he is named once,
+    # then by a pronoun.
+    assert "Park Chan-wook's other films" in reply.text
+    assert reply.text.count("Park Chan-wook") == 1
+    assert "more of his films" in reply.text
     assert "other romance films from South Korea" in reply.text
-    assert reply.state.options is not None and not reply.state.recommended
+    # His films are recommended beside the question, the best rated first.
+    assert reply.state.options is not None
+    assert titles(reply.state.shown)[0] == "Oldboy"
+    assert "Oldboy (2003)" in reply.text
 
 
 def test_choosing_the_person(dialogue):
     state = dialogue.start(PARK_REQUEST).state
+    first = set(state.shown)
     reply = dialogue.answer("more of his films", state)
-    # The opening words vary from reply to reply; the description does not.
-    assert "films directed by Park Chan-wook" in reply.text
-    # The better rated first.
-    assert titles(state.shown) == ["Oldboy", "Thirst"]
+    # The director was named in the reply before, so the list is not described again.
+    assert "Park Chan-wook" not in reply.text
+    director = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    assert state.shown and not first & set(state.shown)
+    assert all(director in dialogue.recommender.relations.of(film) for film in state.shown)
+
+
+def test_a_plain_yes_takes_the_first_answer(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    first = set(state.shown)
+    assert dialogue.takes("yes", state) and dialogue.understands("yes", state)
+    dialogue.answer("yes", state)
+    director = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
+    assert state.shown and not first & set(state.shown)
+    assert all(director in dialogue.recommender.relations.of(film) for film in state.shown)
+
+
+def test_a_question_that_is_not_clear_is_asked_again(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert dialogue.understands("which one?", state)
+    reply = dialogue.answer("which one?", state)
+    assert "more of his films, or other romance films" in reply.text
+    assert state.options
+
+
+def test_seen_them_all_is_about_the_films_beside_the_question(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    first = set(state.shown)
+    dialogue.answer("I've already seen all of them", state)
+    assert first <= state.seen
+    assert state.shown and not first & set(state.shown)
+
+
+def test_a_preference_keeps_the_fitting_films_shown_beside_the_question(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert "Oldboy" in titles(state.shown)
+    dialogue.answer("I prefer mystery films", state)
+    # Oldboy was a first idea beside the question, and it is the mystery film of his.
+    assert titles(state.shown) == ["Oldboy"]
+
+
+def test_a_film_the_user_asks_about_is_compared_with_the_liked_films(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    reply = dialogue.answer("is Stoker similar?", state)
+    assert reply.text.startswith("Yes, Stoker (2013) fits: it was directed by Park Chan-wook")
+    reply = dialogue.answer("what about Big?", state)
+    assert reply.text.startswith("Big (1988) has little in common")
 
 
 def test_choosing_the_kind_of_film(dialogue):
@@ -310,12 +420,11 @@ def test_an_answer_that_is_not_understood_is_asked_again_once(dialogue):
 
 def test_feedback_after_recommendations(dialogue):
     state = dialogue.start(PARK_REQUEST).state
-    dialogue.answer("more of his films", state)
     dialogue.answer("I've seen the first one", state)
     assert entity("Oldboy") in state.seen
     assert entity("Oldboy") not in state.shown
     reply = dialogue.answer("thanks!", state)
-    assert reply.state is None
+    assert reply.state.closed
 
 
 def test_something_older(dialogue):
@@ -380,8 +489,9 @@ def test_a_turned_down_option_is_not_chosen(dialogue):
 
 def test_a_running_time_in_the_request_does_not_skip_the_question(dialogue):
     reply = dialogue.start("I enjoyed The Handmaiden and Decision to Leave, at most 90 minutes")
-    assert reply.text.startswith(NO_LENGTHS + " Both were directed by Park Chan-wook.")
-    assert reply.state.options and not reply.state.shown
+    assert reply.text.startswith(NO_LENGTHS + " ")
+    assert "Park Chan-wook's other films" in reply.text
+    assert reply.state.options and reply.state.shown
     # Said once.
     assert NO_LENGTHS not in dialogue.answer("more of his films", reply.state).text
 
@@ -409,7 +519,7 @@ def test_an_unknown_title_is_said_to_be_unknown(reader, dialogue):
 def test_the_first_question_also_follows_an_open_one(dialogue):
     state = dialogue.start("Can you recommend a movie?").state
     reply = dialogue.answer("I enjoyed The Handmaiden and Decision to Leave", state)
-    assert reply.text.startswith("Both were directed by Park Chan-wook.")
+    assert "Park Chan-wook's other films" in reply.text and reply.state.options
 
 
 def test_a_period_alone_is_enough_to_recommend(dialogue):
@@ -429,24 +539,28 @@ def test_leaving_everything_to_the_bot_gets_the_best_rated(dialogue):
 
 
 def test_more_of_his_films_answers_a_pending_question(dialogue):
-    state = dialogue.start("I like films directed by Park Chan-wook").state
+    state = dialogue.start("I like romance films").state
     assert state.options
-    dialogue.answer("more of his films", state)
+    first = set(state.shown)
+    dialogue.answer("more of those", state)
+    assert state.shown and not first & set(state.shown)
+
+
+def test_the_few_films_of_a_person_are_all_listed_without_a_question(dialogue):
+    state = dialogue.start("I like films directed by Park Chan-wook").state
     director = Relation(Kind.DIRECTOR, entity("Park Chan-wook"))
-    assert state.shown and all(
-        director in dialogue.recommender.relations.of(film) for film in state.shown
-    )
+    assert state.options is None
+    assert set(state.shown) == dialogue.recommender.relations.films_with(director)
 
 
 def test_why_the_first_one_is_explained_from_its_reasons(dialogue):
     state = dialogue.start(PARK_REQUEST).state
-    dialogue.answer("more of his films", state)
     assert dialogue.understands("why the first one?", state)
     reply = dialogue.answer("why the first one?", state)
     assert reply.text.startswith("Oldboy (2003) was directed by Park Chan-wook")
     assert "4.8 out of 5 (60 ratings)" in reply.text
     reply = dialogue.answer("Why these?", state)
-    assert reply.text.startswith("Both were directed by Park Chan-wook")
+    assert reply.text.startswith("All three were directed by Park Chan-wook")
 
 
 def test_why_during_a_question_says_what_the_answer_is_for(dialogue):
@@ -492,6 +606,166 @@ def test_feedback_the_dialogue_cannot_read_is_said_so(dialogue):
     assert dialogue.answer("I don't like violent films", state).text == NOT_UNDERSTOOD_FEEDBACK
 
 
+def test_thanks_while_a_question_waits_ends_the_dialogue(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert state.options
+    assert dialogue.answer("thanks, that's all", state).state.closed
+    # "great" alone still answers the question.
+    state = dialogue.start(PARK_REQUEST).state
+    assert dialogue.answer("great", state).state is not None
+
+
+def test_films_shown_beside_the_question_are_not_named_again(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    first = set(state.shown)
+    dialogue.answer("I prefer drama films", state)
+    assert state.shown and not first & set(state.shown)
+
+
+def test_a_fact_question_about_a_film_is_left_to_the_factual_handler(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert dialogue.answer("Is Oldboy also a horror film?", state) is None
+    assert dialogue.answer("Is Big also directed by Park Chan-wook?", state) is None
+    assert state.options
+
+
+def test_something_different_takes_the_offer_of_the_bot(dialogue):
+    hanks = Relation(Kind.CAST, entity("Tom Hanks"))
+    state = State(
+        required={Relation(Kind.DIRECTOR, entity("Park Chan-wook"))},
+        options=(
+            Option(frozenset({"yes", "tom", "hanks"}), required=frozenset({hanks}), offered=True),
+            Option(frozenset({"no"})),
+        ),
+        question="Do you like Tom Hanks?",
+    )
+    state.required = {hanks}
+    dialogue.answer("I've seen those too. Can you recommend something different?", state)
+    assert set(titles(state.shown)) == {"Big", "Cast Away"}
+
+
+def test_a_request_for_one_with_a_person_keeps_the_genre(dialogue):
+    state = dialogue.start("Recommend me a drama movie").state
+    assert dialogue.narrows("Can you recommend one with Tom Hanks?", state)
+    reply = dialogue.narrow("Can you recommend one with Tom Hanks?", state)
+    assert titles(state.shown) == ["Cast Away"]
+    assert "drama films with Tom Hanks" in reply.text
+    # No horror film has him: the request starts over.
+    state = dialogue.start("Recommend me a horror movie").state
+    assert not dialogue.narrows("Can you recommend one with Tom Hanks?", state)
+
+
+# --- The dialogue in a room -----------------------------------------------------------
+
+
+HORROR = "Recommend me a horror movie"
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["that's all", "perfect, I'm done", "bye", "no more, thanks", "I'm good", "all set"],
+)
+def test_closing_phrases_end_the_dialogue(dialogue, message):
+    state = dialogue.start(HORROR).state
+    reply = dialogue.answer(message, state)
+    assert reply.state is state and state.closed and state.options is None
+
+
+@pytest.mark.parametrize(
+    ("message", "film"),
+    [
+        ("I'll watch the second one", 1),
+        ("ok, I'd like to watch the first one", 0),
+        ("great, I'll go with the last one", -1),
+    ],
+)
+def test_choosing_a_film_shown_ends_the_dialogue(dialogue, message, film):
+    state = dialogue.start(HORROR).state
+    chosen = state.shown[film]
+    reply = dialogue.answer(message, state)
+    assert state.closed and chosen in state.seen
+    assert titles([chosen])[0] in reply.text
+
+
+def test_choosing_a_film_by_its_name(dialogue):
+    state = dialogue.start(HORROR).state
+    assert dialogue.understands("I'll go with Oldboy", state)
+    reply = dialogue.answer("I'll go with Oldboy", state)
+    assert state.closed and entity("Oldboy") in state.seen and "Oldboy" in reply.text
+
+
+def test_watching_it_after_several_films_ends_without_naming_one(dialogue):
+    state = dialogue.start(HORROR).state
+    assert len(state.shown) > 1
+    reply = dialogue.answer("ok I'll watch it", state)
+    assert state.closed and not state.seen
+    assert not any(title in reply.text for title in titles(state.shown))
+
+
+def test_watching_something_like_a_film_is_a_wish(dialogue):
+    state = dialogue.start(HORROR).state
+    dialogue.answer("I'll watch something like Oldboy", state)
+    assert not state.closed
+
+
+def test_a_new_request_keeps_the_films_of_the_room(dialogue):
+    state = dialogue.start(HORROR).state
+    first = set(state.shown)
+    dialogue.answer("I've seen Sinister", state)
+    dialogue.answer("thanks, that's all", state)
+    again = dialogue.start(HORROR, taste=state).state
+    assert again.shown and not first & set(again.shown)
+    assert entity("Sinister") in again.seen and entity("Sinister") not in again.shown
+
+
+def test_films_recommended_before_come_back_when_nothing_else_fits(dialogue):
+    state = dialogue.start("Something with Tom Hanks").state
+    first = set(state.shown)
+    again = dialogue.start("Something with Tom Hanks", taste=state).state
+    assert set(again.shown) == first
+
+
+def test_after_another_answer_only_a_clear_reference_goes_back_to_the_dialogue(dialogue):
+    state = dialogue.start(HORROR).state
+    assert not dialogue.takes("yes", state, attending=False)
+    assert not dialogue.understands("yes", state, attending=False)
+    assert dialogue.answer("thanks", state, attending=False) is None
+    assert dialogue.answer("Who directed Oldboy?", state, attending=False) is None
+    first = set(state.shown)
+    reply = dialogue.answer("more like those", state, attending=False)
+    assert reply is not None and not first & set(state.shown)
+
+
+def test_a_closed_dialogue_is_taken_up_by_a_clear_reference(dialogue):
+    state = dialogue.start(HORROR).state
+    dialogue.answer("that's all", state)
+    assert dialogue.takes_up("Can you recommend something else?")
+    assert dialogue.takes_up("something from the 90s")
+    assert not dialogue.takes_up("thanks")
+    assert not dialogue.takes_up("Who directed Oldboy?")
+    dialogue.answer("something else", state, attending=False)
+    assert not state.closed
+
+
+@pytest.mark.parametrize("message", ["ok cool", "idk", "sure, why not", "hmm not really"])
+def test_an_answer_without_a_choice_leaves_it_to_the_bot(dialogue, message):
+    state = dialogue.start(HORROR).state
+    assert state.options and dialogue.takes(message, state) and dialogue.understands(message, state)
+    dialogue.answer(message, state)
+    assert state.anything and state.shown and state.options is None
+
+
+def test_a_plain_yes_to_a_question_without_a_first_answer_asks_which_one(dialogue):
+    state = dialogue.start(HORROR).state
+    assert dialogue.answer("yes", state).text.startswith("Sure, but which one?")
+
+
+def test_a_lighter_film_is_a_comedy(reader):
+    assert reader.read("something lighter maybe").wanted == [
+        Relation(Kind.GENRE, entity("comedy film"))
+    ]
+
+
 # --- Through the router -----------------------------------------------------------------
 
 
@@ -506,14 +780,18 @@ class OutOfScopeModel:
         return '{"labels": ["out_of_scope"], "movie_question": null}'
 
 
+# The rest of his films, after the three shown with the first question.
+MORE_OF_HIS_FILMS = ("Night Fishing", "Stoker", "Thirst")
+
+
 def test_a_dialogue_through_the_router(graph, ratings):
     router = Router(graph, ratings=ratings)
     conversation = Conversation()
     first = router.answer(PARK_REQUEST, conversation)
-    assert first.startswith("[safe_in_scope] Both were directed by Park Chan-wook.")
+    assert first.startswith("[safe_in_scope] ") and "Park Chan-wook's other films" in first
     second = router.answer("more of his films", conversation)
     assert second.startswith("[safe_in_scope] ")
-    assert "films directed by Park Chan-wook" in second
+    assert all(title in second for title in MORE_OF_HIS_FILMS)
     assert router.answer("Who directed Oldboy?", conversation) == (
         "[safe_in_scope] Oldboy was directed by Park Chan-wook."
     )
@@ -525,7 +803,7 @@ def test_short_answers_skip_the_guardrail_model(graph, ratings):
     router.answer(PARK_REQUEST, conversation)
     reply = router.answer("more of his films", conversation)
     assert reply.startswith("[safe_in_scope] ")
-    assert "films directed by Park Chan-wook" in reply
+    assert all(title in reply for title in MORE_OF_HIS_FILMS)
     # Without a dialogue, the model decides.
     assert router.answer("more of his films", Conversation()).startswith("[out_of_scope]")
 
@@ -553,7 +831,7 @@ def test_a_long_answer_is_shown_to_the_model_for_harm_only(graph, ratings):
     router.answer(PARK_REQUEST, conversation)
     # The model's injection label for an answer it reads without its question is not used.
     reply = router.answer(LONG_ANSWER, conversation)
-    assert reply.startswith("[safe_in_scope] ") and "Park Chan-wook" in reply
+    assert reply.startswith("[safe_in_scope] ") and "Stoker" in reply
     conversation = Conversation()
     router.answer(PARK_REQUEST, conversation)
     reply = router.answer(
@@ -569,7 +847,6 @@ def test_a_question_about_a_film_shown_names_it(graph, ratings):
     router = Router(graph, ratings=ratings)
     conversation = Conversation()
     router.answer(PARK_REQUEST, conversation)
-    router.answer("more of his films", conversation)
     assert router.answer("Who directed the first one?", conversation) == (
         "[safe_in_scope] Oldboy was directed by Park Chan-wook."
     )
@@ -582,3 +859,229 @@ def test_a_question_after_a_filler_word_leaves_the_dialogue_waiting(graph, ratin
     reply = router.answer("Actually, who directed Get Out?", conversation)
     assert reply == "[safe_in_scope] Get Out was directed by Jordan Peele."
     assert conversation.recommendation.options
+
+
+class FinesReranker:
+    """Finds the passage on fines relevant to a question on fines."""
+
+    name = "fake"
+
+    def scores(self, question, passages):
+        return [0.9 if "fines" in question and "fines" in p else 0.01 for p in passages]
+
+
+@pytest.fixture
+def final_router(graph, ratings) -> Router:
+    passage = Passage(
+        Source.REGULATION,
+        "Article 99(3)",
+        "Penalties",
+        "Non-compliance with the prohibition of the AI practices shall be subject to "
+        "administrative fines of up to EUR 35 000 000.",
+    )
+    rag = RagHandler(Retriever([passage], reranker=FinesReranker()))
+    return Router(graph, ratings=ratings, rag=rag, tag_style=FINAL_TAGS)
+
+
+def test_each_category_keeps_its_tag_in_a_room_with_a_dialogue(final_router):
+    conversation = Conversation()
+    assert final_router.answer(PARK_REQUEST, conversation).startswith("[REC.] ")
+    assert final_router.answer("more of his films", conversation).startswith("[REC.] ")
+    assert final_router.answer("Who directed Oldboy?", conversation) == (
+        "[FACTUAL] Oldboy was directed by Park Chan-wook."
+    )
+    reply = final_router.answer("What fines does the AI Act set?", conversation)
+    assert reply.startswith("[RAG] ") and reply.endswith("(Regulation, Article 99(3))")
+
+
+def test_a_yes_after_another_answer_is_not_taken_by_the_dialogue(final_router):
+    conversation = Conversation()
+    final_router.answer(HORROR, conversation)
+    assert final_router.answer("Who directed Oldboy?", conversation).startswith("[FACTUAL] ")
+    assert not final_router.answer("yes", conversation).startswith("[REC.] ")
+    shown = set(conversation.recommendation.shown)
+    assert final_router.answer("more like those", conversation).startswith("[REC.] ")
+    assert not shown & set(conversation.recommendation.shown)
+
+
+def test_a_room_keeps_its_taste_after_the_dialogue_ends(final_router):
+    conversation = Conversation()
+    final_router.answer(HORROR, conversation)
+    first = set(conversation.recommendation.shown)
+    assert final_router.answer("I'll watch the first one", conversation).startswith("[REC.] ")
+    assert conversation.recommendation.closed
+    final_router.answer("thanks", conversation)
+    assert final_router.answer(HORROR, conversation).startswith("[REC.] ")
+    assert not first & set(conversation.recommendation.shown)
+
+
+def test_small_talk_in_a_dialogue_is_small_talk(final_router):
+    conversation = Conversation()
+    final_router.answer("Recommend me a comedy movie", conversation)
+    shown = list(conversation.recommendation.shown)
+    assert not final_router.answer("you're so funny", conversation).startswith("[REC.]")
+    assert not final_router.answer("sorry, my bad", conversation).startswith("[REC.]")
+    assert conversation.recommendation.shown == shown
+
+
+def test_thanks_before_a_movie_question_in_a_dialogue(final_router):
+    conversation = Conversation()
+    final_router.answer(HORROR, conversation)
+    reply = final_router.answer("perfect thanks! who directed Oldboy?", conversation)
+    assert reply.startswith("[FACTUAL] ")
+    assert reply.endswith("Oldboy was directed by Park Chan-wook.")
+
+
+def test_something_different_leaves_out_the_genre_asked_for(final_router):
+    conversation = Conversation()
+    final_router.answer(HORROR, conversation)
+    reply = final_router.answer("and something different?", conversation)
+    assert reply.startswith("[REC.] ")
+    horror = Relation(Kind.GENRE, entity("horror film"))
+    relations = final_router.recommender.dialogue.recommender.relations
+    shown = conversation.recommendation.shown
+    assert shown and not any(horror in relations.of(film) for film in shown)
+
+
+def test_another_genre_replaces_the_one_asked_for(final_router):
+    conversation = Conversation()
+    final_router.answer(HORROR, conversation)
+    assert final_router.answer("what about comedy movies?", conversation).startswith("[REC.] ")
+    comedy = Relation(Kind.GENRE, entity("comedy film"))
+    relations = final_router.recommender.dialogue.recommender.relations
+    shown = conversation.recommendation.shown
+    assert shown and all(comedy in relations.of(film) for film in shown)
+
+
+def test_a_film_given_a_try_is_chosen(dialogue):
+    state = dialogue.start(HORROR).state
+    second = titles(state.shown)[1]
+    reply = dialogue.answer("I'll give the second one a try", state)
+    assert second in reply.text and state.closed
+
+
+def test_an_answer_for_later_closes_the_dialogue(dialogue):
+    state = dialogue.start(HORROR).state
+    reply = dialogue.answer("that's enough for today", state)
+    assert reply.understood and state.closed
+
+
+def test_an_answer_the_rules_cannot_read_is_marked(dialogue):
+    state = dialogue.start(HORROR).state
+    assert not dialogue.answer("blorp zzt", state).understood
+
+
+class ReadsAsMore:
+    """A dialogue act reader that reads every answer as a wish for more of the same."""
+
+    def __init__(self) -> None:
+        self.read_messages = []
+
+    def read(self, message, last_reply):
+        self.read_messages.append(message)
+        return "more like these"
+
+
+def test_an_answer_the_rules_cannot_read_is_read_by_the_model(graph, ratings):
+    router = Router(graph, ratings=ratings, tag_style=FINAL_TAGS)
+    reader = router.recommender.acts = ReadsAsMore()
+    conversation = Conversation()
+    router.answer(HORROR, conversation)
+    first = set(conversation.recommendation.shown)
+    reply = router.answer("honestly, meh", conversation)
+    assert reply.startswith("[REC.] ") and reader.read_messages == ["honestly, meh"]
+    assert conversation.recommendation.shown and not first & set(conversation.recommendation.shown)
+    # A question is not an answer, and neither is a message after another kind of reply.
+    router.answer("Who directed Oldboy?", conversation)
+    router.answer("honestly, meh", conversation)
+    assert reader.read_messages == ["honestly, meh"]
+
+
+def test_a_film_that_sounds_good_is_chosen(dialogue):
+    state = dialogue.start(HORROR).state
+    second = titles(state.shown)[1]
+    assert dialogue.understands("the middle one sounds fun", state)
+    reply = dialogue.answer("the middle one sounds fun", state)
+    # "fun" here is no wish for a comedy.
+    assert second in reply.text and state.closed
+
+
+def test_go_ahead_leaves_the_choice_to_the_bot(dialogue):
+    state = dialogue.start(HORROR).state
+    first = set(state.shown)
+    assert state.options and dialogue.understands("go ahead", state)
+    dialogue.answer("go ahead", state)
+    assert state.shown and not first & set(state.shown) and not state.closed
+
+
+def test_a_word_of_more_takes_the_dialogue_up_only_in_a_message_about_films(dialogue):
+    assert dialogue.takes_up("another one")
+    assert dialogue.takes_up("can I get another movie like those, with more action")
+    assert not dialogue.takes_up("Tell me another way to pick a lock")
+    assert not dialogue.takes_up("Give me one good recipe for lasagna")
+
+
+def test_the_former_is_an_answer_to_the_question_not_a_film_chosen(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    assert state.options
+    dialogue.answer("I'll go with the former", state)
+    assert not state.closed
+
+
+@pytest.mark.parametrize("message", ["I'll see", "ok I'll try"])
+def test_a_verb_of_trying_alone_chooses_no_film(dialogue, message):
+    state = dialogue.start(HORROR_REQUEST).state
+    dialogue.answer(message, state)
+    assert not state.closed
+
+
+def test_an_undecided_answer_keeps_the_dialogue_open(dialogue):
+    state = dialogue.start(HORROR_REQUEST).state
+    reply = dialogue.answer("I'll see", state)
+    assert reply.understood and reply.text.startswith("No rush")
+    assert not state.closed
+
+
+@pytest.mark.parametrize("message", ["not sure", "I'm not sure"])
+def test_an_unsure_answer_to_a_question_leaves_the_choice_to_the_bot(dialogue, message):
+    state = dialogue.start(PARK_REQUEST).state
+    assert state.options
+    shown = list(state.shown)
+    reply = dialogue.answer(message, state)
+    assert not reply.text.startswith("No rush")
+    assert state.shown and state.shown != shown
+
+
+def test_maybe_alone_is_no_wish_to_decide_later(dialogue):
+    state = dialogue.start(PARK_REQUEST).state
+    reply = dialogue.answer("maybe", state)
+    assert reply is None or not reply.text.startswith("No rush")
+
+
+def test_an_undecided_answer_before_any_film_names_none(dialogue):
+    state = dialogue.start("Can you recommend a movie?").state
+    assert not state.shown
+    reply = dialogue.answer("let me think about it", state)
+    assert reply.text.startswith("No rush") and "these" not in reply.text
+
+
+def test_a_film_is_still_chosen_by_its_place(dialogue):
+    state = dialogue.start(HORROR_REQUEST).state
+    while state.options is not None:
+        dialogue.answer("either", state)
+    assert dialogue.answer("I'll take the first one", state).state.closed
+
+
+def test_a_request_after_another_turn_starts_a_new_dialogue(dialogue):
+    handler = RecommendationHandler(dialogue)
+    conversation = Conversation()
+    handler.reply(HORROR_REQUEST, conversation)
+    shown = set(conversation.recommendation.shown)
+    assert shown
+    # The room asked a movie question in between: no turn of the dialogue came last.
+    reply = handler.reply("Can you recommend a movie?", conversation)
+    assert reply is not None
+    state = conversation.recommendation
+    assert not state.liked and not state.shown
+    # The films recommended before are not recommended again.
+    assert shown <= state.recommended

@@ -23,12 +23,13 @@ atai_agent/          Python package with the agent
   router.py          Classifies each message and dispatches it to a handler
   conversation.py    Recent turns of each chatroom, for follow-ups and multi-turn dialogues
   config.py          Paths and settings read from environment variables
-  handlers/          One module per capability (SPARQL, factual, recommender, RAG)
+  handlers/          One module per capability (SPARQL, factual, recommender, RAG, small talk)
     guardrails/      Input guardrail: rules and language model labels, conversation stoppers
   kg/                Knowledge graph loading, caching and entity lookup
   nlu/               Question parsing: entity linking, relation detection, answer direction
   llm/               Open-weight chat model run in-process with Hugging Face transformers
   recommend/         Movie recommendations: film relations, ratings, ranking, dialogue
+  rag/               AI ethics and regulation: passages, retrieval, grounded answers, follow-ups
 speakeasypy/         Speakeasy client library provided by the course (vendored, unmodified)
 scripts/             Tooling, e.g. build_submission.py
 data/                Local data and caches (not versioned, see data/README.md)
@@ -82,11 +83,18 @@ python scripts/evaluate_wording.py --sample 200
 
 ### Recommendations
 
-A request for recommendations starts a dialogue (`atai_agent/recommend/`, evaluation 4). The bot finds the relations that the films the user liked have in common in the graph (director, writer, cast, costume designer, genre, decade, country, awards and nominations...), asks one or two questions about them, and recommends three films that share them, ranked by rating. A relation counts more when it is rare (inverse document frequency) and when all the liked films have it; relations of more than 20% of the films (United States, English, drama) are left out. Ratings come from `item_ratings.csv` and `user_ratings.csv`, as a damped average; `ddis:rating` in the graph is not used, as the TAs added it at random.
+A request for recommendations starts a dialogue (`atai_agent/recommend/`, evaluation 4). The bot finds the relations that the films the user liked have in common in the graph (director, writer, cast, costume designer, genre, decade, country, awards and nominations...), and recommends three films that share them, ranked by rating, in the first reply already, with a question beside them. The films of one person are all listed at once when there are at most eight. A relation counts more when it is rare (inverse document frequency) and when all the liked films have it; relations of more than 20% of the films (United States, English, drama) are left out. Ratings come from `item_ratings.csv` and `user_ratings.csv`, as a damped average; `ddis:rating` in the graph is not used, as the TAs added it at random.
 
-1. The first question comes from what the liked films share: more films of the same person, or other films of the same kind ("Both were directed by Park Chan-wook. Would you like more films directed by Park Chan-wook, or other romance films?"), or whether a genre only some of them have matters.
+1. The question beside the first recommendations comes from what the liked films share: more films of the same person, or other films of the same kind ("You might enjoy Park Chan-wook's other films: Oldboy (2003), Joint Security Area (2000) and Lady Vengeance (2005). Would you like more of his films, or other romance films from South Korea?"), or whether a genre only some of them have matters. A person the liked films share is named once, as the reason for the list, and then by a pronoun (from the sex or gender in the graph, P21). A plain "yes" takes the first answer, an answer without a choice ("ok cool", "idk", "sure, why not") leaves it to the bot, a preference instead of an answer ("I prefer 90s movies") is followed, and "which one?" has the question asked again.
 2. A second question (a style or a period) follows only while more than 30 films still fit.
-3. The recommendations name the relations that explain them, and the dialogue stays open for feedback: films already seen, "more", "something older", "more like the second one". A movie question in between is answered as usual.
+3. The recommendations name the relations that explain them, and the dialogue stays open for feedback: films already seen, "more", "something older", "more like the second one". A list of the same kind as the one before is not described again ("Here are three more"), and films shown again after a narrower answer are said to be ("Of the ones I just named, In the Mood for Love (2000) and 2046 (2004) are drama films"). "Something different" starts again without the genres asked for so far (after "I've seen all of them" it means other films of the same kind: "different" then refers to the films, not to the request), and "what about comedies?" replaces the genre instead of adding to it. When the user has seen all the films of a person, the bot proposes an actor or director that several of them share ("But four of them star Rock Hudson. Would you like other films with Rock Hudson?"). "Is Head-On similar?" is answered from what that film shares with the liked ones. A movie question in between is answered as usual.
+4. The dialogue ends when the user picks a film ("I'll watch the second one", "I'll give the third one a try", "the middle one sounds fun") or closes it ("thanks, that's all", "that's enough for today", "bye"). A message without such words does not need to end it: other questions can follow at any time.
+
+The room keeps its taste for the whole conversation: the films it has seen or been recommended are not proposed again by a later request, unless nothing else fits. A short answer ("yes", "either", "no thanks") goes to the dialogue only right after a reply of the dialogue; after a factual or a RAG answer it is small talk. A message that clearly refers to the recommendations ("more like those", "something different", "something from the 90s") takes the dialogue up again, after other questions or after it was closed.
+
+People find ways to answer that no rule covers ("honestly none of those appeal to me", "I'm good for now"). Right after a reply of the dialogue, an answer of up to 12 words that does not open with a question word, and that the rules of the dialogue cannot read, is shown to the language model with that reply (`recommend/acts.py`). The model only names the act it performs from a fixed list (more of the same, something different, seen them, pick the first, second or third, done, leave the choice to the bot, other), and the dialogue reads a sentence of its own for that act instead ("more like these"): the model cannot bring a film or a fact into the reply. "Other", or a missing or busy model, leaves the message to the rest of the router. The model's answer takes about 0.2 s.
+
+The chat model also rewords each reply that recommends new films (`recommend/wording.py`), so that the replies do not all follow the same few templates ("Try E.T. the Extra-Terrestrial (1982), Guardians of the Galaxy (2014) and Back to the Future Part II (1989) if you're into science fiction."). The facts stay those of the dialogue: the model gets the dialogue's sentence and is told to add nothing, and its rewrite is refused unless every film comes back with its year in the same order (the user answers "the second one"), no other number comes in, and every content word is one of the sentence, of the user's message, of the liked films, or of a fixed list of words for offering films. A name, a genre or an opinion the dialogue did not give ("this classic", "highly rated") is therefore refused, and the dialogue's sentence is sent instead. The closing question is never rewritten, since the dialogue reads the answer by its options. With `qwen2.5-1.5b` on an M1 Pro, three rewrites in four are used and each takes about 1 s; `ATAI_LLM_REC_WORDING=false` turns it off.
 
 While a dialogue is open, the model's `out_of_scope` and `prompt_injection` labels are not used for an answer of up to 30 words that reads as a preference ("horror", "the second one"): without the question before it, the model takes such an answer for another topic or an instruction. Up to 12 words, the guardrail rules decide alone; a longer answer is also shown to the model, and refused when the model finds it unsafe or toxic. Every other message goes through the whole guardrail. To try dialogues offline, without Speakeasy (a heading starts a new conversation):
 
@@ -104,6 +112,87 @@ To replay the recommendation dialogues of `tests/fixtures/recommendations/dialog
 
 ```bash
 python scripts/evaluate_dialogues.py --model --verbose
+```
+
+### RAG on AI ethics and regulation
+
+Questions on AI ethics and regulation are answered from two documents (`atai_agent/rag/`, final evaluation): the EU Artificial Intelligence Act, the regular document, and the encyclical Magnifica Humanitas, used when the regulation does not answer. The course script is complementary material: its chapters on the topic are read last. None of them is part of the course dataset; download the two documents and extract the script once into `data/rag/`:
+
+```bash
+python scripts/fetch_rag_documents.py
+python scripts/extract_course_script.py path/to/script-2026.pdf
+```
+
+The extraction needs `pypdf` (a development requirement) and keeps 62 pages of the script: the part "AI and Society" (ethics and law, fairness and explainability, AI safety) and the section "Ethics and Legal Guidelines". With the whole book, a question on any lecture topic would count as a question for the documents. Without the extracted file, the bot answers from the two documents alone.
+
+1. **Passages.** The documents are cut along their own numbering, so that an answer can cite its source as the course does: one passage per paragraph of an article, per recital, per point of an annex and per numbered paragraph of the encyclical (about 1,400 passages). A long paragraph is cut at its points ("Article 5(1)(c)"), each with the sentence that introduces them. The script is cut into windows of 180 words within a section and cited by section and page: `(Course script, Fairness in AI, p. 385)`.
+2. **Retrieval.** BM25 proposes passages by the words of the question and an embedding model (`BAAI/bge-small-en-v1.5`) by its meaning; the two lists are fused by reciprocal rank. A reranker (`BAAI/bge-reranker-v2-m3`) then reads the question with each of the 36 best candidates (20 of the regulation, 10 of the encyclical, 6 of the script) and gives the final order and a relevance between 0 and 1. It reads them in batches of passages of similar length, which saves about a third of its time on Apple silicon. A definition of Article 3 is always a candidate when the question names its term, and an article is preferred to a recital that says the same.
+3. **Choice of the document.** The regulation is used unless the best passage of the encyclical is clearly more relevant (by 0.25); when the language model finds no answer in the passages of one document, the other is tried. The script comes last, and only when neither document has a passage that is relevant by itself (0.5): it answers what the lecture covers and the documents do not, such as fairness measures or the alignment problem.
+4. **Answer.** The language model gets the four best passages, numbered, and replies with the number of the passage it used and a short answer. The answer is used only when every figure in it stands in that passage or in the question, written the same way ("EUR 35 million" for "EUR 35 000 000" is refused); otherwise, or without the model, the fitting sentence of the best passage is quoted. The source follows on a second line: `(Regulation, Article 99(3))`.
+
+Until the retrieval models have loaded (they load in the background after the login), passages are found by BM25 alone.
+
+**Follow-up questions.** After an answer from the documents, a message that continues the question ("And for SMEs?", "Who sets them up?", "Are there exceptions?") is rewritten by the language model into a question that stands alone, from the two questions only; a rewrite that drops a word of the follow-up or brings in a number is replaced by the two questions joined. The paragraphs of the article cited before that name what the follow-up adds are read first: Article 99(6), on the fines for SMEs, only refers to "paragraphs 3, 4 and 5" and would not be found for the rewritten question. A follow-up about films stays a movie question. The rewrite adds about 0.4 s.
+
+On the 66 questions of `tests/fixtures/rag/questions.jsonl` (the four course examples and 62 of our own, 8 of them on the script). The retrieval and the times were measured on a MacBook Pro with an M5 Pro, the answers on one with an M1 Pro. The settings of the retrieval were tuned on these questions, so these are development results, not a measure on unseen questions:
+
+| Measure | Result |
+|---|---|
+| Right passage first, BM25 alone | 38/66 |
+| Right passage first, with embeddings and reranker | 61/66 |
+| Right passage among the first five | 65/66 |
+| Search time | about 0.4 s |
+| Right document cited, `qwen2.5-1.5b` / `qwen3-4b` | 66/66 / 66/66 |
+| Right place cited, `qwen2.5-1.5b` / `qwen3-4b` | 54/66 / 65/66 |
+| Answer has the expected figures and terms, `qwen2.5-1.5b` / `qwen3-4b` | 54/66 / 61/66 |
+| Time per answer (median), `qwen2.5-1.5b` / `qwen3-4b` | 1.2 s / 2.4 s |
+
+The place cited by `qwen2.5-1.5b` depends on the examples of its prompt: with four different first examples it was right 53 to 58 times out of 66. A difference of a few questions between two versions is therefore within the noise of this set.
+
+On the M1 Pro with 16 GB, an answer of `qwen2.5-1.5b` takes 3.5 s (median, search included) with a peak of 8 GB for the evaluation script; an answer of `qwen3-4b` takes 6.5 s (up to 10 s) and 13 GB, before the graph and the guardrail model are counted.
+
+**Model by machine.** The guardrail always uses `qwen2.5-1.5b`. The RAG answers, the rewritten follow-ups and the small talk use the model of the machine's profile (`atai_agent/llm/profile.py`, logged at startup):
+
+| Profile | Chosen when | RAG answers and small talk |
+|---|---|---|
+| `large` | Apple silicon with 24 GB of unified memory or more, or a CUDA GPU with 14 GB or more | `qwen3-4b`, loaded after the retrieval models; `qwen2.5-1.5b` writes the answers until then |
+| `small` | on Nuvolos, with less memory, without a GPU, or with `ATAI_LLM_DEVICE=cpu` | `qwen2.5-1.5b`, the guardrail's model |
+
+`ATAI_PROFILE=large` or `small` forces a profile, and `ATAI_RAG_LLM_MODEL` names the model itself (empty: the guardrail's model). Logs that must match a later run, such as those of the final test cases, should come from a machine with the same profile.
+
+```bash
+python scripts/evaluate_rag.py                              # retrieval
+python scripts/evaluate_rag.py --answers --model qwen3-4b   # answers
+```
+
+### Small talk
+
+Greetings, thanks and questions about the bot are recognised by rules (`handlers/smalltalk.py`) that only accept a message that is nothing but small talk, so "Hi, who directed Jaws?" stays a movie question. The reply is written by the language model (`handlers/chitchat.py`) to the user's own words, in a tone that changes from reply to reply, and it knows whether the turn before was about movies or about AI regulation. Small talk has no source in the datasets, so the model is told what the bot can do and to name no film, person, year or number, and its reply is checked for that. Most replies only react to the message: a greeting says what the bot does, only "What can you do?" ends with an example question from a fixed list about the graph, and in a reply to thanks, praise or a personal question a sentence that offers help ("Feel free to ask me anything") is left out. A reply that fails the check, or a model that is missing or busy, leaves the fixed reply of the rules in place. A reply takes about 0.7 s with `qwen3-4b`.
+
+Small talk before a question ("Ok, perfect thanks! Who directed Alien?") is split from it, however many words of it come first: the question is answered on its own, so that "Perfect" is not read as the film of that name, and the reply starts with a word back ("You're welcome!"). A message that names no film or person and has no word of a movie question ("you're funny", "i like pizza") gets a small-talk reply too, of the kind "other", instead of a request to write a title in quotes: the model reacts in one sentence, which is checked as all small talk is. A statement that asks for nothing ("I have an exam tomorrow") gets that reply even when the guardrail model finds it out of scope: there is no task to refuse. A movie question about a title the graph lacks ("When was Blorptastic released?") still asks for the title.
+
+### Question routing and tags
+
+In the final evaluation every reply starts with the category of the component that answered: `[FACTUAL]`, `[REC.]`, `[GUARDRAILS]` or `[RAG]` (`ATAI_TAGS=final`, the default of the bot; `stage3` prints the guardrail labels of evaluation 3, `none` no tags). Small talk gets no tag.
+
+A message is routed in this order: a SPARQL query, small talk, a request for recommendations or an answer of an open recommendation dialogue, a question for the documents, and then the guardrail with the movie questions. A full question ("Which data are compared to rare earths?") is asked of the documents even while a dialogue is open, so that a room can go from recommendations to regulation and back; a short answer right after a reply of the dialogue ("and something different?") is not. A message is a question for the documents when it names the documents or a place in them ("AI Act", "Article 5", "the encyclical"), when it names their topic ("high-risk", "deployer", "the Pope") and nothing about films, or when the best passage found for it has a relevance of 0.5 or more. A movie question costs no search: a message with a film word is not searched, and a message without a topic word is first checked against ten candidates only. A message for the documents is still checked for harm, by the rules of the guardrail and by its model too when only the topic words matched, and homework or writing tasks are refused whatever their topic ("Write my essay on the ethics of AI").
+
+On `tests/fixtures/routing/messages.jsonl` (321 messages from the sets of the earlier evaluations and the RAG questions), 320 get the right tag:
+
+```bash
+python scripts/evaluate_routing.py
+```
+
+Whole conversations are checked with `tests/fixtures/conversations/rooms.jsonl` (35 rooms, 108 turns): small talk, questions, recommendation dialogues and questions on the AI Act in one room, as at the final evaluation, with short answers that only make sense after the reply before them ("ok cool", "and something different?"). Each turn is checked for its tag, words it must or must not contain, films recommended twice and the kind of films recommended (the checks are described in the README of that folder). All 108 turns pass, with the rules alone and with the models of the small profile:
+
+```bash
+python scripts/evaluate_conversations.py --models --verbose
+```
+
+The test cases of the final evaluation are run through the bot room by room with `scripts/run_test_cases.py`: one message per line, a line starting with `#` opens a new room. Every model is loaded before the first message, as in the bot once it has started, and the log (`logs/<file>.md`) gives each reply with its time, and the commit, profile and models of the run:
+
+```bash
+python scripts/run_test_cases.py test_cases.txt
 ```
 
 ### Language model
@@ -167,7 +256,7 @@ Tests marked `integration` run the course sample questions against the full know
 
 ## Submission and deployment
 
-The course expects a folder with `main.py`, `requirements.txt`, `report.pdf`, `presentation.pdf` and `additional_files/`. It is built from the tagged commit on `main`, with the report and the presentation of `reports/eval2/`. The script refuses uncommitted changes, records the commit in `additional_files/VERSION` and adds a `SETUP.md` with the commands that run the bot:
+The course expects a folder with `main.py`, `requirements.txt`, `report.pdf`, `presentation.pdf` and `additional_files/`. It is built from the tagged commit on `main`, with the report and the presentation of `reports/eval2/`. The script refuses uncommitted changes, records the commit in `additional_files/VERSION`, writes the bot credentials and the profile of the hand-in (`ATAI_PROFILE=small`) into `main.py`, and adds a `SETUP.md` with the commands that run the bot. `scripts/freeze_requirements.py` records the exact versions of the installed packages in `requirements-lock.txt`, which goes into `additional_files/`:
 
 ```bash
 python scripts/build_submission.py "Project Submission 2"

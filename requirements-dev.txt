@@ -2,3 +2,4 @@ pytest>=8.0
 # Same version as the ruff hook in .pre-commit-config.yaml, so both format identically.
 ruff==0.16.9
 pre-commit>=4.0
+pypdf>=5.0

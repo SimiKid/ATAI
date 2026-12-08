@@ -58,6 +58,9 @@ _MOOD_GENRES = {
     # "something to cheer me up", "a movie to make me laugh"
     "cheer": "comedy film",
     "laugh": "comedy film",
+    # "something lighter maybe"
+    "lighter": "comedy film",
+    "uplifting": "comedy film",
     "sad movie": "drama film",
     "sad film": "drama film",
     "something sad": "drama film",
@@ -144,6 +147,11 @@ _LIKING = re.compile(
 # Words that choose an option or a film shown: "the second one", "the last one".
 _CHOICE_WORDS = frozenset(
     "the a first second third last other former latter 1st 2nd 3rd one ones".split()
+)
+# Words that make no title on their own in a message without capitals: "i am", "it is".
+_FUNCTION_WORDS = frozenset(
+    "i am you we he she it they me my is are was be do does did so go that this what who "
+    "the a an and or but not no yes ok okay good".split()
 )
 # Nouns after a description of a film: "a war movie".
 _FILM_NOUNS = frozenset("movie movies film films one".split())
@@ -265,7 +273,10 @@ class PreferenceReader:
         self._read_moods(message, tokens, taken, preferences)
         if preferences.seen and not preferences.liked:
             liked = _LIKED_THEM.search(message.lower())
-            if liked and not _NEGATIVE.search(_clause_before(message, liked.start())):
+            # Only the words right before "liked" can negate it: the title "Much Ado
+            # About Nothing" earlier in the clause does not.
+            before = _clause_before(message, liked.start()).split()[-3:] if liked else []
+            if liked and not _NEGATIVE.search(" ".join(before)):
                 preferences.liked, preferences.seen = preferences.seen, []
         preferences.length = _LENGTH.search(message.lower()) is not None
         return preferences
@@ -532,6 +543,9 @@ def _written_as_name(message: str, tokens, mention: EntityMention) -> bool:
     ]
     if not capitalized:
         words = [token.text for token in tokens[mention.start : mention.end]]
+        if _FUNCTION_WORDS.issuperset(words):
+            # "i am saying that is good" does not name the film "I Am".
+            return False
         if _CHOICE_WORDS.issuperset(words):
             # "the second one" chooses an option; it does not name "Sharknado 2: The
             # Second One".

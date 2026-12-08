@@ -1,0 +1,66 @@
+{"question": "If an Annex III AI system would otherwise not be high-risk, when must it still be treated as high-risk?", "origin": "course", "source": "Regulation", "places": ["Article 6(3)"], "answer_has": ["profiling"]}
+{"question": "When is a general-purpose AI model presumed to have high-impact capabilities under the AI Act?", "origin": "course", "source": "Regulation", "places": ["Article 51(2)"], "answer_has": ["10^25"]}
+{"question": "What is the maximum administrative fine for breaking the AI Act's prohibited-practices rules?", "origin": "course", "source": "Regulation", "places": ["Article 99(3)"], "answer_has": ["35 000 000", "7 %"]}
+{"question": "How does the AI Act define an AI system?", "origin": "team", "source": "Regulation", "places": ["Article 3(1)"], "answer_has": ["machine-based"]}
+{"question": "Who counts as a deployer under the AI Act?", "origin": "team", "source": "Regulation", "places": ["Article 3(4)"], "answer_has": ["under its authority"]}
+{"question": "What does the AI Act require regarding AI literacy?", "origin": "team", "source": "Regulation", "places": ["Article 4"], "answer_has": ["sufficient level of AI literacy"]}
+{"question": "Is social scoring allowed under the AI Act?", "origin": "team", "source": "Regulation", "places": ["Article 5(1)(c)"], "answer_has": ["social score"]}
+{"question": "Does the AI Act allow emotion recognition at the workplace?", "origin": "team", "source": "Regulation", "places": ["Article 5(1)(f)"], "answer_has": ["workplace"]}
+{"question": "Can companies build facial recognition databases by scraping images from the internet?", "origin": "team", "source": "Regulation", "places": ["Article 5(1)(e)"], "answer_has": ["untargeted scraping"]}
+{"question": "For how long must a provider of a high-risk AI system keep the technical documentation?", "origin": "team", "source": "Regulation", "places": ["Article 18(1)"], "answer_has": ["10 years"]}
+{"question": "How long do deployers of high-risk AI systems have to keep the automatically generated logs?", "origin": "team", "source": "Regulation", "places": ["Article 26(6)"], "answer_has": ["six months"]}
+{"question": "Who has to perform a fundamental rights impact assessment before deploying a high-risk AI system?", "origin": "team", "source": "Regulation", "places": ["Article 27(1)"], "answer_has": ["bodies governed by public law"]}
+{"question": "What must people be told when they are talking to a chatbot?", "origin": "team", "source": "Regulation", "places": ["Article 50(1)"], "answer_has": ["interacting with an AI system"]}
+{"question": "What are the rules for deep fakes?", "origin": "team", "source": "Regulation", "places": ["Article 50(4)"], "answer_has": ["artificially generated or manipulated"]}
+{"question": "From which date does the AI Act apply?", "origin": "team", "source": "Regulation", "places": ["Article 113"], "answer_has": ["2 August 2026"]}
+{"question": "What fine can be imposed for giving incorrect or misleading information to notified bodies?", "origin": "team", "source": "Regulation", "places": ["Article 99(5)"], "answer_has": ["7 500 000"]}
+{"question": "What fines can the Commission impose on providers of general-purpose AI models?", "origin": "team", "source": "Regulation", "places": ["Article 101(1)"], "answer_has": ["15 000 000", "3 %"]}
+{"question": "Who are the members of the European Artificial Intelligence Board?", "origin": "team", "source": "Regulation", "places": ["Article 65(2)"], "answer_has": ["one representative per Member State"]}
+{"question": "By when must each Member State have an AI regulatory sandbox?", "origin": "team", "source": "Regulation", "places": ["Article 57(1)"], "answer_has": ["2 August 2026"]}
+{"question": "How quickly must a provider report a serious incident?", "origin": "team", "source": "Regulation", "places": ["Article 73(2)"], "answer_has": ["15 days"]}
+{"question": "What does the AI Act say about human oversight of high-risk AI systems?", "origin": "team", "source": "Regulation", "places": ["Article 14(1)", "Article 14(2)"], "answer_has": ["overseen by natural persons"]}
+{"question": "What is a risk management system for high-risk AI systems?", "origin": "team", "source": "Regulation", "places": ["Article 9(1)", "Article 9(2)"], "answer_has": ["continuous iterative process"]}
+{"question": "What is a general-purpose AI model?", "origin": "team", "source": "Regulation", "places": ["Article 3(63)"], "answer_has": ["significant generality"]}
+{"question": "What documentation obligations do providers of general-purpose AI models have?", "origin": "team", "source": "Regulation", "places": ["Article 53(1)(a)", "Article 53(1)(b)", "Article 53(1)"], "answer_has": ["technical documentation"]}
+{"question": "What extra obligations apply to general-purpose AI models with systemic risk?", "origin": "team", "source": "Regulation", "places": ["Article 55(1)"], "answer_has": ["adversarial testing"]}
+{"question": "Do I have a right to an explanation when a high-risk AI system was used for a decision about me?", "origin": "team", "source": "Regulation", "places": ["Article 86(1)"], "answer_has": ["clear and meaningful explanations"]}
+{"question": "Does the AI Act apply to AI systems used only for military purposes?", "origin": "team", "source": "Regulation", "places": ["Article 2(3)"], "answer_has": ["military, defence or national security"]}
+{"question": "Is AI developed purely for scientific research covered by the regulation?", "origin": "team", "source": "Regulation", "places": ["Article 2(6)"], "answer_has": ["scientific research and development"]}
+{"question": "Which uses of AI in education are high-risk?", "origin": "team", "source": "Regulation", "places": ["Annex III, point 3"], "answer_has": ["educational and vocational training"]}
+{"question": "What must a provider from outside the EU do before placing a high-risk AI system on the Union market?", "origin": "team", "source": "Regulation", "places": ["Article 22(1)"], "answer_has": ["authorised representative"]}
+{"question": "What does the quality management system of a provider have to include?", "origin": "team", "source": "Regulation", "places": ["Article 17(1)"], "answer_has": ["quality management system"]}
+{"question": "Are fines lower for SMEs and start-ups?", "origin": "team", "source": "Regulation", "places": ["Article 99(6)"], "answer_has": ["whichever thereof is lower"]}
+{"question": "What is post-market monitoring?", "origin": "team", "source": "Regulation", "places": ["Article 72(1)", "Article 72(2)", "Article 3(25)"], "answer_has": ["post-market monitoring"]}
+{"question": "By when should the codes of practice for general-purpose AI be ready?", "origin": "team", "source": "Regulation", "places": ["Article 56(9)"], "answer_has": ["2 May 2025"]}
+{"question": "What level of accuracy and cybersecurity must high-risk AI systems reach?", "origin": "team", "source": "Regulation", "places": ["Article 15(1)"], "answer_has": ["accuracy, robustness, and cybersecurity"]}
+{"question": "Where must high-risk AI systems be registered before they are placed on the market?", "origin": "team", "source": "Regulation", "places": ["Article 49(1)", "Article 71(1)", "Article 71(2)"], "answer_has": ["EU database"]}
+{"question": "What is the task of the AI Office in developing Union expertise?", "origin": "team", "source": "Regulation", "places": ["Article 64(1)", "Article 3(47)"], "answer_has": ["AI Office"]}
+{"question": "When is the use of real-time remote biometric identification by the police allowed?", "origin": "team", "source": "Regulation", "places": ["Article 5(1)(h)", "Article 5(2)", "Article 5(3)"], "answer_has": ["real-time"]}
+{"question": "What is the CE marking for high-risk AI systems?", "origin": "team", "source": "Regulation", "places": ["Article 48(1)", "Article 48(3)", "Article 3(24)"], "answer_has": ["CE marking"]}
+{"question": "Who can lodge a complaint about an infringement of the AI Act?", "origin": "team", "source": "Regulation", "places": ["Article 85"], "answer_has": ["complaints"]}
+{"question": "What kinds of population data are compared to “rare earths” in a new extractive colonialism?", "origin": "course", "source": "Magnifica Humanitas", "places": ["paragraph 178"], "answer_has": ["health data", "genetic maps"]}
+{"question": "According to the Pope, can artificial intelligence be given one comprehensive definition?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 99"], "answer_has": ["not possible"]}
+{"question": "What natural resources do current AI systems consume in enormous amounts according to the encyclical?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 101"], "answer_has": ["energy and water"]}
+{"question": "What does it mean to disarm AI?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 110"], "answer_has": ["armed"]}
+{"question": "What does educating people about the use of AI involve, according to Magnifica Humanitas?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 140"], "answer_has": ["ought not to be used"]}
+{"question": "To what are transhumanism and posthumanism likened?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 116"], "answer_has": ["archipelago"]}
+{"question": "Which principles of the Social Doctrine are the criteria for judging the concentration of digital power?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 96"], "answer_has": ["subsidiarity"]}
+{"question": "Why is accountability crucial for AI that respects human dignity?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 105"], "answer_has": ["accountability"]}
+{"question": "Whose power does AI tend to amplify?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 108"], "answer_has": ["economic resources"]}
+{"question": "May the pursuit of profit justify sacrificing jobs to technology?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 152"], "answer_has": ["an end, not a means"]}
+{"question": "Which two things can humanity choose to build, in the opening of the encyclical?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 1"], "answer_has": ["Tower of Babel"]}
+{"question": "How did Paul VI describe development in Populorum Progressio?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 35"], "answer_has": ["less humane to more humane"]}
+{"question": "Which historical events show that history changes when the dignity of everyone is taken seriously?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 124"], "answer_has": ["apartheid"]}
+{"question": "What appeal does the Pope make to those who govern about war?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 222"], "answer_has": ["let us negotiate"]}
+{"question": "How is the family described in the encyclical?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 165"], "answer_has": ["primary social good"]}
+{"question": "What is lost when an algorithm decides who is worthy without anyone bearing responsibility?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 103"], "answer_has": ["political responsibility"]}
+{"question": "What is the false realism about war?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 205"], "answer_has": ["inevitable part of human nature"]}
+{"question": "What should every technical or economic decision include?", "origin": "team", "source": "Magnifica Humanitas", "places": ["paragraph 240"], "answer_has": ["spiritual discernment"]}
+{"question": "What is demographic parity?", "origin": "team", "source": "Course script", "places": ["Fairness in AI, p. 385", "Fairness in AI, p. 387"], "answer_has": ["group"]}
+{"question": "What is the trolley problem?", "origin": "team", "source": "Course script", "places": ["Ethics in AI, p. 354", "Ethics in AI, p. 366"], "answer_has": ["trolley"]}
+{"question": "What does explainable AI mean?", "origin": "team", "source": "Course script", "places": ["Explainable AI, p. 389", "Explainable AI, p. 390"], "answer_has": ["understandable"]}
+{"question": "What is the alignment problem in AI safety?", "origin": "team", "source": "Course script", "places": ["AI Safety, p. 406"], "answer_has": ["goal"]}
+{"question": "Which legal framework for algorithmic systems is proposed for Switzerland?", "origin": "team", "source": "Course script", "places": ["Legal Considerations of AI, p. 369", "Proposed Legal Framework for Switzerland, p. 372"], "answer_has": ["Thouvenin"]}
+{"question": "What is artificial general intelligence?", "origin": "team", "source": "Course script", "places": ["What is Artificial General Intelligence?, p. 401"], "answer_has": ["any intellectual task"]}
+{"question": "What does equalized odds require?", "origin": "team", "source": "Course script", "places": ["Fairness in AI, p. 385"], "answer_has": ["true positives", "false positives"]}
+{"question": "What is AIXI?", "origin": "team", "source": "Course script", "places": ["AIXI, p. 404", "AIXI, p. 405"], "answer_has": ["reinforcement learning"]}

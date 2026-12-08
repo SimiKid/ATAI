@@ -24,13 +24,17 @@ class Turn:
     ``films`` and ``people`` are what the reply was about, most relevant first: the
     entity asked about, then the answers. "Who directed Jaws?" has the film Jaws and the
     person Steven Spielberg, so that "When was it released?" and "Where was he born?"
-    can follow.
+    can follow. ``asked`` is the question the RAG documents answered, with the passage
+    cited, so that "And for SMEs?" can follow; None for any other turn.
+    ``recommendation`` tells whether the recommendation dialogue gave the reply.
     """
 
     message: str
     reply: str
     films: tuple[URIRef, ...] = ()
     people: tuple[URIRef, ...] = ()
+    asked: Any = None
+    recommendation: bool = False
 
 
 @dataclass
@@ -38,10 +42,11 @@ class Conversation:
     """
     The recent turns of one chatroom.
 
-    ``recommendation`` is the state of a recommendation dialogue in progress, such as
-    the preferences collected so far and the question asked last. It belongs to the
-    recommender, which sets it when it asks a question and clears it once it has
-    recommended; None while no such dialogue goes on.
+    ``recommendation`` is the state of the room's recommendation dialogue, such as the
+    preferences collected so far and the question asked last; None until the room asks
+    for recommendations. It belongs to the recommender and stays for the whole room: a
+    new request replaces what was asked for, not the films the room has seen or been
+    recommended.
     """
 
     turns: deque[Turn] = field(default_factory=lambda: deque(maxlen=MAX_TURNS))
@@ -55,6 +60,16 @@ class Conversation:
     @property
     def last_reply(self) -> str | None:
         return self.turns[-1].reply if self.turns else None
+
+    @property
+    def last_was_recommendation(self) -> bool:
+        """Whether the recommendation dialogue gave the latest reply."""
+        return bool(self.turns) and self.turns[-1].recommendation
+
+    @property
+    def last_asked(self) -> Any:
+        """The question the documents answered in the turn before, if they did."""
+        return self.turns[-1].asked if self.turns else None
 
     @property
     def last_film(self) -> URIRef | None:
