@@ -136,10 +136,12 @@ _TAKES_UP = re.compile(
 # ("another one"), one that names a preference, or one with a word of these. "Tell me
 # another way to pick a lock" is not a wish for more films.
 MAX_TAKE_UP_WORDS = 5
-# Neither a film chosen nor the end of the dialogue.
+# Neither a film chosen nor the end of the dialogue: the user decides later. A bare "not
+# sure" or "maybe" is no such answer: to a question of the dialogue it leaves the choice
+# to the bot (_LEFT_TO_THE_BOT).
 _UNDECIDED = re.compile(
     r"(?:ok |okay |hm+ |well )?(?:i ll see|we ll see|let me think(?: about it)?"
-    r"|i ll think about it|not sure(?: yet)?|maybe(?: later)?)"
+    r"|i ll think about it|not sure yet|maybe later)"
 )
 _ABOUT_FILMS = re.compile(r"\b(?:movies?|films?|watch|recommend\w*|suggest\w*)\b")
 _SEEN_SHOWN = re.compile(
@@ -448,6 +450,8 @@ class Dialogue:
                 return None
             state.closed = False
         if _UNDECIDED.fullmatch(text):
+            if not state.shown:
+                return Reply("No rush! Tell me whenever you know what you'd like to watch.", state)
             return Reply(
                 "No rush! Tell me if you'd like more like these, or something different.",
                 state,
