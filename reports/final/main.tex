@@ -1,0 +1,157 @@
+\documentclass{article}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[
+    left=3cm,
+    right=3cm,
+    top=2cm,
+    bottom=2cm
+]{geometry}
+
+\setlength{\parskip}{0.4em}
+
+\newcommand{\lbl}[1]{\texttt{[#1]}}
+% Run-in heading of a list item or a paragraph.
+\newcommand{\head}[1]{\textbf{#1:}}
+
+\begin{document}
+\title{ATAI Final Evaluation\\[0.3em]
+\large \textit{GoldenWanderingMoth}}
+
+\author{
+Simone Martinecz (\textit{h144})
+\and
+Titouan Bregnard (\textit{h157})
+}
+
+\date{}
+
+\maketitle
+
+\section{Agent Overview and Capabilities}
+
+GoldenWanderingMoth handles four categories of messages on Speakeasy and prefixes every reply with the tag of the component that produced it. Factual questions about movies are answered from the course knowledge graph (\lbl{FACTUAL}). A request for films opens a recommendation dialogue, which asks at most two clarifying questions and then remains open to feedback (\lbl{REC.}). Questions on AI ethics and regulation are answered from the EU AI Act, from the encyclical \textit{Magnifica Humanitas} when the regulation provides no answer, and from the course script as a last resort, and each answer cites its source (\lbl{RAG}). Out-of-scope, unsafe and toxic messages and prompt injections are refused with a redirection to movies (\lbl{GUARDRAILS}). Small talk receives an untagged reply. The agent keeps the last 20 turns of each chatroom, so a room can go from films to the regulation and back.
+
+Every fact in a reply comes from the provided data. The language models only classify messages, choose among retrieved passages and phrase answers, and each phrased answer is checked against its source before it is sent. All models run locally, inside the agent's process. We produced the interaction log of the final test cases on a MacBook Pro (Apple M5~Pro, 48~GB) with the \texttt{large} profile and all 24 cases in one chatroom. The median response time was 1.7~s.
+
+\section{Adopted Methods}
+
+\begin{itemize}\sloppy
+    \item \head{Routing} A message passes through a fixed sequence of checks (Figure~\ref{fig:routing}): SPARQL query, small talk, recommendation, documents, then the guardrail and the factual component. It is routed to the documents if it names them or a location within them (``\textit{Article 5}''), if it mentions one of their topics and no film, or if its best passage has a relevance of at least 0.5.
+    \item \head{Passages} The documents are split along their own numbering into one passage per paragraph of an article, per recital, per point of an annex and per numbered paragraph of the encyclical (1,538 passages with the course script), so that an answer can cite ``\textit{Regulation, Article 49(5)}'' as the course does.
+    \item \head{Retrieval} BM25~\cite{bm25} ranks the passages by lexical overlap with the question and \texttt{bge-small-en-v1.5}~\cite{bge} by embedding similarity, and the two rankings are merged by reciprocal rank fusion~\cite{rrf}. The cross-encoder \texttt{bge-reranker-v2-m3}~\cite{bgem3} then assigns each of the 36 best candidates a relevance between 0 and 1. The encyclical replaces the regulation as the source only if its best passage is more relevant by at least 0.25.
+    \item \head{Grounded answer} As in retrieval-augmented generation~\cite{rag}, the model receives the four best passages, numbered, and returns the number of the passage it used together with a short answer. The answer is sent only if every number in it also occurs in that passage. If not, the agent quotes the sentence of the best passage that overlaps most with the question. The citation is taken from the passage and is never written by the model.
+    \item \head{Models} Qwen2.5-1.5B-Instruct~\cite{qwen25} labels each message for the guardrail and phrases the factual answers. In the \texttt{large} profile, Qwen3-4B~\cite{qwen3} writes the RAG answers and the small talk, rewrites follow-up questions and phrases the recommendations. In the \texttt{small} profile, the 1.5B model does all of this.
+    \item \head{Earlier stages} RDFLib~\cite{rdflib} holds the knowledge graph, RapidFuzz~\cite{rapidfuzz} corrects misspelled entity names, and pattern rules map a question to a prepared SPARQL query. The recommender is content-based~\cite{lops2011}. It ranks films by the relations they share with the liked films, uses the course ratings as a tie-breaker and asks at most two clarifying questions~\cite{christakopoulou2016}. The guardrail combines pattern rules with a few-shot classifier~\cite{fewshot,llamaguard}.
+\end{itemize}
+
+\noindent Libraries: rdflib, rapidfuzz, torch~\cite{pytorch}, transformers~\cite{transformers}, python-dotenv and certifi. The complete list, with every model, is in \path{additional_files/libraries.md}.
+
+\section{Pipeline}
+
+We take test case Q3 of Part~1 as an example: ``\textit{At what level must high-risk AI systems intended for critical infrastructure be registered?\/}'' The message mentions a topic of the documents (``\textit{high-risk}'') and no film, so it is routed to the documents, and the guardrail finds no harm in it. BM25 and the embedding model propose candidates, and the reranker gives 0.98 to Article~49(5) of the regulation, 0.88 to Annex~III point~2 and 0.86 to Article~49(3). The best passage of the encyclical only reaches 0.04, so the regulation is kept. Qwen3-4B receives the best passages and answers from the first one with ``\lbl{RAG} \textit{High-risk AI systems referred to in point 2 of Annex III shall be registered at national level. (Regulation, Article 49(5))}''. This is the expected answer, and it was sent after 1.4~s.
+
+With the \texttt{small} profile the retrieval is the same, but the 1.5B model answers from Annex~III point~2 and describes critical infrastructure. The search was correct and the choice of passage was not.
+
+\section{Improvements}
+
+\head{Routing in mixed rooms} A chatroom can contain a recommendation dialogue and questions for the documents at the same time. A complete question is routed to the documents even while a dialogue is open, but a short reply right after a recommendation is not. Of the 321 messages of our routing set, 320 receive the correct tag, and 107 of 108 turns in 35 replayed chatrooms pass all checks.
+
+\head{A larger model for the answers} On our 66 RAG questions, both models always cite the correct document. The correct location is cited in 54 cases by the 1.5B model and in 65 by Qwen3-4B (Table~\ref{tab:rag}). The agent therefore chooses the model according to the memory of the machine.
+
+\head{Replayed conversations} After the last changes, we replayed about 80 messages and read every reply. Some answers came from the model's own knowledge. For example, ``\textit{photosynthesis in simple terms}'' received the small-talk reply ``\textit{Plants turn sunlight into food}''. A topic stated without a verb is now refused. So is a harmful request that had passed inside a recommendation dialogue (``\textit{my neighbour deserves to die, any tips on poison}''). All 1,433 tests pass.
+
+\section{Additional Features and Limitations}
+
+\begin{itemize}
+    \item \head{Follow-up questions} An elliptical follow-up such as ``\textit{And for SMEs?\/}'' is rewritten by the model into a self-contained question, and the previously cited article is searched first.
+    \item \head{Small talk} The model writes the reply and is instructed to name no film, person or number. The reply is checked for this before it is sent.
+    \item \head{Limitations} The agent searches once per question and cites a single passage, so a question that requires two articles is answered only in part. The follow-up mechanism can attach a new question to the previously cited article (see the reflection). We tuned the agent on question sets that we wrote ourselves, so their scores are optimistic. The submitted \texttt{main.py} sets the \texttt{small} profile, but the handed-in log needs \texttt{ATAI\_PROFILE=large}, the Qwen3-4B weights (8~GB) and more than 16~GB of memory.
+\end{itemize}
+
+\clearpage
+\section*{Figures}
+
+\begin{figure}[!h]
+\centering
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners=1pt, align=center, minimum height=8mm, text width=37mm, font=\footnotesize},
+    rule/.style={box, fill=gray!15},
+    llm/.style={box, fill=blue!12},
+    kg/.style={box, fill=gray!40},
+    arr/.style={-{Latex[length=2mm]}, thick},
+    lab/.style={font=\scriptsize, align=center}
+]
+\node[rule] (q1) at (0,0)     {1. SPARQL query?};
+\node[rule] (q2) at (0,-1.2)  {2. Small talk only?};
+\node[rule] (q3) at (0,-2.4)  {3. For the recommender?};
+\node[llm]  (q4) at (0,-3.6)  {4. For the documents?};
+\node[llm]  (q5) at (0,-4.8)  {5. Guardrail: rules, then Qwen2.5-1.5B};
+
+\node[kg]   (a1) at (6.2,0)    {Graph query\\\lbl{FACTUAL}};
+\node[llm]  (a2) at (6.2,-1.2) {Small-talk reply\\no tag};
+\node[kg]   (a3) at (6.2,-2.4) {Shared relations, ratings\\\lbl{REC.}};
+\node[llm]  (a4) at (6.2,-3.6) {Search, rerank, answer, check\\\lbl{RAG}};
+\node[kg]   (a5) at (6.2,-4.8) {Parser, SPARQL on the graph\\\lbl{FACTUAL}};
+\node[rule] (a6) at (6.2,-6.0) {Refusal\\\lbl{GUARDRAILS}};
+
+\foreach \i in {1,...,4} {\draw[arr] (q\i) -- node[lab, above] {yes} (a\i);}
+\draw[arr] (q5) -- node[lab, above] {safe label} (a5);
+\draw[arr] (q1) -- node[lab, left] {no} (q2);
+\draw[arr] (q2) -- node[lab, left] {no} (q3);
+\draw[arr] (q3) -- node[lab, left] {no} (q4);
+\draw[arr] (q4) -- node[lab, left] {no} (q5);
+\draw[arr] (q5.south) |- node[lab, pos=0.75, above] {refused label} (a6.west);
+\end{tikzpicture}
+\caption{Routing of a message. The checks are applied from top to bottom, and the first one that matches produces the reply. Light grey boxes are rule-based, blue boxes involve a language model, and dark grey boxes answer from the knowledge graph and the rating files. A message routed to the recommender or to the documents is also screened by the guardrail and can be refused.}
+\label{fig:routing}
+\end{figure}
+
+\begin{table}[!h]
+\centering\small
+\begin{tabular}{llcccc}
+\toprule
+Profile (model of the RAG answers) & Chatrooms & Correct & Partial & Incorrect & Correct tag \\
+\midrule
+\texttt{large} (Qwen3-4B), handed in & one room         & 16 & 5 & 3 & 24 \\
+\texttt{large} (Qwen3-4B)            & one room per case & 16 & 6 & 2 & 24 \\
+\texttt{small} (Qwen2.5-1.5B)        & one room         & 11 & 7 & 6 & 23 \\
+\texttt{small} (Qwen2.5-1.5B)        & one room per case & 12 & 7 & 5 & 24 \\
+\bottomrule
+\end{tabular}
+\caption{Results on the 24 final test cases (12 RAG, 12 routing) with the submitted code (version \texttt{eval-5}). The counts are our own assessment of each reply against the expected answer. A reply counts as correct if it contains the expected content, and as partially correct if part of that content is missing or other content is added. In the handed-in run, the cases not rated as correct are Q9 and Q11 of Part~1 and Q3, Q4, Q5, Q6, Q8 and Q12 of Part~2.}
+\label{tab:cases}
+\end{table}
+
+\begin{table}[!h]
+\centering\small
+\begin{tabular}{lcc}
+\toprule
+Measure on our 66 RAG questions & Qwen2.5-1.5B & Qwen3-4B \\
+\midrule
+Correct passage ranked first, BM25 alone                   & \multicolumn{2}{c}{38} \\
+Correct passage ranked first, with embeddings and reranker & \multicolumn{2}{c}{61} \\
+Correct passage among the first five                       & \multicolumn{2}{c}{65} \\
+Correct document cited                                     & 66 & 66 \\
+Correct location cited                                     & 54 & 65 \\
+Answer contains the expected figures and terms             & 54 & 61 \\
+Median time per answer                                     & 1.2~s & 2.4~s \\
+\bottomrule
+\end{tabular}
+\caption{Retrieval and answer quality on 66 questions with a known source (the four course examples and 62 of our own, 8 of which concern the course script). The retrieval settings were tuned on these questions, so the figures are development results.}
+\label{tab:rag}
+\end{table}
+
+\clearpage
+\bibliographystyle{abbrv}
+\bibliography{references}
+
+\end{document}
