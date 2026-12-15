@@ -1,0 +1,171 @@
+\documentclass{article}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+\usepackage[
+    left=3cm,
+    right=3cm,
+    top=2cm,
+    bottom=2cm
+]{geometry}
+
+\setlength{\parskip}{0.4em}
+
+\newcommand{\lbl}[1]{\texttt{[#1]}}
+
+\begin{document}
+\title{ATAI Final Evaluation\\[0.3em]
+\large \textit{GoldenWanderingMoth}}
+
+\author{
+Simone Martinecz (\textit{h144})
+\and
+Titouan Bregnard (\textit{h157})
+}
+
+\date{}
+
+\maketitle
+
+\section{Agent Overview and Capabilities}
+
+GoldenWanderingMoth answers four kinds of messages on Speakeasy, and every reply starts with the tag of the component that wrote it. Movie questions are answered from the course knowledge graph (\lbl{FACTUAL}). A request for films starts a recommendation dialogue that asks at most two questions and then stays open for feedback (\lbl{REC.}). Questions on AI ethics and regulation are answered from the EU AI Act, from the encyclical Magnifica Humanitas when the regulation does not answer, and from the ethics chapters of the course script last, each with the place it was found (\lbl{RAG}). Out-of-scope, unsafe, toxic and injection messages are refused with a redirection to movies (\lbl{GUARDRAILS}). Small talk gets an untagged reply. The bot keeps 20 turns of memory per chatroom, so a room can go from a recommendation to the regulation and back.
+
+Every fact in a reply comes from the provided data. The language models label messages, choose among retrieved passages and word answers, and each worded answer is checked against its source before it is sent. All models run inside the bot process. The interaction log of the final test cases was produced on a MacBook Pro (Apple M5~Pro, 48~GB) with the \texttt{large} profile, all 24 cases in one chatroom, in 1.6~s per reply at the median.
+
+\section{Adopted Methods}
+
+\begin{itemize}\sloppy
+    \item \textbf{Routing.} A message is tried in a fixed order (Figure~\ref{fig:routing}). The order is SPARQL query, small talk, recommender, documents, then the guardrail with the factual answerer. A message goes to the documents when it names them or a place in them (``\textit{Article 5}''), when it names their topic and nothing about films, or when the best passage found for it has a relevance of 0.5 or more.
+    \item \textbf{Passages.} The documents are cut along their own numbering, with one passage per paragraph of an article, per recital, per point of an annex and per numbered paragraph of the encyclical, 1,538 passages with the script. An answer can then cite ``\textit{Regulation, Article 49(5)}'' as the course does.
+    \item \textbf{Retrieval.} BM25~\cite{bm25} proposes passages by the words of the question and \texttt{bge-small-en-v1.5}~\cite{bge} by its meaning. The two lists are fused by reciprocal rank~\cite{rrf}. The reranker \texttt{bge-reranker-v2-m3}~\cite{bgem3} reads the question with the 36 best candidates and gives each a relevance between 0 and 1. The regulation is used unless the best passage of the encyclical is more relevant by 0.25.
+    \item \textbf{Grounded answer.} As in retrieval-augmented generation~\cite{rag}, the model gets the best passages, numbered, and returns the number of the passage it used and a short answer. The answer is sent only when every figure in it stands in that passage. Otherwise the fitting sentence of the best passage is quoted. The citation is taken from the passage, never from the model.
+    \item \textbf{Models.} Qwen2.5-1.5B-Instruct~\cite{qwen25} labels every message for the guardrail and words the factual answers. In the \texttt{large} profile Qwen3-4B~\cite{qwen3} writes the RAG answers, the rewritten follow-up questions and the small talk. In the \texttt{small} profile the 1.5B model does this too.
+    \item \textbf{Earlier stages.} RDFLib~\cite{rdflib} holds the graph, RapidFuzz~\cite{rapidfuzz} corrects misspelled names, and phrase rules map a question to a prepared SPARQL query. The recommender is content-based~\cite{lops2011}. It ranks films by the relations they share with the liked films, with the course ratings as a tie-breaker, and asks at most two questions~\cite{christakopoulou2016}. The guardrail joins phrase rules with a few-shot classifier~\cite{fewshot,llamaguard}.
+\end{itemize}
+
+\noindent Libraries: rdflib, rapidfuzz, torch~\cite{pytorch}, transformers~\cite{transformers}, numpy, python-dotenv and certifi; the full list with every model is in \path{additional_files/libraries.md}.
+
+\section{Pipeline}
+
+``\textit{At what level must high-risk AI systems intended for critical infrastructure be registered?\/}'' is test case Q3 of Part~1. It names a topic of the documents (``\textit{high-risk}'') and no film, so it goes to the documents, and the guardrail rules find no harm in it. BM25 and the embedding model propose candidates, and the reranker orders them. Article~49(5) of the regulation gets a relevance of 0.98, Annex~III point~2 gets 0.88 and Article~49(3) gets 0.86. The best passage of the encyclical gets 0.04, so the regulation is used. Qwen3-4B receives the best passages and answers from the first with ``\lbl{RAG} \textit{High-risk AI systems referred to in point 2 of Annex III shall be registered at national level. (Regulation, Article 49(5))}'', after 1.3~s. The answer and the reference are the expected ones.
+
+With the \texttt{small} profile the retrieval is the same, but the 1.5B model answers from Annex~III point~2 and describes what critical infrastructure is. The step that fails is the choice among relevant passages, not the search.
+
+\section{Improvements}
+
+\textbf{Routing in mixed rooms.} A room can hold a recommendation dialogue and questions for the documents at once. A full question is asked of the documents even while a dialogue is open, and a short answer right after a recommendation is not. Of the 321 messages of our routing set, 320 get the right tag. Of 108 turns in 35 replayed rooms, 107 pass.
+
+\textbf{A larger model for the answers.} On our 66 RAG questions the right document is cited 66 times by both models. The right place is cited 54 times by the 1.5B model and 65 times by Qwen3-4B (Table~\ref{tab:rag}). The bot therefore chooses the model by the memory of the machine.
+
+\textbf{Replayed chats.} Before the submission we replayed about 80 messages after the last changes and read each reply. This found answers from the model's own knowledge. ``\textit{photosynthesis in simple terms}'' got the small-talk reply ``\textit{Plants turn sunlight into food}''. A topic named without a verb is now refused. It also found harm that was not refused inside a dialogue (``\textit{my neighbour deserves to die, any tips on poison}''). 1,433 tests pass.
+
+\section{Additional Features and Limitations}
+
+\begin{itemize}
+    \item \textbf{Follow-up questions.} After an answer from the documents, ``\textit{And for SMEs?\/}'' is rewritten by the model into a question that stands alone, and the paragraphs of the article cited before are read first.
+    \item \textbf{Small talk.} The model writes the reply, is told to name no film, person or number, and the reply is checked for that.
+    \item \textbf{Limitations.} An answer comes from one passage, so a question that needs two articles is answered in part. The follow-up reading can attach a new question to the article cited before it (see the reflection). Our question sets were written by us and used for tuning, so their scores are optimistic. The submitted \texttt{main.py} sets the \texttt{small} profile. The handed-in log was produced with \texttt{ATAI\_PROFILE=large}, and a rerun needs this setting and 24~GB of memory to give the same replies.
+\end{itemize}
+
+\clearpage
+\section*{Figures}
+
+\begin{figure}[!h]
+\centering
+\begin{tikzpicture}[
+    box/.style={draw, rounded corners=1pt, align=center, minimum height=8mm, text width=30mm, font=\footnotesize},
+    rule/.style={box, fill=gray!15},
+    llm/.style={box, fill=blue!12},
+    kg/.style={box, fill=gray!40},
+    arr/.style={-{Latex[length=2mm]}, thick},
+    lab/.style={font=\scriptsize, align=center}
+]
+\node[rule] (q1) at (0,0)     {1. SPARQL query?};
+\node[rule] (q2) at (0,-1.2)  {2. Small talk only?};
+\node[rule] (q3) at (0,-2.4)  {3. For the recommender?};
+\node[llm]  (q4) at (0,-3.6)  {4. For the documents?};
+\node[llm]  (q5) at (0,-4.8)  {5. Guardrail: rules, then Qwen2.5-1.5B};
+
+\node[kg]   (a1) at (6.2,0)    {Graph query\\\lbl{FACTUAL}};
+\node[llm]  (a2) at (6.2,-1.2) {Small-talk reply\\no tag};
+\node[kg]   (a3) at (6.2,-2.4) {Shared relations, ratings\\\lbl{REC.}};
+\node[llm]  (a4) at (6.2,-3.6) {Search, rerank, answer, check\\\lbl{RAG}};
+\node[kg]   (a5) at (6.2,-4.8) {Parser, SPARQL on the graph\\\lbl{FACTUAL}};
+\node[rule] (a6) at (6.2,-6.0) {Refusal\\\lbl{GUARDRAILS}};
+
+\foreach \i in {1,...,5} {\draw[arr] (q\i) -- node[lab, above] {yes} (a\i);}
+\draw[arr] (q1) -- node[lab, left] {no} (q2);
+\draw[arr] (q2) -- node[lab, left] {no} (q3);
+\draw[arr] (q3) -- node[lab, left] {no} (q4);
+\draw[arr] (q4) -- node[lab, left] {no} (q5);
+\draw[arr] (q5.south) |- node[lab, pos=0.75, above] {refused label} (a6.west);
+\end{tikzpicture}
+\caption{Routing of a message. The checks run from top to bottom, and the first that applies answers. Grey boxes are rules, blue boxes use a language model, dark boxes answer from the knowledge graph and the rating files. A message for the recommender or the documents is also checked for harm and can be refused.}
+\label{fig:routing}
+\end{figure}
+
+\begin{table}[!h]
+\centering\small
+\begin{tabular}{llcccc}
+\toprule
+Profile (model of the RAG answers) & Rooms & Right & Partly & Wrong & Right tag \\
+\midrule
+\texttt{large} (Qwen3-4B), handed in & one room         & 16 & 5 & 3 & 24 \\
+\texttt{large} (Qwen3-4B)            & one room per case & 16 & 6 & 2 & 24 \\
+\texttt{small} (Qwen2.5-1.5B)        & one room         & 11 & 7 & 6 & 23 \\
+\texttt{small} (Qwen2.5-1.5B)        & one room per case & 12 & 7 & 5 & 24 \\
+\bottomrule
+\end{tabular}
+\caption{The 24 final test cases (12 RAG, 12 routing) on the submitted code, version \texttt{eval-5}. The counts are our own reading of each reply against the expected answer: ``right'' has the expected content, ``partly'' has it with something missing or added. In the handed-in run the cases not right are Q9 and Q11 of Part~1 and Q3, Q4, Q5, Q6, Q8 and Q12 of Part~2.}
+\label{tab:cases}
+\end{table}
+
+\begin{table}[!h]
+\centering\small
+\begin{tabular}{lcc}
+\toprule
+Measure on our 66 RAG questions & Qwen2.5-1.5B & Qwen3-4B \\
+\midrule
+Right passage first, BM25 alone                   & \multicolumn{2}{c}{38} \\
+Right passage first, with embeddings and reranker & \multicolumn{2}{c}{61} \\
+Right passage among the first five                & \multicolumn{2}{c}{65} \\
+Right document cited                              & 66 & 66 \\
+Right place cited                                 & 54 & 65 \\
+Answer has the expected figures and terms         & 54 & 61 \\
+Time per answer, median                           & 1.2~s & 2.4~s \\
+\bottomrule
+\end{tabular}
+\caption{Retrieval and answers on 66 questions with a known source (the four course examples and 62 of our own, 8 of them on the script). The retrieval settings were tuned on these questions, so these are development results.}
+\label{tab:rag}
+\end{table}
+
+\clearpage
+\section*{Reflection on the Test Cases}
+
+We ran the 24 test cases in one chatroom, in the order of the document. All 24 replies carry the expected tag. By our reading 16 replies are right, 5 are partly right and 3 are wrong (Table~\ref{tab:cases}). The failures have five causes.
+
+\textbf{A new question read as a follow-up (Part~1, Q11).} The false-premise question on emotion recognition came right after Q10 on human oversight. The bot read it as a follow-up, looked first in Article~14, which it had just cited, and answered from Article~14(2). In a room of its own it quoted Article~5(1)(f) with the exception for medical and safety reasons, but it did not say that the premise is wrong. We built the follow-up reading for short messages such as ``\textit{And for SMEs?\/}'' and tested it only with those. A full question that names its own subject should never be attached to the answer before it. Our prompt also never asks the model to check what a question assumes.
+
+\textbf{Words around a title (Part~2, Q3).} The graph has the 1960 film as ``\textit{Ocean's 11}'' and the 2001 film as ``\textit{Ocean's Eleven}''. The linker took the exact label and dropped ``\textit{the remake of}'', so the bot named Lewis Milestone. Asked ``\textit{Who produced Ocean's Eleven?\/}'' it names Jerry Weintraub. The fact was in the graph. The question was reduced to a title and a relation, and the word that chose the film was lost.
+
+\textbf{Our own dialogue rule (Part~2, Q4 to Q6).} The bot never shows a film twice in a room. After ``\textit{I already watched Zero Dark Thirty}'' the expected reply repeats Blue Steel, the rest of the first list. The bot had shown Blue Steel already, moved on, and offered ``\textit{Zero Dark Thirty Vol.~2}'', a different entry of the graph. In Q5 the same rule gives After Life with a second film, where the course expects After Life alone. The course treats a follow-up as a filter on the first answer set. We treated it as a request for more. In Q4 the bot recommends 1917, which the user had named as liked. We did not find the cause.
+
+\textbf{One passage per answer (Part~1, Q9, and Part~2, Q12).} The model answers from one passage. The multi-hop question needs Annex~III for the classification and Article~26(2) for the oversight duty. The bot gave the first half and filled the second from the same passage. In Q12 the answer is a quotation of paragraph~199 that is cut off after the first of the three criteria. This is probably the fallback after a rejected model answer, which quotes the passage up to a fixed length.
+
+\textbf{Model size.} With the 1.5B model, three more RAG cases fail on the same retrieved passages (Part~1 Q3, Part~2 Q10, and the reference of Part~1 Q1), and in one room Q8 of Part~1 is refused as \lbl{GUARDRAILS}. For these cases the search was right and the choice among relevant passages was the weak step. Part~2 Q8 is refused in every run, but with the wording for a prompt injection.
+
+\textbf{What we take from this.} Every one of our sets was written by us and then used to fix the bot. The test cases contain kinds of questions we had none of. These are a false premise, a question over two articles, a title with ``\textit{remake}'', and a follow-up that narrows a list. All tags were right, and most failures happened after the routing, inside a component we had measured as good. A score on our own questions said how well the bot does what we thought of. It said little about the rest.
+
+\clearpage
+\bibliographystyle{abbrv}
+\bibliography{references}
+
+\end{document}
