@@ -1,0 +1,50 @@
+\documentclass{article}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage[
+    left=3cm,
+    right=3cm,
+    top=2cm,
+    bottom=2cm
+]{geometry}
+
+\setlength{\parskip}{0.4em}
+
+\newcommand{\lbl}[1]{\texttt{[#1]}}
+% Run-in heading of a paragraph.
+\newcommand{\head}[1]{\textbf{#1:}}
+
+\begin{document}
+\title{ATAI Final Evaluation: Reflection on the Test Cases\\[0.3em]
+\large \textit{GoldenWanderingMoth}}
+
+\author{
+Simone Martinecz (\textit{h144})
+\and
+Titouan Bregnard (\textit{h157})
+}
+
+\date{}
+
+\maketitle
+
+We ran the 24 test cases in one chatroom with the \texttt{large} profile. Every reply carries the expected tag. We rate 16 as correct, 5 as partially correct and 3 as incorrect (Table~1 of the report). One of these eight is a justified refusal that gives the wrong reason (Part~2, Q8). The other seven have five causes.
+
+\head{A new question read as a follow-up (Part~1, Q11)} The false-premise question followed Q10 on human oversight. Our rule takes a pronoun as a reference to the previous exchange, but ``\textit{they}'' here refers to the question's own subject. The agent therefore searched Article~14 first and quoted Article~14(2). Our tests used short follow-ups such as ``\textit{Who sets them up?\/}'', where a pronoun can only point back. The prompt also never asks the model to check what a question assumes.
+
+\head{Two relations in one question (Part~2, Q3)} The producer of a remake takes two steps in the graph. Our parser handles single-hop questions and kept only ``\textit{producer}''. The title matched the label of the 1960 film exactly (the 2001 film is ``\textit{Ocean's Eleven}''), so the agent named Lewis Milestone.
+
+\head{Our own recommendation rules (Part~2, Q4 to Q6)} The expected answers are the films that have every relation shared by the liked films. Our recommender ranks films by shared relations and shows up to three per reply, so its lists mix expected films with others. The test cases treat a follow-up as a filter on the first answer. We treat it as a request for more and never show a film twice, so after ``\textit{I already watched Zero Dark Thirty}'' the agent offered ``\textit{Zero Dark Thirty Vol.~2}'' instead of repeating Blue Steel. In Q4 it recommends 1917, which the user had named, because we recognise an unquoted title by its capital letter.
+
+\head{One search per question (Part~1, Q9)} The multi-hop question needs Annex~III for the classification and Article~26(2) for the oversight duty. The agent searches once, with the whole question, and this search did not return Article~26(2). The model classified the system correctly and filled the rest of its answer with phrases from Recital~57. The reply cites Annex~III, point~4.
+
+\head{An overly literal check (Part~2, Q12)} The model named the three criteria and numbered them (1) to (3). Our check that every number of an answer occurs in the passage, meant to catch invented figures, rejected the answer because of the ``1''. The fallback quoted the beginning of paragraph~199 and broke off within the first criterion.
+
+\head{What we take from this} All these failures came after the routing, in components that our own question sets had rated as reliable. We wrote those sets and tuned the agent on them, so they could only confirm what we had already thought of. Three of the five causes are rules that we added on purpose. The other two are questions that need two steps where the agent takes one. Next time we would test each rule on messages it should leave alone, and have some of the questions written by someone who does not know the system.
+
+\end{document}
